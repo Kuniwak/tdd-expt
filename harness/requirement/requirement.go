@@ -25,6 +25,21 @@ const (
 	ModeTS
 )
 
+// Argument returns the string passed as the second argument of parse
+// (formal-plan.md 1.2, stage 42).
+func (m Mode) Argument() string {
+	switch m {
+	case ModeJSDoc:
+		return "jsdoc"
+	case ModeClosure:
+		return "closure"
+	case ModeTS:
+		return "typescript"
+	default:
+		panic("requirement: Argument called with ModeNone")
+	}
+}
+
 // AcceptedBy reports whether the oracle corresponding to the mode accepted
 // the input (formal-plan.md 1.3, o_mu).
 func (v Verdicts) AcceptedBy(m Mode) bool {

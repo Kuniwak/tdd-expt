@@ -98,3 +98,26 @@ func TestDecide(t *testing.T) {
 		})
 	}
 }
+
+func TestMode_Argument(t *testing.T) {
+	testCases := map[string]struct {
+		mode requirement.Mode
+		want string
+	}{
+		"jsdoc":      {mode: requirement.ModeJSDoc, want: "jsdoc"},
+		"closure":    {mode: requirement.ModeClosure, want: "closure"},
+		"typescript": {mode: requirement.ModeTS, want: "typescript"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := tc.mode.Argument()
+
+			// assert
+			if got != tc.want {
+				t.Errorf("want %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
