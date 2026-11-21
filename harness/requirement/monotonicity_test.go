@@ -28,10 +28,10 @@ func drawInput(t *rapid.T) requirement.Input {
 		Generated: rapid.Bool().Draw(t, "generated"),
 		Use:       elements,
 		Verdicts: requirement.Verdicts{
-			JSDoc:   rapid.Bool().Draw(t, "jsdoc"),
-			Closure: rapid.Bool().Draw(t, "closure"),
-			JSDuck:  rapid.Bool().Draw(t, "jsduck"),
-			TS:      rapid.Bool().Draw(t, "ts"),
+			stage.JSDoc:      rapid.Bool().Draw(t, "jsdoc"),
+			stage.Closure:    rapid.Bool().Draw(t, "closure"),
+			stage.JSDuck:     rapid.Bool().Draw(t, "jsduck"),
+			stage.TypeScript: rapid.Bool().Draw(t, "ts"),
 		},
 	}
 }

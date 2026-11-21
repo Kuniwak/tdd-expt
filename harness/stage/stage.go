@@ -25,23 +25,45 @@ const (
 	FirstTypeScript = 33
 )
 
+// Dialects lists all dialects in order of appearance.
+var Dialects = [...]Dialect{JSDoc, Closure, JSDuck, TypeScript}
+
+// First returns the first stage of the dialect.
+func (d Dialect) First() int {
+	switch d {
+	case JSDoc:
+		return FirstJSDoc
+	case Closure:
+		return FirstClosure
+	case JSDuck:
+		return FirstJSDuck
+	case TypeScript:
+		return FirstTypeScript
+	default:
+		panic("stage: unknown dialect")
+	}
+}
+
+// Active reports whether the dialect's oracle is in O_k (formal-plan.md 1.3).
+func (d Dialect) Active(k int) bool {
+	return k >= d.First()
+}
+
 // LastSyntax is the last stage that adds a syntax element.
 const LastSyntax = 41
 
 // DialectOf returns d(k) for a syntax stage k in 1..LastSyntax.
 func DialectOf(k int) Dialect {
-	switch {
-	case k < FirstJSDoc || k > LastSyntax:
+	if k < FirstJSDoc || k > LastSyntax {
 		panic("stage: DialectOf called with a non-syntax stage")
-	case k < FirstClosure:
-		return JSDoc
-	case k < FirstJSDuck:
-		return Closure
-	case k < FirstTypeScript:
-		return JSDuck
-	default:
-		return TypeScript
 	}
+	d := JSDoc
+	for _, e := range Dialects {
+		if e.Active(k) {
+			d = e
+		}
+	}
+	return d
 }
 
 // Stages that change behavior rather than add syntax (formal-plan.md 1.2).

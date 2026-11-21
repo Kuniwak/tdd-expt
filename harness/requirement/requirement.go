@@ -7,13 +7,8 @@ import "github.com/Kuniwak/tdd-expt/harness/stage"
 // Element identifies a syntax element by the stage that introduces it (1..41).
 type Element int
 
-// Verdicts holds whether each oracle accepted the input.
-type Verdicts struct {
-	JSDoc   bool
-	Closure bool
-	JSDuck  bool
-	TS      bool
-}
+// Verdicts holds whether the oracle of each dialect accepted the input.
+type Verdicts [len(stage.Dialects)]bool
 
 // Mode is the optional second argument of parse (formal-plan.md 1.2, stage 42).
 type Mode int
@@ -43,15 +38,20 @@ func (m Mode) Argument() string {
 // AcceptedBy reports whether the oracle corresponding to the mode accepted
 // the input (formal-plan.md 1.3, o_mu).
 func (v Verdicts) AcceptedBy(m Mode) bool {
+	return v[m.Dialect()]
+}
+
+// Dialect returns the dialect whose oracle o_mu decides calls in the mode.
+func (m Mode) Dialect() stage.Dialect {
 	switch m {
 	case ModeJSDoc:
-		return v.JSDoc
+		return stage.JSDoc
 	case ModeClosure:
-		return v.Closure
+		return stage.Closure
 	case ModeTS:
-		return v.TS
+		return stage.TypeScript
 	default:
-		panic("requirement: AcceptedBy called with ModeNone")
+		panic("requirement: Dialect called with ModeNone")
 	}
 }
 
@@ -76,16 +76,18 @@ const (
 // AcceptedByActiveOracle reports whether an oracle active at the stage
 // accepted the input (formal-plan.md 1.3, O_k).
 func (v Verdicts) AcceptedByActiveOracle(k int) bool {
-	return (k >= stage.FirstJSDoc && v.JSDoc) ||
-		(k >= stage.FirstClosure && v.Closure) ||
-		(k >= stage.FirstJSDuck && v.JSDuck) ||
-		(k >= stage.FirstTypeScript && v.TS)
+	for _, d := range stage.Dialects {
+		if v[d] && d.Active(k) {
+			return true
+		}
+	}
+	return false
 }
 
 // RejectedByAll reports whether all four oracles rejected the input
 // (formal-plan.md 1.4, R).
 func (v Verdicts) RejectedByAll() bool {
-	return !v.JSDoc && !v.Closure && !v.JSDuck && !v.TS
+	return v == Verdicts{}
 }
 
 // Introduced reports whether the element has been introduced by the stage
