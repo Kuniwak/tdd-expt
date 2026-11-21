@@ -1,0 +1,131 @@
+// Package health checks a trial record for harness faults without looking at
+// any outcome (formal-plan.md 3.1, 3.2: the shakedown looks at harness health
+// only).
+package health
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Kuniwak/tdd-expt/harness/compliance"
+)
+
+// Check returns the failed checks of a trial record directory.
+func Check(dir string) []string {
+	var failed []string
+	fail := func(format string, args ...any) { failed = append(failed, fmt.Sprintf(format, args...)) }
+
+	var sum struct {
+		Error string `json:"error"`
+	}
+	if err := readJSON(filepath.Join(dir, "summary.json"), &sum); err != nil {
+		fail("summary: %v", err)
+	} else if sum.Error != "" {
+		fail("harness fault: %s", sum.Error)
+	}
+	for _, f := range []string{"probe.json", "network.log", "npm-proxy.log", "transcript.jsonl", "turns.jsonl", "harness/snap.git", "harness/hook-times.tsv", "claude-home", "work"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			fail("missing %s", f)
+		}
+	}
+	turns, err := readLines(filepath.Join(dir, "turns.jsonl"))
+	if err != nil {
+		fail("turns: %v", err)
+	}
+	if len(turns) == 0 {
+		fail("no turns")
+	}
+	for i, line := range turns {
+		var e struct {
+			Turn struct {
+				SessionID string
+				Tokens    map[string]json.RawMessage
+				Wall      int64
+			}
+			Cost struct{ Time int64 }
+		}
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			fail("turn %d: %v", i, err)
+			continue
+		}
+		if e.Turn.SessionID == "" || e.Turn.Wall <= 0 || e.Cost.Time <= 0 {
+			fail("turn %d: missing session, wall time, or time cost", i)
+		}
+		for m := range e.Turn.Tokens {
+			if m != "claude-opus-5-5" {
+				fail("turn %d: tokens of model %s", i, m)
+			}
+		}
+	}
+	scorings, _ := filepath.Glob(filepath.Join(dir, "scoring", "*", "score.json"))
+	for _, s := range scorings {
+		var sc struct {
+			Report  struct{ Attempts, Filled int }
+			Records []json.RawMessage
+		}
+		if err := readJSON(s, &sc); err != nil {
+			fail("%s: %v", s, err)
+			continue
+		}
+		if len(sc.Records) == 0 || sc.Report.Attempts == 0 {
+			fail("%s: empty scoring", s)
+		}
+		if sc.Report.Filled > 0 {
+			fail("%s: %d invalid slots filled", s, sc.Report.Filled)
+		}
+	}
+	calls, err := compliance.ReadTranscript(filepath.Join(dir, "transcript.jsonl"))
+	if err != nil {
+		fail("transcript: %v", err)
+	}
+	commits, err := compliance.Snapshots{GitDir: filepath.Join(dir, "harness", "snap.git")}.Commits()
+	if err != nil {
+		fail("snapshots: %v", err)
+	}
+	hooks, _ := readLines(filepath.Join(dir, "harness", "hook-times.tsv"))
+	missing := 0
+	for _, c := range calls {
+		if c.Result == "" && !c.IsError {
+			continue // a call cut by an interruption has no result and may have no snapshot
+		}
+		if _, ok := commits[c.ID]; !ok && !strings.HasPrefix(c.Name, "mcp__") {
+			missing++
+		}
+	}
+	if missing > 0 {
+		fail("%d tool calls without a snapshot", missing)
+	}
+	if len(hooks) < len(commits) {
+		fail("%d hook times for %d snapshots", len(hooks), len(commits))
+	}
+	return failed
+}
+
+func readJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+func readLines(path string) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []string
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		if strings.TrimSpace(sc.Text()) != "" {
+			out = append(out, sc.Text())
+		}
+	}
+	return out, sc.Err()
+}
