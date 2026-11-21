@@ -1,0 +1,40 @@
+#!/bin/bash
+# Runs pairs for the shakedown or the pilot (formal-plan.md 1.7, 1.8, 3.1, 3.6).
+# Both trials of a pair start at the same time. The request type of a pair is
+# drawn with probabilities a 0.50, b 0.26, c 0.24. A pair with a harness-side
+# fault in either trial is redone (attempt directories keep every record), at
+# most 3 times; a pair failing a fourth time is recorded as missing. The
+# decision is mechanical and made before any outcome is computed.
+# Usage: pairs.sh <phase> <first pair> <last pair> <runs dir> <token file>
+set -u
+cd "$(dirname "$0")/.."
+phase=$1 first=$2 last=$3 runs=$4 token=$5
+export PATH="$HOME/.docker/bin:$PATH"
+bin=$(mktemp -d)/runtrial
+go build -o "$bin" ./cmd/runtrial || exit 1
+mkdir -p "$runs"
+log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$runs/pairs.log"; }
+for pair in $(seq "$first" "$last"); do
+  u=$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')
+  if [ "$u" -lt 32768 ]; then type=a; elif [ "$u" -lt 49807 ]; then type=b; else type=c; fi
+  for attempt in 1 2 3 4; do
+    dir="$runs/pair$pair/attempt$attempt"
+    mkdir -p "$dir"
+    for g in T C; do
+      "$bin" -group "$g" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$g" -token-file "$token" -harness . > "$dir/$g.out" 2>&1 &
+    done
+    wait
+    # Remove containers a crashed run may have left behind.
+    for g in T C; do
+      [ -f "$dir/$g/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$dir/$g/containers.json") >/dev/null 2>&1
+    done
+    t=$(go run ./cmd/classify "$dir/T"); c=$(go run ./cmd/classify "$dir/C")
+    log "pair $pair type $type attempt $attempt: T=[$t] C=[$c]"
+    if [ "${t%% *}" != harness ] && [ "${c%% *}" != harness ]; then
+      echo "$pair $type attempt$attempt" >> "$runs/done.txt"
+      continue 2
+    fi
+  done
+  log "pair $pair: harness-side faults in 4 attempts; recorded as missing"
+  echo "$pair $type" >> "$runs/missing.txt"
+done
