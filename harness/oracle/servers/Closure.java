@@ -12,6 +12,11 @@ import java.util.Map;
 // Usage: java -cp closure-compiler.jar Closure.java
 public class Closure {
   static boolean accepts(String input) {
+    // A type inside a JSDoc comment cannot contain "*/"; such an input would
+    // close the comment and let Closure judge a different annotation (DR-087).
+    if (input.contains("*/")) {
+      return false;
+    }
     Compiler c = new Compiler(new PrintStream(OutputStream.nullOutputStream()));
     CompilerOptions o = new CompilerOptions();
     o.setLanguageIn(CompilerOptions.LanguageMode.UNSUPPORTED);

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,19 +49,16 @@ func TestServers_shouldReproduceTheFeasibilityVerdicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	servers, err := oracle.StartAll(dir, oracle.Runtime{
-		Env:     []string{"PATH=" + os.Getenv("PATH")},
-		Stderr:  &testWriter{t},
-		Timeout: 30 * time.Second,
-	})
+	servers, err := oracle.StartAll(dir, runtime(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// feasibility.tsv holds the verdicts recorded in oracle-feasibility.md 4.1.
 	// extra.tsv holds inputs that only one part of an acceptance rule rejects,
 	// so that the test fails if that part is dropped: TypeScript stops at "}"
-	// without a diagnostic (full-coverage check), and Closure only warns on
-	// "Array.<" (warnings count as rejection).
+	// without a diagnostic (full-coverage check), Closure only warns on
+	// "Array.<" (warnings count as rejection), and an input containing "*/"
+	// would let Closure judge a different annotation (DR-087).
 	want := readVerdicts(t, "testdata/feasibility.tsv")
 	maps.Copy(want, readVerdicts(t, "testdata/extra.tsv"))
 
@@ -91,4 +89,39 @@ type testWriter struct{ t *testing.T }
 func (w *testWriter) Write(p []byte) (int, error) {
 	w.t.Log(string(p))
 	return len(p), nil
+}
+
+func runtime(t *testing.T) oracle.Runtime {
+	return oracle.Runtime{
+		Env:     []string{"PATH=" + os.Getenv("PATH")},
+		Stderr:  &testWriter{t},
+		Timeout: 30 * time.Second,
+	}
+}
+
+func TestCatharsis_shouldReportNonSyntaxFailuresAsErrors(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts an oracle server")
+	}
+
+	// setup
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := oracle.Start(oracle.Specs(dir, runtime(t))[stage.JSDoc])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// execute: deep nesting overflows catharsis's stack (a RangeError).
+	_, err = p.Ask(strings.Repeat("(", 5000))
+
+	// assert
+	if err == nil {
+		t.Error("want an error, got none")
+	}
+
+	// teardown
+	_ = p.Close()
 }
