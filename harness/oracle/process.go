@@ -3,13 +3,9 @@
 package oracle
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os/exec"
-	"sync"
 )
 
 // Ask reports whether an oracle accepts the input. An error means the oracle
@@ -25,10 +21,9 @@ type Spec struct {
 
 // Process is a running oracle server.
 type Process struct {
-	mu    sync.Mutex
+	*Client
 	cmd   *exec.Cmd
 	stdin io.WriteCloser
-	out   *bufio.Reader
 }
 
 // Start starts the oracle server.
@@ -46,40 +41,7 @@ func Start(s Spec) (*Process, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &Process{cmd: cmd, stdin: stdin, out: bufio.NewReader(stdout)}, nil
-}
-
-type response struct {
-	Accepted *bool  `json:"accepted"`
-	Error    string `json:"error"`
-}
-
-// Ask sends the input and waits for the verdict.
-func (p *Process) Ask(input string) (bool, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	req, err := json.Marshal(input)
-	if err != nil {
-		return false, err
-	}
-	if _, err := p.stdin.Write(append(req, '\n')); err != nil {
-		return false, fmt.Errorf("oracle: write: %w", err)
-	}
-	line, err := p.out.ReadBytes('\n')
-	if err != nil {
-		return false, fmt.Errorf("oracle: read: %w", err)
-	}
-	var res response
-	if err := json.Unmarshal(line, &res); err != nil {
-		return false, fmt.Errorf("oracle: malformed response %q: %w", line, err)
-	}
-	if res.Error != "" {
-		return false, fmt.Errorf("oracle: server error on %q: %s", input, res.Error)
-	}
-	if res.Accepted == nil {
-		return false, fmt.Errorf("oracle: response without verdict %q", line)
-	}
-	return *res.Accepted, nil
+	return &Process{Client: NewClient(stdin, stdout), cmd: cmd, stdin: stdin}, nil
 }
 
 // Close stops the server by closing its input and waits for it to exit.
