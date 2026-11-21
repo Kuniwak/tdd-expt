@@ -1,0 +1,102 @@
+package scorer_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/scorer"
+)
+
+// startSubject copies a synthetic subject and starts the scoring server on it.
+func startSubject(t *testing.T, name string, theta time.Duration) *scorer.Process {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("starts the scoring server")
+	}
+	dst := filepath.Join(t.TempDir(), "subject")
+	if err := scorer.CopySubject(filepath.Join("testdata", "subjects", name), dst); err != nil {
+		t.Fatal(err)
+	}
+	serverDir, err := filepath.Abs("server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, err := filepath.Abs("../oracle/servers/node_modules/typescript")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := scorer.Start(scorer.Spec{
+		ServerDir: serverDir, Subject: dst, TypeScript: ts, Theta: theta, Slack: 10 * time.Second,
+		Env: []string{"PATH=" + os.Getenv("PATH")}, Stderr: os.Stderr,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := p.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return p
+}
+
+func TestProcess_Call(t *testing.T) {
+	testCases := map[string]struct {
+		subject string
+		input   string
+		mode    requirement.Mode
+		want    scorer.Outcome
+		value   string
+	}{
+		"accepted, with imports of every resolvable form": {subject: "ok", input: "a|b", want: scorer.Accepted, value: "{ input: 'a|b', mode: undefined }"},
+		"accepted in a mode":                              {subject: "ok", input: "x", mode: requirement.ModeClosure, want: scorer.Accepted, value: "{ input: 'x', mode: 'closure' }"},
+		"rejected by throwing":                            {subject: "ok", input: "bad", want: scorer.Rejected},
+		"timed out":                                       {subject: "loop", input: "loop", want: scorer.TimedOut},
+		"no parse":                                        {subject: "noparse", input: "a", want: scorer.Uncallable},
+		"parse is not a function":                         {subject: "notfunc", input: "a", want: scorer.Uncallable},
+		"loading throws":                                  {subject: "throws", input: "a", want: scorer.Uncallable},
+		"syntax error in the source":                      {subject: "syntax", input: "a", want: scorer.Uncallable},
+		"no src/index.ts":                                 {subject: "missing", input: "a", want: scorer.Uncallable},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// setup
+			p := startSubject(t, tc.subject, 2*time.Second)
+
+			// execute
+			got, err := p.Call(tc.input, tc.mode)
+
+			// assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Outcome != tc.want || tc.value != "" && got.Value != tc.value {
+				t.Errorf("want (%v, %q), got %+v", tc.want, tc.value, got)
+			}
+			if got.Outcome == scorer.Uncallable && (got.Error == "" || strings.Contains(strings.SplitN(got.Error, "\n", 2)[0], "file://")) {
+				t.Errorf("uncallable error should start with the error itself, got %q", got.Error)
+			}
+		})
+	}
+}
+
+func TestProcess_Call_shouldRecoverAfterATimeout(t *testing.T) {
+	// setup
+	p := startSubject(t, "loop", 1*time.Second)
+	if r, err := p.Call("loop", requirement.ModeNone); err != nil || r.Outcome != scorer.TimedOut {
+		t.Fatalf("want a timeout first, got (%+v, %v)", r, err)
+	}
+
+	// execute
+	got, err := p.Call("a", requirement.ModeNone)
+
+	// assert
+	if err != nil || got.Outcome != scorer.Accepted {
+		t.Errorf("want accepted after reload, got (%+v, %v)", got, err)
+	}
+}
