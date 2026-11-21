@@ -3,6 +3,7 @@ package generator
 import (
 	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -214,13 +215,17 @@ func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
 			ownerRole, segment = plainNameRole, plainNameRole
 		}
 		n.Children = []*Node{g.node(ownerRole, rest, depth, ownerExcluded), g.node(segment, 1, 1, []Kind{StaticMember})}
-	case Union, SlashUnion:
+	case Union:
 		m := g.count(rest, 2, 1)
 		for _, s := range g.split(rest, m, 1) {
 			n.Children = append(n.Children, g.node(typeRole, s, depth-1, nil))
 		}
-	case Paren, ArrayPostfix:
+	case SlashUnion:
+		n.Children = g.slashOperands(rest, depth-1)
+	case Paren:
 		n.Children = []*Node{g.node(typeRole, rest, depth-1, nil)}
+	case ArrayPostfix:
+		n.Children = []*Node{g.modified(k, rest, depth-1)}
 	case PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional, PostfixNullable, PostfixNonNull, PostfixVariadic:
 		n.Children = []*Node{g.modified(k, rest, depth-1)}
 	case Typeof:
@@ -266,6 +271,31 @@ func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
 	return n
 }
 
+// endsWithModulePath matches a string whose end could continue a module path.
+var endsWithModulePath = regexp.MustCompile(`module:[A-Za-z0-9_/]*$`)
+
+// slashOperands returns the operands of a "/" union. The operands are drawn
+// again while one before a "/" ends with a module path, since "module:a/b"
+// is also a single module path (formal-plan.md 1.5 requirement 6, DR-085).
+func (g *generation) slashOperands(size, depth int) []*Node {
+	for {
+		m := g.count(size, 2, 1)
+		var ops []*Node
+		ok := true
+		for i, s := range g.split(size, m, 1) {
+			op := g.node(typeRole, s, depth, nil)
+			if i < m-1 && endsWithModulePath.MatchString(op.Print(Compact)) {
+				ok = false
+			}
+			ops = append(ops, op)
+		}
+		if ok {
+			return ops
+		}
+		g.retry()
+	}
+}
+
 // modifierToken is the token each modifier prints before or after its operand.
 var modifierToken = map[Kind]string{
 	PrefixNullable: "?", PrefixNonNull: "!", PrefixVariadic: "...",
@@ -276,16 +306,51 @@ func isPrefix(k Kind) bool {
 	return k == PrefixNullable || k == PrefixNonNull || k == PrefixVariadic
 }
 
-// modified returns the operand of modifier k. The operand is drawn again while
-// its string would stack the same token next to the modifier's (for example
-// "......a" through ...(a[]) printed without parentheses), and it is never the
-// lone unknown type (formal-plan.md 1.5).
+// rightOpen reports whether a postfix operator printed after n, without
+// parentheses, could attach to a part of n instead of n.
+func rightOpen(n *Node) bool {
+	switch n.Kind {
+	case Union, SlashUnion, Arrow, FunctionReturn:
+		return true
+	case PrefixNullable, PrefixNonNull, PrefixVariadic:
+		return rightOpen(n.Children[0])
+	}
+	return false
+}
+
+// leftOpen reports whether a prefix operator printed before n, without
+// parentheses, could attach to a part of n instead of n.
+func leftOpen(n *Node) bool {
+	switch n.Kind {
+	case Union, SlashUnion:
+		return true
+	case PostfixOptional, PostfixNullable, PostfixNonNull, PostfixVariadic, ArrayPostfix:
+		return leftOpen(n.Children[0])
+	}
+	return false
+}
+
+// modified returns the operand of modifier k (or of the array postfix). The
+// operand is drawn again while
+//   - its string would stack the same token next to the modifier's (for
+//     example "......a" through ...(a[]) printed without parentheses), or
+//   - the modifier could attach to a part of it, which may move a "?", "!",
+//     or "..." between its prefix and postfix elements (for example
+//     "()=>?!?[]"), making use(x) ambiguous (formal-plan.md 1.5 requirement 6).
+//
+// The operand of a modifier is never the lone unknown type (formal-plan.md 1.5).
 func (g *generation) modified(k Kind, size, depth int) *Node {
+	excluded := []Kind{k}
+	if k != ArrayPostfix {
+		excluded = append(excluded, Unknown)
+	}
 	tok := modifierToken[k]
 	for {
-		c := g.node(typeRole, size, depth, []Kind{k, Unknown})
+		c := g.node(typeRole, size, depth, excluded)
 		s := c.Print(Compact)
-		if isPrefix(k) && strings.HasPrefix(s, tok) || !isPrefix(k) && strings.HasSuffix(s, tok) {
+		stacked := tok != "" && (isPrefix(k) && strings.HasPrefix(s, tok) || !isPrefix(k) && strings.HasSuffix(s, tok))
+		open := isPrefix(k) && leftOpen(c) || !isPrefix(k) && rightOpen(c)
+		if stacked || open {
 			g.retry()
 			continue
 		}
