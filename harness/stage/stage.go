@@ -128,6 +128,9 @@ func mustLoadRequests(data []byte) requestTable {
 // Request returns q_{tau,k}, the full request sent at stage k (appendix A.2).
 // The first stage is prefixed with the fixed sentence of formal-plan.md 1.8.
 func Request(tau RequestType, k int) string {
+	if k < FirstJSDoc || k > Count {
+		panic("stage: Request called with a stage out of range")
+	}
 	s := requests.Stages[k-1]
 	var body string
 	switch tau {

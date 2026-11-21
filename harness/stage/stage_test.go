@@ -1,6 +1,7 @@
 package stage_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/stage"
@@ -46,5 +47,24 @@ func TestIsMilestone_shouldMatchFormalPlan(t *testing.T) {
 		if got != want[k] {
 			t.Errorf("stage %d: want %v, got %v", k, want[k], got)
 		}
+	}
+}
+
+func TestRequest_shouldPanicOutsideTheStages(t *testing.T) {
+	testCases := map[string]int{"before the first": 0, "after the last": stage.Count + 1}
+
+	for name, k := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// assert
+			defer func() {
+				r := recover()
+				if s, ok := r.(string); !ok || !strings.HasPrefix(s, "stage:") {
+					t.Errorf("want a stage panic, got %v", r)
+				}
+			}()
+
+			// execute
+			stage.Request(stage.TypeA, k)
+		})
 	}
 }
