@@ -35,7 +35,7 @@ func TestRun_shouldCollectACompletedTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := cost.Tokens{Input: 4, Output: 90, CacheRead: 37602, CacheWrite: 14241}
+	want := cost.Tokens{Input: 4, Output: 90, CacheRead: 37602, CacheWrite1h: 14241}
 	if got.SessionID != "new-session" || !got.Completed || got.Interrupted || got.LimitedUntil != nil ||
 		got.Tokens["claude-opus-5-5"] != want || len(got.ToolCalls) != 1 || got.ToolCalls[0].Name != "Write" {
 		t.Errorf("unexpected turn %+v", got)

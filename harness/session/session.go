@@ -145,7 +145,8 @@ type event struct {
 		InputTokens              int64 `json:"inputTokens"`
 		OutputTokens             int64 `json:"outputTokens"`
 		CacheReadInputTokens     int64 `json:"cacheReadInputTokens"`
-		CacheCreationInputTokens int64 `json:"cacheCreationInputTokens"`
+		CacheCreation5m          int64 `json:"cacheCreationEphemeral5mInputTokens"`
+		CacheCreation1h          int64 `json:"cacheCreationEphemeral1hInputTokens"`
 	} `json:"modelUsage"`
 }
 
@@ -188,7 +189,7 @@ func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
 			t.Completed = e.Subtype == "success"
 			t.Tokens = map[string]cost.Tokens{}
 			for model, u := range e.ModelUsage {
-				t.Tokens[model] = cost.Tokens{Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens}
+				t.Tokens[model] = cost.Tokens{Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheReadInputTokens, CacheWrite5m: u.CacheCreation5m, CacheWrite1h: u.CacheCreation1h}
 			}
 		}
 	}

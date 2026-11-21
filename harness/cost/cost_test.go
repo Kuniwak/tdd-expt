@@ -11,14 +11,13 @@ import (
 
 func TestTokens_Cost(t *testing.T) {
 	// setup
-	prices := cost.Prices{Input: 5, Output: 25, CacheRead: 0.5, CacheWrite: 6.25}
-	tokens := cost.Tokens{Input: 1_000_000, Output: 2_000_000, CacheRead: 4_000_000, CacheWrite: 8_000_000}
+	tokens := cost.Tokens{Input: 4, Output: 90, CacheRead: 37602, CacheWrite1h: 14241}
 
-	// execute
-	got := tokens.Cost(prices)
+	// execute: a turn observed with Claude Code, which reported $0.1232644.
+	got := tokens.Cost(cost.Opus55)
 
 	// assert
-	if want := 5.0 + 50 + 2 + 50; got != want {
+	if want := 0.1232644; math.Abs(got-want) > 1e-12 {
 		t.Errorf("want %v, got %v", want, got)
 	}
 }

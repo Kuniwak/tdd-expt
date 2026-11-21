@@ -12,20 +12,27 @@ import (
 
 // Tokens counts the tokens of a turn, including subagents, by kind.
 type Tokens struct {
-	Input      int64
-	Output     int64
-	CacheRead  int64
-	CacheWrite int64
+	Input        int64
+	Output       int64
+	CacheRead    int64
+	CacheWrite5m int64
+	CacheWrite1h int64
 }
 
 // Prices is the price per million tokens of each kind, fixed at the start of
 // the experiment.
 type Prices struct {
-	Input      float64
-	Output     float64
-	CacheRead  float64
-	CacheWrite float64
+	Input        float64
+	Output       float64
+	CacheRead    float64
+	CacheWrite5m float64
+	CacheWrite1h float64
 }
+
+// Opus55 is the list price of claude-opus-5-5 at the start of the experiment
+// (2026-11-22, USD per million tokens). It reproduces the cost Claude Code
+// reports for a turn.
+var Opus55 = Prices{Input: 4, Output: 20, CacheRead: 0.2, CacheWrite5m: 5, CacheWrite1h: 8}
 
 const perMillion = 1_000_000
 
@@ -34,7 +41,8 @@ func (t Tokens) Cost(p Prices) float64 {
 	return (float64(t.Input)*p.Input +
 		float64(t.Output)*p.Output +
 		float64(t.CacheRead)*p.CacheRead +
-		float64(t.CacheWrite)*p.CacheWrite) / perMillion
+		float64(t.CacheWrite5m)*p.CacheWrite5m +
+		float64(t.CacheWrite1h)*p.CacheWrite1h) / perMillion
 }
 
 // TurnTime holds the durations measured for a turn.
