@@ -94,3 +94,16 @@ func TestClient_Ask_shouldStayBrokenAfterAnError(t *testing.T) {
 		t.Error("want an error after the client broke, got none")
 	}
 }
+
+func TestClient_Ask_shouldRejectInvalidUTF8(t *testing.T) {
+	// setup
+	c := serve(t, func(input string) []string { return []string{verdict(input, true)} })
+
+	// execute
+	_, err := c.Ask("\xff")
+
+	// assert
+	if err == nil {
+		t.Error("want an error, got none")
+	}
+}

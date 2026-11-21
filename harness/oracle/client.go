@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"unicode/utf8"
 )
 
 // Client speaks the oracle protocol over a pair of streams: one JSON string
@@ -48,6 +49,10 @@ func (c *Client) Ask(input string) (bool, error) {
 }
 
 func (c *Client) ask(input string) (bool, error) {
+	if !utf8.ValidString(input) {
+		// JSON would silently replace the invalid bytes with U+FFFD.
+		return false, fmt.Errorf("oracle: input %q is not valid UTF-8", input)
+	}
 	req, err := json.Marshal(input)
 	if err != nil {
 		return false, err
