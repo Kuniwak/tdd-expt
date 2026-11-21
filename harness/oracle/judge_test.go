@@ -9,18 +9,9 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
-func constant(accepted bool) oracle.Ask {
-	return func(string) (bool, error) { return accepted, nil }
-}
-
 func TestJudge(t *testing.T) {
 	// setup
-	asks := oracle.Asks{
-		stage.JSDoc:      constant(true),
-		stage.Closure:    constant(false),
-		stage.JSDuck:     constant(true),
-		stage.TypeScript: constant(false),
-	}
+	asks := oracle.Fixed(requirement.Verdicts{stage.JSDoc: true, stage.JSDuck: true})
 
 	// execute
 	got, err := asks.Judge("x")
@@ -36,12 +27,8 @@ func TestJudge(t *testing.T) {
 
 func TestJudge_shouldFailWhenAnOracleFails(t *testing.T) {
 	// setup
-	asks := oracle.Asks{
-		stage.JSDoc:      constant(true),
-		stage.Closure:    func(string) (bool, error) { return false, errors.New("down") },
-		stage.JSDuck:     constant(true),
-		stage.TypeScript: constant(true),
-	}
+	asks := oracle.Fixed(requirement.Verdicts{stage.JSDoc: true, stage.JSDuck: true, stage.TypeScript: true})
+	asks[stage.Closure] = func(string) (bool, error) { return false, errors.New("down") }
 
 	// execute
 	_, err := asks.Judge("x")
@@ -49,5 +36,18 @@ func TestJudge_shouldFailWhenAnOracleFails(t *testing.T) {
 	// assert
 	if err == nil {
 		t.Error("want an error, got none")
+	}
+}
+
+func TestFixed_shouldAnswerTheGivenVerdicts(t *testing.T) {
+	// setup
+	want := requirement.Verdicts{stage.Closure: true, stage.TypeScript: true}
+
+	// execute
+	got, err := oracle.Fixed(want).Judge("anything")
+
+	// assert
+	if err != nil || got != want {
+		t.Errorf("want (%v, nil), got (%v, %v)", want, got, err)
 	}
 }

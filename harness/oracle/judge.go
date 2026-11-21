@@ -22,3 +22,14 @@ func (a Asks) Judge(input string) (requirement.Verdicts, error) {
 	}
 	return v, nil
 }
+
+// Fixed returns oracles that give the same verdicts for every input, for
+// testing code that consumes verdicts.
+func Fixed(v requirement.Verdicts) Asks {
+	var a Asks
+	for _, d := range stage.Dialects {
+		accepted := v[d]
+		a[d] = func(string) (bool, error) { return accepted, nil }
+	}
+	return a
+}
