@@ -8,8 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-// Oracle server for Closure Compiler (formal-plan.md 1.3, oracle-feasibility.md 2.2):
-// reads one JSON string per line and answers {"accepted": bool}.
+// Oracle server for Closure Compiler (formal-plan.md 1.3). Protocol: see ../PROTOCOL.md.
 // Usage: java -cp closure-compiler.jar Closure.java
 public class Closure {
   static boolean accepts(String input) {
@@ -41,7 +40,13 @@ public class Closure {
     PrintStream out = new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
     for (String line; (line = in.readLine()) != null; ) {
       String input = gson.fromJson(line, String.class);
-      out.println(gson.toJson(Map.of("accepted", accepts(input))));
+      Map<String, Object> res;
+      try {
+        res = Map.of("input", input, "accepted", accepts(input));
+      } catch (Throwable t) {
+        res = Map.of("input", input, "error", t.toString());
+      }
+      out.println(gson.toJson(res));
     }
   }
 }

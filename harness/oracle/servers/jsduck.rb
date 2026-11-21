@@ -1,5 +1,5 @@
-# Oracle server for JSDuck (formal-plan.md 1.3): reads one JSON string per
-# line and answers {"accepted": bool}. Usage: ruby jsduck.rb <type_parser.rb>
+# Oracle server for JSDuck (formal-plan.md 1.3). Protocol: see ../PROTOCOL.md.
+# Usage: ruby -E UTF-8:UTF-8 --disable-gems jsduck.rb <type_parser.rb>
 require 'json'
 load ARGV[0]
 
@@ -19,8 +19,8 @@ $stdin.each_line do |line|
   input = JSON.parse(line, quirks_mode: true)
   begin
     accepted = JsDuck::TypeParser.new(StubFormatter.new).parse(input) ? true : false
-    puts JSON.generate({ accepted: accepted })
-  rescue StandardError => e
-    puts JSON.generate({ error: "#{e.class}: #{e.message}" })
+    puts JSON.generate({ input: input, accepted: accepted })
+  rescue StandardError, SystemStackError => e
+    puts JSON.generate({ input: input, error: "#{e.class}: #{e.message}" })
   end
 end

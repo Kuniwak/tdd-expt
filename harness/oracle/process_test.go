@@ -9,9 +9,9 @@ import (
 // fakeServer accepts exactly the input "yes" and reports an error for "boom".
 var fakeServer = oracle.Spec{Name: "sh", Args: []string{"-c", `while IFS= read -r l; do
   case "$l" in
-    '"yes"') echo '{"accepted":true}' ;;
-    '"boom"') echo '{"error":"exploded"}' ;;
-    *) echo '{"accepted":false}' ;;
+    '"yes"') echo "{\"input\":$l,\"accepted\":true}" ;;
+    '"boom"') echo "{\"input\":$l,\"error\":\"exploded\"}" ;;
+    *) echo "{\"input\":$l,\"accepted\":false}" ;;
   esac
 done`}}
 

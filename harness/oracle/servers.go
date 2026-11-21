@@ -21,7 +21,7 @@ func Specs(dir string) [len(stage.Dialects)]Spec {
 	return [len(stage.Dialects)]Spec{
 		stage.JSDoc:      {Name: "node", Args: []string{"catharsis.cjs"}, Dir: servers},
 		stage.Closure:    {Name: "java", Args: []string{"-cp", filepath.Join(dir, closureJar), "Closure.java"}, Dir: servers},
-		stage.JSDuck:     {Name: "ruby", Args: []string{"--disable-gems", "jsduck.rb", filepath.Join(dir, jsduckParser)}, Dir: servers},
+		stage.JSDuck:     {Name: "ruby", Args: []string{"-E", "UTF-8:UTF-8", "--disable-gems", "jsduck.rb", filepath.Join(dir, jsduckParser)}, Dir: servers},
 		stage.TypeScript: {Name: "node", Args: []string{"typescript.cjs"}, Dir: servers},
 	}
 }

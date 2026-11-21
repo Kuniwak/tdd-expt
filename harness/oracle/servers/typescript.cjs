@@ -1,5 +1,4 @@
-// Oracle server for TypeScript (formal-plan.md 1.3, oracle-feasibility.md 2.2):
-// reads one JSON string per line and answers {"accepted": bool}.
+// Oracle server for TypeScript (formal-plan.md 1.3). Protocol: see ../PROTOCOL.md.
 const readline = require('readline');
 const ts = require('typescript');
 
@@ -20,5 +19,11 @@ function accepts(input) {
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on('line', (line) => {
   const input = JSON.parse(line);
-  process.stdout.write(JSON.stringify({ accepted: accepts(input) }) + '\n');
+  let res;
+  try {
+    res = { input, accepted: accepts(input) };
+  } catch (e) {
+    res = { input, error: String(e) };
+  }
+  process.stdout.write(JSON.stringify(res) + '\n');
 });
