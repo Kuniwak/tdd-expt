@@ -1,0 +1,81 @@
+// Package requirement decides what the subject's parser must do for an input
+// at a given stage (formal-plan.md 1.4).
+package requirement
+
+// Element identifies a syntax element by the stage that introduces it (1..41).
+type Element int
+
+// Verdicts holds whether each oracle accepted the input.
+type Verdicts struct {
+	JSDoc   bool
+	Closure bool
+	JSDuck  bool
+	TS      bool
+}
+
+// Input is everything Decide needs to know about one input.
+type Input struct {
+	Stage     int
+	Generated bool
+	Use       []Element
+	Verdicts  Verdicts
+}
+
+// Requirement is what the parser must do for an input.
+type Requirement int
+
+const (
+	None Requirement = iota
+	Accept
+	Reject
+)
+
+// First stage of each dialect (formal-plan.md 1.2).
+const (
+	firstJSDocStage   = 1
+	firstClosureStage = 20
+	firstJSDuckStage  = 29
+	firstTSStage      = 33
+)
+
+// AcceptedByActiveOracle reports whether an oracle active at the stage
+// accepted the input (formal-plan.md 1.3, O_k).
+func (v Verdicts) AcceptedByActiveOracle(stage int) bool {
+	return (stage >= firstJSDocStage && v.JSDoc) ||
+		(stage >= firstClosureStage && v.Closure) ||
+		(stage >= firstJSDuckStage && v.JSDuck) ||
+		(stage >= firstTSStage && v.TS)
+}
+
+// RejectedByAll reports whether all four oracles rejected the input
+// (formal-plan.md 1.4, R).
+func (v Verdicts) RejectedByAll() bool {
+	return !v.JSDoc && !v.Closure && !v.JSDuck && !v.TS
+}
+
+// Introduced reports whether the element has been introduced by the stage
+// (formal-plan.md 1.2, E_{<=k}).
+func (e Element) Introduced(stage int) bool {
+	return int(e) <= stage
+}
+
+// AllIntroduced reports whether every element has been introduced by the stage.
+func AllIntroduced(use []Element, stage int) bool {
+	for _, e := range use {
+		if !e.Introduced(stage) {
+			return false
+		}
+	}
+	return true
+}
+
+// Decide returns the requirement for the input.
+func Decide(in Input) Requirement {
+	if in.Generated && AllIntroduced(in.Use, in.Stage) && in.Verdicts.AcceptedByActiveOracle(in.Stage) {
+		return Accept
+	}
+	if in.Verdicts.RejectedByAll() {
+		return Reject
+	}
+	return None
+}
