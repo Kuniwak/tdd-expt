@@ -83,10 +83,21 @@ func GenerateContaining(rng *rand.Rand, k int, d Distribution, e requirement.Ele
 // maxTries bounds the draws of GenerateContaining.
 const maxTries = 10_000_000
 
-// generation holds the state of generating one tree.
+// generation holds the state of generating one tree. Every choice goes
+// through intN, so that enumerating all choices enumerates every tree the
+// generator can produce (see Enumerate).
 type generation struct {
-	rng   *rand.Rand
-	stage int
+	intN func(n int) int
+	// retry is called where generation draws again; it returns only if
+	// drawing again is allowed.
+	retry func()
+	// minimalTexts makes identifiers and literals minimal, for enumeration.
+	minimalTexts bool
+	stage        int
+}
+
+func randomGeneration(rng *rand.Rand, k int) generation {
+	return generation{intN: rng.IntN, retry: func() {}, stage: k}
 }
 
 // Generate returns a random tree whose elements are all introduced at stage k,
@@ -94,12 +105,17 @@ type generation struct {
 // Trees whose string contains "*/" are drawn again (DR-087): it arises when a
 // "*" ends the left operand of a "/" union.
 func Generate(rng *rand.Rand, k int, size, depth int) *Node {
-	g := generation{rng: rng, stage: k}
+	g := randomGeneration(rng, k)
+	return g.tree(size, depth)
+}
+
+func (g *generation) tree(size, depth int) *Node {
 	for {
 		n := g.node(typeRole, size, depth, nil)
 		if !strings.Contains(n.Print(Compact), "*/") {
 			return n
 		}
+		g.retry()
 	}
 }
 
@@ -141,7 +157,7 @@ func (g *generation) pick(ks []Kind) Kind {
 	if len(ks) == 0 {
 		panic("generator: no kind can fill the position at this stage")
 	}
-	return ks[g.rng.IntN(len(ks))]
+	return ks[g.intN(len(ks))]
 }
 
 // split divides total into n parts of at least min each at random. With no
@@ -155,7 +171,7 @@ func (g *generation) split(total, n, min int) []int {
 		parts[i] = min
 	}
 	for rest := total - n*min; rest > 0; rest-- {
-		parts[g.rng.IntN(n)]++
+		parts[g.intN(n)]++
 	}
 	return parts
 }
@@ -164,7 +180,7 @@ func (g *generation) split(total, n, min int) []int {
 // most what the budget allows with children of size per.
 func (g *generation) count(size, lo, per int) int {
 	hi := max(lo, size/per)
-	return lo + g.rng.IntN(hi-lo+1)
+	return lo + g.intN(hi-lo+1)
 }
 
 func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
@@ -223,7 +239,7 @@ func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
 		}
 	case Field:
 		n.Text = g.identifier()
-		if rest >= 1 && depth >= 2 && g.rng.IntN(4) != 0 {
+		if rest >= 1 && depth >= 2 && g.intN(4) != 0 {
 			n.Children = []*Node{g.node(typeRole, rest, depth-1, nil)}
 		}
 	case OptionalField, Param, OptionalParam, RestParam:
@@ -270,6 +286,7 @@ func (g *generation) modified(k Kind, size, depth int) *Node {
 		c := g.node(typeRole, size, depth, []Kind{k, Unknown})
 		s := c.Print(Compact)
 		if isPrefix(k) && strings.HasPrefix(s, tok) || !isPrefix(k) && strings.HasSuffix(s, tok) {
+			g.retry()
 			continue
 		}
 		return c
@@ -281,7 +298,7 @@ func (g *generation) modified(k Kind, size, depth int) *Node {
 func (g *generation) params(size, depth int) []*Node {
 	m := 0
 	if size >= 3 && depth >= 3 {
-		m = g.rng.IntN(size/2 + 1)
+		m = g.intN(size/2 + 1)
 	}
 	parts := g.split(size, m+1, 1)
 	var out []*Node
@@ -306,7 +323,7 @@ func (g *generation) funcArgs(size, depth int) []*Node {
 				ctx = append(ctx, k)
 			}
 		}
-		if i == 0 && len(ctx) > 0 && g.rng.IntN(3) == 0 {
+		if i == 0 && len(ctx) > 0 && g.intN(3) == 0 {
 			k := g.pick(ctx)
 			out = append(out, &Node{Kind: k, Children: []*Node{g.node(typeRole, s-1, depth-1, nil)}})
 			continue

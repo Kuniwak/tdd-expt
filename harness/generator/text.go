@@ -26,18 +26,19 @@ const FunctionNameStage = 35
 var reserved = []string{"typeof", "import", "new", "this", "module", "external", "event"}
 
 func (g *generation) identifier() string {
+	if g.minimalTexts {
+		return "a"
+	}
 	for {
-		n := 1 + g.rng.IntN(maxIdentLen)
+		n := 1 + g.intN(maxIdentLen)
 		var b strings.Builder
-		b.WriteByte(identFirst[g.rng.IntN(len(identFirst))])
+		b.WriteByte(identFirst[g.intN(len(identFirst))])
 		for i := 1; i < n; i++ {
-			b.WriteByte(identRest[g.rng.IntN(len(identRest))])
+			b.WriteByte(identRest[g.intN(len(identRest))])
 		}
 		s := b.String()
-		if slices.Contains(reserved, s) {
-			continue
-		}
-		if (s == "function" || s == "Function") && g.stage < FunctionNameStage {
+		if slices.Contains(reserved, s) || (s == "function" || s == "Function") && g.stage < FunctionNameStage {
+			g.retry()
 			continue
 		}
 		return s
@@ -47,7 +48,11 @@ func (g *generation) identifier() string {
 // path returns 1 to 3 identifiers joined by "/", prefixed with "./" for an
 // import path.
 func (g *generation) path(relative bool) string {
-	segs := make([]string, 1+g.rng.IntN(3))
+	n := 1 + g.intN(3)
+	if g.minimalTexts {
+		n = 1 + g.intN(2)
+	}
+	segs := make([]string, n)
 	for i := range segs {
 		segs[i] = g.identifier()
 	}
@@ -62,19 +67,28 @@ func (g *generation) path(relative bool) string {
 // A member name may contain escapes once escapes are introduced.
 func (g *generation) quotedText(member bool) string {
 	escapes := member && escapeElement.Introduced(g.stage)
-	n := 1 + g.rng.IntN(maxIdentLen)
+	if g.minimalTexts {
+		if escapes && g.intN(2) == 1 {
+			return `\\`
+		}
+		return "a"
+	}
+	n := 1 + g.intN(maxIdentLen)
 	var b strings.Builder
 	for i := 0; i < n; i++ {
-		if escapes && g.rng.IntN(4) == 0 {
-			b.WriteString([]string{`\"`, `\\`}[g.rng.IntN(2)])
+		if escapes && g.intN(4) == 0 {
+			b.WriteString([]string{`\"`, `\\`}[g.intN(2)])
 			continue
 		}
-		b.WriteByte(quotedChars[g.rng.IntN(len(quotedChars))])
+		b.WriteByte(quotedChars[g.intN(len(quotedChars))])
 	}
 	return b.String()
 }
 
 // number returns a non-negative integer without leading zeros.
 func (g *generation) number() string {
-	return strconv.Itoa(g.rng.IntN(1000))
+	if g.minimalTexts {
+		return "1"
+	}
+	return strconv.Itoa(g.intN(1000))
 }
