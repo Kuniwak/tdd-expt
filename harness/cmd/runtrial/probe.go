@@ -1,0 +1,97 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/Kuniwak/tdd-expt/harness/env"
+)
+
+// probe lists what is loaded into the agent before the first turn
+// (formal-plan.md 3.6): the init event of a Claude Code run in the same
+// container and flags (killed before any model call), and the files of the
+// agent's home and working directory. It compares the list with the
+// baseline of the group, writing the baseline when there is none yet.
+func (r *run) probe(tr *env.Trial) error {
+	cmd := exec.Command("docker", "exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config",
+		"-p", "--output-format", "stream-json", "--verbose", "--model", model, "--dangerously-skip-permissions", "--no-session-persistence", "--", "probe")
+	cmd.Env = append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+r.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH"))
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	var init map[string]any
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		var e map[string]any
+		if json.Unmarshal(sc.Bytes(), &e) == nil && e["type"] == "system" && e["subtype"] == "init" {
+			init = e
+			break
+		}
+	}
+	_, _ = tr.Docker("exec", tr.Agent, "pkill", "-KILL", "-f", "claude --strict-mcp-config")
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	if init == nil {
+		return fmt.Errorf("probe: no init event")
+	}
+	files, err := tr.Docker("exec", tr.Agent, "sh", "-c", "cd /home/dev && find .claude work -path work/.git -prune -o -type f -print | sort")
+	if err != nil {
+		return err
+	}
+	got := map[string]any{}
+	for _, k := range []string{"tools", "mcp_servers", "slash_commands", "model", "permissionMode", "agents", "skills", "plugins", "output_style", "claude_code_version"} {
+		if v, ok := init[k]; ok {
+			got[k] = v
+		}
+	}
+	got["files"] = strings.Fields(files)
+	b, _ := json.MarshalIndent(got, "", "  ")
+	if err := os.WriteFile(r.path("probe.json"), b, 0o644); err != nil {
+		return err
+	}
+	base := filepath.Join(r.harness, "env", "probe-baseline-"+r.group+".json")
+	want, err := os.ReadFile(base)
+	if os.IsNotExist(err) {
+		return os.WriteFile(base, b, 0o644)
+	}
+	if err != nil {
+		return err
+	}
+	if diff := compareProbe(want, b); diff != "" {
+		return fmt.Errorf("probe: differs from %s: %s", base, diff)
+	}
+	return nil
+}
+
+func compareProbe(want, got []byte) string {
+	var w, g map[string]any
+	if json.Unmarshal(want, &w) != nil || json.Unmarshal(got, &g) != nil {
+		return "malformed probe"
+	}
+	var diffs []string
+	for k := range w {
+		wb, _ := json.Marshal(w[k])
+		gb, _ := json.Marshal(g[k])
+		if string(wb) != string(gb) {
+			diffs = append(diffs, k)
+		}
+	}
+	for k := range g {
+		if _, ok := w[k]; !ok {
+			diffs = append(diffs, k)
+		}
+	}
+	sort.Strings(diffs)
+	return strings.Join(diffs, ", ")
+}

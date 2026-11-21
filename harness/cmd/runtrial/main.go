@@ -1,0 +1,322 @@
+// Command runtrial runs one trial in the container environment
+// (formal-plan.md 1.7-1.12, 3.1, 3.6) and records it.
+//
+// Exit status: 0 when the trial completed or was truncated, 2 on a
+// harness-side fault (formal-plan.md 3.6), 1 on a usage error.
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"hash/fnv"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/cost"
+	"github.com/Kuniwak/tdd-expt/harness/env"
+	"github.com/Kuniwak/tdd-expt/harness/oracle"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/sample"
+	"github.com/Kuniwak/tdd-expt/harness/scorer"
+	"github.com/Kuniwak/tdd-expt/harness/session"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
+	"github.com/Kuniwak/tdd-expt/harness/trial"
+)
+
+// Fixed settings (formal-plan.md 1.4, 1.9, DR-006).
+const (
+	model     = "claude-opus-5-5"
+	theta     = 60 * time.Second
+	toolLimit = 60 * time.Second
+	killGrace = 10 * time.Second
+)
+
+func main() {
+	group := flag.String("group", "", "T or C")
+	typ := flag.String("type", "", "request type: a, b, or c")
+	pair := flag.Uint64("pair", 0, "pair number; seeds the samples of both trials of the pair")
+	phase := flag.String("phase", "", "shakedown, pilot, or main")
+	record := flag.String("record", "", "directory to record the trial in (must not exist)")
+	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
+	harness := flag.String("harness", ".", "harness module directory")
+	flag.Parse()
+	r, err := newRun(*group, *typ, *pair, *phase, *record, *tokenFile, *harness)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "usage:", err)
+		os.Exit(1)
+	}
+	sum, err := r.execute()
+	if werr := r.writeJSON("summary.json", map[string]any{"summary": sum, "error": errString(err)}); werr != nil && err == nil {
+		err = werr
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "HARNESS FAULT:", err)
+		os.Exit(2)
+	}
+	fmt.Printf("outcome=%d stage=%d\n", sum.Outcome, sum.Stage)
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+type run struct {
+	group     string
+	typ       stage.RequestType
+	pair      uint64
+	phase     string
+	record    string
+	token     string
+	harness   string
+	lastStage int
+}
+
+func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness string) (*run, error) {
+	r := &run{group: group, pair: pair, phase: phase, record: record}
+	switch group {
+	case "T", "C":
+	default:
+		return nil, fmt.Errorf("-group must be T or C")
+	}
+	types := map[string]stage.RequestType{"a": stage.TypeA, "b": stage.TypeB, "c": stage.TypeC}
+	t, ok := types[typ]
+	if !ok {
+		return nil, fmt.Errorf("-type must be a, b, or c")
+	}
+	r.typ = t
+	switch phase {
+	case "shakedown":
+		r.lastStage = 3
+	case "pilot":
+		r.lastStage = 5
+	case "main":
+		return nil, fmt.Errorf("-phase main needs the caps from the pilot, which are not set yet")
+	default:
+		return nil, fmt.Errorf("-phase must be shakedown, pilot, or main")
+	}
+	if record == "" || tokenFile == "" {
+		return nil, fmt.Errorf("-record and -token-file are required")
+	}
+	if _, err := os.Stat(record); err == nil {
+		return nil, fmt.Errorf("record directory %s exists", record)
+	}
+	tok, err := os.ReadFile(tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	r.token = strings.TrimSpace(string(tok))
+	abs, err := filepath.Abs(harness)
+	if err != nil {
+		return nil, err
+	}
+	r.harness = abs
+	return r, os.MkdirAll(record, 0o755)
+}
+
+func (r *run) path(name string) string { return filepath.Join(r.record, name) }
+
+func (r *run) writeJSON(name string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(r.path(name), b, 0o644)
+}
+
+func (r *run) appendJSON(name string, v any) error {
+	f, err := os.OpenFile(r.path(name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return json.NewEncoder(f).Encode(v)
+}
+
+func (r *run) execute() (trial.Summary, error) {
+	stderr, err := os.Create(r.path("stderr.log"))
+	if err != nil {
+		return trial.Summary{}, err
+	}
+	defer stderr.Close()
+	servers, err := oracle.StartAll(filepath.Join(r.harness, "oracle"), oracle.Runtime{
+		Env: []string{"PATH=" + os.Getenv("PATH")}, Stderr: stderr, Timeout: 30 * time.Second,
+	})
+	if err != nil {
+		return trial.Summary{}, fmt.Errorf("oracles: %w", err)
+	}
+	defer servers.Close()
+	tr, err := env.Up(env.LocalDocker, readDomains(filepath.Join(r.harness, "env", "allow-domains.txt")), readDomains(filepath.Join(r.harness, "env", "proxy-domains.txt")))
+	if err != nil {
+		return trial.Summary{}, fmt.Errorf("environment: %w", err)
+	}
+	defer r.collect(tr)
+	if err := os.WriteFile(r.path("network.log"), []byte(tr.NetworkLog), 0o644); err != nil {
+		return trial.Summary{}, err
+	}
+	if r.group == "T" {
+		if err := tr.PutFile("CLAUDE.md", []byte(stage.Instruction())); err != nil {
+			return trial.Summary{}, err
+		}
+	}
+	transcript, err := os.Create(r.path("transcript.jsonl"))
+	if err != nil {
+		return trial.Summary{}, err
+	}
+	defer transcript.Close()
+	spec := session.Spec{
+		Command: "docker", Args: []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config"},
+		Dir: r.record, Env: append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+r.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
+		Model: model, ToolLimit: toolLimit, KillGrace: killGrace, Transcript: transcript, Stderr: stderr,
+		Signal: func(pgid int, sig syscall.Signal) {
+			name := map[syscall.Signal]string{syscall.SIGINT: "-INT", syscall.SIGKILL: "-KILL"}[sig]
+			_, _ = tr.Docker("exec", tr.Agent, "pkill", name, "-f", "claude --strict-mcp-config")
+			if sig == syscall.SIGKILL {
+				session.LocalSignal(pgid, sig)
+			}
+		},
+	}
+	if err := r.probe(tr); err != nil {
+		return trial.Summary{}, err
+	}
+	hooks := hookClock{tr: tr}
+	cfg := trial.Config{
+		Type: r.typ, Prices: cost.Opus55,
+		Turn: spec.Run,
+		Score: func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
+			return r.score(tr, servers.Asks(), k, scope, n)
+		},
+		HookTime: hooks.since,
+		Sleep:    func(until time.Time) { time.Sleep(time.Until(until.Add(time.Minute))) },
+		Truncated: func(k int, _ cost.Cost, run time.Duration, sendBacks int) bool {
+			return cost.PilotStopped(run, sendBacks)
+		},
+		TimeLeft: func(_ int, _ cost.Cost, run time.Duration) time.Duration {
+			return max(cost.PilotRunLimit-run, time.Second)
+		},
+		LastStage: r.lastStage,
+		Scope: func(k int) protocol.Scope {
+			if r.phase == "pilot" && k == 5 {
+				return protocol.Milestone
+			}
+			return protocol.ScopeOf(k)
+		},
+		Log: func(e trial.Entry) error { return r.appendJSON("turns.jsonl", e) },
+	}
+	return cfg.Run()
+}
+
+func readDomains(path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(strings.SplitN(line, "#", 2)[0]); len(f) > 0 {
+			out = append(out, f[0])
+		}
+	}
+	return out
+}
+
+// seed derives the sample seed from (pair, stage, scoring count), the same for
+// both trials of a pair (formal-plan.md 1.5).
+func seed(pair uint64, k, n int) (uint64, uint64) {
+	h := fnv.New64a()
+	fmt.Fprintf(h, "%d/%d/%d", pair, k, n)
+	return h.Sum64(), pair
+}
+
+func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope, n int) (protocol.Result, error) {
+	dir := r.path(fmt.Sprintf("scoring/%02d-%03d", k, n))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return protocol.Result{}, err
+	}
+	if err := tr.CopyOut(env.WorkDir, filepath.Join(dir, "subject")); err != nil {
+		return protocol.Result{}, err
+	}
+	_ = os.RemoveAll(filepath.Join(dir, "subject", ".git"))
+	name := env.NewName()
+	stderr, err := os.Create(filepath.Join(dir, "stderr.log"))
+	if err != nil {
+		return protocol.Result{}, err
+	}
+	defer stderr.Close()
+	p, err := scorer.Start(scorer.Spec{
+		Command: "docker",
+		Args: append([]string{"run", "-i", "--rm", "--name", name, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+			"-v", filepath.Join(dir, "subject") + ":/subject", "-v", filepath.Join(r.harness, "scorer", "server") + ":/server:ro", env.AgentImage, "node"},
+			scorer.ServerArgs("/server", "/subject", env.TypeScript, theta)...),
+		Kill:  func(pgid int) { _, _ = tr.Docker("kill", name); scorer.LocalKill(pgid) },
+		Theta: theta, Slack: 30 * time.Second,
+		Env:    append(os.Environ(), "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
+		Stderr: stderr,
+	})
+	if err != nil {
+		return protocol.Result{}, fmt.Errorf("scoring container: %w", err)
+	}
+	defer p.Close()
+	s1, s2 := seed(r.pair, k, n)
+	cases, rep, err := sample.Draw(rand.New(rand.NewPCG(s1, s2)), k, scope, asks)
+	if err != nil {
+		return protocol.Result{}, err
+	}
+	result, records, err := scorer.Score(cases, k, scope, p.Call, asks.Judge)
+	if werr := writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"report": rep, "result": result, "records": records}); werr != nil && err == nil {
+		err = werr
+	}
+	return result, err
+}
+
+func writeJSONFile(path string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o644)
+}
+
+// hookClock reads the hook times the snapshot hook appends in the container.
+type hookClock struct {
+	tr   *env.Trial
+	seen int
+}
+
+func (h *hookClock) since() time.Duration {
+	out, err := h.tr.Docker("exec", h.tr.Agent, "cat", env.HarnessDir+"/hook-times.tsv")
+	if err != nil {
+		return 0
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	var total time.Duration
+	for i := h.seen; i < len(lines); i++ {
+		f := strings.Split(lines[i], "\t")
+		if len(f) != 4 {
+			continue
+		}
+		var start, end int64
+		fmt.Sscan(f[2], &start)
+		fmt.Sscan(f[3], &end)
+		total += time.Duration(end - start)
+	}
+	h.seen = len(lines)
+	return total
+}
+
+func (r *run) collect(tr *env.Trial) {
+	_ = tr.CopyOut("/home/dev/.claude", r.path("claude-home"))
+	_ = tr.CopyOut(env.HarnessDir, r.path("harness"))
+	_ = tr.CopyOut(env.WorkDir, r.path("work"))
+	if logs, err := tr.Docker("logs", tr.Proxy); err == nil {
+		_ = os.WriteFile(r.path("npm-proxy.log"), []byte(logs), 0o644)
+	}
+	_ = tr.Down()
+}
