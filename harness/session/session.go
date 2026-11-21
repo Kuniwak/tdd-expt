@@ -1,0 +1,228 @@
+// Package session runs one turn of Claude Code non-interactively
+// (formal-plan.md 1.9): it sends a message, watches tool calls to interrupt
+// one that runs longer than the limit, notices the usage limit, and collects
+// the token usage of the turn.
+package session
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/cost"
+)
+
+// Spec configures how turns are run. Every field is required.
+type Spec struct {
+	// Command and Args start Claude Code; the turn's flags are appended.
+	Command string
+	Args    []string
+	Dir     string
+	Env     []string
+	Model   string
+	// ToolLimit is how long one tool call may run before the turn is
+	// interrupted (formal-plan.md 1.9, 60 seconds).
+	ToolLimit time.Duration
+	// KillGrace is how long an interrupted turn may take to exit before its
+	// process group is killed.
+	KillGrace time.Duration
+	// Transcript receives every event line of every turn.
+	Transcript io.Writer
+	Stderr     io.Writer
+}
+
+// Turn is the outcome of one turn.
+type Turn struct {
+	SessionID string
+	// Tokens is the token usage of the turn by model, subagents included.
+	Tokens map[string]cost.Tokens
+	Wall   time.Duration
+	// Interrupted is true when the harness interrupted a tool call that ran
+	// past ToolLimit.
+	Interrupted bool
+	// LimitedUntil is the reset time when the usage limit stopped the turn.
+	LimitedUntil *time.Time
+	// Completed is true when Claude Code reported the turn as finished.
+	Completed bool
+	// ToolCalls lists the tool calls of the turn in order.
+	ToolCalls []ToolCall
+}
+
+// ToolCall is one tool call seen in the transcript.
+type ToolCall struct {
+	ID    string
+	Name  string
+	Input json.RawMessage
+}
+
+// Run sends the message, resuming the session if sessionID is not empty, and
+// waits until the turn ends.
+func (s Spec) Run(sessionID, message string) (Turn, error) {
+	if s.Env == nil || s.Transcript == nil || s.Stderr == nil || s.ToolLimit <= 0 || s.KillGrace <= 0 || s.Model == "" {
+		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, ToolLimit, KillGrace, and Model are required")
+	}
+	args := append([]string{}, s.Args...)
+	args = append(args, "-p", "--output-format", "stream-json", "--verbose", "--model", s.Model, "--dangerously-skip-permissions")
+	if sessionID != "" {
+		args = append(args, "--resume", sessionID)
+	}
+	args = append(args, "--", message)
+	cmd := exec.Command(s.Command, args...)
+	cmd.Dir, cmd.Env, cmd.Stderr = s.Dir, s.Env, s.Stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return Turn{}, err
+	}
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		return Turn{}, err
+	}
+	pgid := cmd.Process.Pid
+	w := watch{limit: s.ToolLimit, open: map[string]time.Time{}, interrupt: func() {
+		_ = syscall.Kill(-pgid, syscall.SIGINT)
+		time.AfterFunc(s.KillGrace, func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+	}}
+	stop := w.start()
+	turn, readErr := read(stdout, s.Transcript, &w)
+	stop()
+	waitErr := cmd.Wait()
+	turn.Wall = time.Since(start)
+	turn.Interrupted = w.fired()
+	if readErr != nil {
+		return turn, readErr
+	}
+	if turn.SessionID == "" {
+		return turn, fmt.Errorf("session: no session id in the transcript (exit: %v)", waitErr)
+	}
+	return turn, nil
+}
+
+// event is the part of a stream-json line the harness reads.
+type event struct {
+	Type      string `json:"type"`
+	Subtype   string `json:"subtype"`
+	SessionID string `json:"session_id"`
+	Message   struct {
+		Content []struct {
+			Type      string          `json:"type"`
+			ID        string          `json:"id"`
+			Name      string          `json:"name"`
+			Input     json.RawMessage `json:"input"`
+			ToolUseID string          `json:"tool_use_id"`
+		} `json:"content"`
+	} `json:"message"`
+	RateLimitInfo struct {
+		Status   string `json:"status"`
+		ResetsAt int64  `json:"resetsAt"`
+	} `json:"rate_limit_info"`
+	ModelUsage map[string]struct {
+		InputTokens              int64 `json:"inputTokens"`
+		OutputTokens             int64 `json:"outputTokens"`
+		CacheReadInputTokens     int64 `json:"cacheReadInputTokens"`
+		CacheCreationInputTokens int64 `json:"cacheCreationInputTokens"`
+	} `json:"modelUsage"`
+}
+
+func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
+	var t Turn
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if _, err := transcript.Write(append(append([]byte{}, line...), '\n')); err != nil {
+			return t, err
+		}
+		var e event
+		if err := json.Unmarshal(line, &e); err != nil {
+			return t, fmt.Errorf("session: malformed event %q: %w", line, err)
+		}
+		if e.SessionID != "" {
+			t.SessionID = e.SessionID
+		}
+		switch e.Type {
+		case "assistant":
+			for _, b := range e.Message.Content {
+				if b.Type == "tool_use" {
+					t.ToolCalls = append(t.ToolCalls, ToolCall{ID: b.ID, Name: b.Name, Input: b.Input})
+					w.opened(b.ID)
+				}
+			}
+		case "user":
+			for _, b := range e.Message.Content {
+				if b.Type == "tool_result" {
+					w.closed(b.ToolUseID)
+				}
+			}
+		case "rate_limit_event":
+			if e.RateLimitInfo.Status != "allowed" && e.RateLimitInfo.Status != "allowed_warning" {
+				reset := time.Unix(e.RateLimitInfo.ResetsAt, 0)
+				t.LimitedUntil = &reset
+			}
+		case "result":
+			t.Completed = e.Subtype == "success"
+			t.Tokens = map[string]cost.Tokens{}
+			for model, u := range e.ModelUsage {
+				t.Tokens[model] = cost.Tokens{Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens}
+			}
+		}
+	}
+	return t, sc.Err()
+}
+
+// watch interrupts the turn when a tool call stays open past the limit.
+type watch struct {
+	mu        sync.Mutex
+	limit     time.Duration
+	open      map[string]time.Time
+	interrupt func()
+	didFire   bool
+}
+
+func (w *watch) opened(id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.open[id] = time.Now()
+}
+
+func (w *watch) closed(id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.open, id)
+}
+
+func (w *watch) fired() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.didFire
+}
+
+func (w *watch) start() (stop func()) {
+	done := make(chan struct{})
+	tick := time.NewTicker(min(w.limit/10, time.Second))
+	go func() {
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case now := <-tick.C:
+				w.mu.Lock()
+				for _, since := range w.open {
+					if !w.didFire && now.Sub(since) >= w.limit {
+						w.didFire = true
+						w.interrupt()
+					}
+				}
+				w.mu.Unlock()
+			}
+		}
+	}()
+	return func() { close(done) }
+}

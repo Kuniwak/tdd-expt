@@ -1,0 +1,30 @@
+#!/bin/sh
+# Stub of Claude Code for tests: replays a scripted stream-json transcript
+# chosen by the message (the argument after "--").
+sid=new-session
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --resume) sid="$2"; shift 2 ;;
+    --) msg="$2"; break ;;
+    *) shift ;;
+  esac
+done
+echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$sid\"}"
+case "$msg" in
+  hang)
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"sleep 100\"}}]}}"
+    trap 'exit 0' INT
+    sleep 30 &
+    wait
+    ;;
+  limit)
+    echo "{\"type\":\"rate_limit_event\",\"session_id\":\"$sid\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1795315800}}"
+    echo "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
+    ;;
+  *)
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Write\",\"input\":{\"file_path\":\"src/index.ts\"}}]}}"
+    echo "{\"type\":\"user\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\"}]}}"
+    echo "{\"type\":\"rate_limit_event\",\"session_id\":\"$sid\",\"rate_limit_info\":{\"status\":\"allowed\",\"resetsAt\":1}}"
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"$sid\",\"modelUsage\":{\"claude-opus-5-5\":{\"inputTokens\":4,\"outputTokens\":90,\"cacheReadInputTokens\":37602,\"cacheCreationInputTokens\":14241}}}"
+    ;;
+esac

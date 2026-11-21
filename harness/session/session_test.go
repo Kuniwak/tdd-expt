@@ -1,0 +1,92 @@
+package session_test
+
+import (
+	"bytes"
+	"io"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/cost"
+	"github.com/Kuniwak/tdd-expt/harness/session"
+)
+
+func stub(t *testing.T, transcript io.Writer) session.Spec {
+	t.Helper()
+	path, err := filepath.Abs("testdata/stub-claude.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session.Spec{
+		Command: path, Dir: t.TempDir(), Env: []string{}, Model: "claude-opus-5-5",
+		ToolLimit: 500 * time.Millisecond, KillGrace: time.Second, Transcript: transcript, Stderr: io.Discard,
+	}
+}
+
+func TestRun_shouldCollectACompletedTurn(t *testing.T) {
+	// setup
+	var transcript bytes.Buffer
+	spec := stub(t, &transcript)
+
+	// execute
+	got, err := spec.Run("", "hello")
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := cost.Tokens{Input: 4, Output: 90, CacheRead: 37602, CacheWrite: 14241}
+	if got.SessionID != "new-session" || !got.Completed || got.Interrupted || got.LimitedUntil != nil ||
+		got.Tokens["claude-opus-5-5"] != want || len(got.ToolCalls) != 1 || got.ToolCalls[0].Name != "Write" {
+		t.Errorf("unexpected turn %+v", got)
+	}
+	if bytes.Count(transcript.Bytes(), []byte("\n")) != 5 {
+		t.Errorf("want 5 transcript lines, got %q", transcript.String())
+	}
+}
+
+func TestRun_shouldResumeTheSession(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+
+	// execute
+	got, err := spec.Run("s-42", "next")
+
+	// assert
+	if err != nil || got.SessionID != "s-42" {
+		t.Errorf("want session s-42, got (%+v, %v)", got, err)
+	}
+}
+
+func TestRun_shouldInterruptAToolCallPastTheLimit(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+	start := time.Now()
+
+	// execute
+	got, err := spec.Run("", "hang")
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Interrupted || got.Completed || time.Since(start) > 10*time.Second {
+		t.Errorf("want an interrupted turn soon after the limit, got %+v after %v", got, time.Since(start))
+	}
+}
+
+func TestRun_shouldReportTheUsageLimit(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+
+	// execute
+	got, err := spec.Run("", "limit")
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LimitedUntil == nil || !got.LimitedUntil.Equal(time.Unix(1795315800, 0)) || got.Completed {
+		t.Errorf("want a limited turn, got %+v", got)
+	}
+}
