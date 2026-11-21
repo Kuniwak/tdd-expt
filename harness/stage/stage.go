@@ -38,3 +38,18 @@ func DialectOf(k int) Dialect {
 		return TypeScript
 	}
 }
+
+// Stages that change behavior rather than add syntax (formal-plan.md 1.2).
+const (
+	Mode     = 42
+	Deletion = 43
+	Count    = Deletion
+)
+
+// IsMilestone reports whether k is in M = {k <= 40 | d(k) != d(k+1)} ∪ {41, 42, 43}.
+func IsMilestone(k int) bool {
+	if k >= LastSyntax {
+		return k <= Count
+	}
+	return k >= FirstJSDoc && DialectOf(k) != DialectOf(k+1)
+}

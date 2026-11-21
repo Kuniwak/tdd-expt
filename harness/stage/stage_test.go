@@ -33,3 +33,18 @@ func TestDialectOf(t *testing.T) {
 		})
 	}
 }
+
+func TestIsMilestone_shouldMatchFormalPlan(t *testing.T) {
+	// setup
+	want := map[int]bool{19: true, 28: true, 32: true, 41: true, 42: true, 43: true}
+
+	for k := 1; k <= stage.Count; k++ {
+		// execute
+		got := stage.IsMilestone(k)
+
+		// assert
+		if got != want[k] {
+			t.Errorf("stage %d: want %v, got %v", k, want[k], got)
+		}
+	}
+}
