@@ -69,6 +69,17 @@ func TestNext(t *testing.T) {
 				Stage:   stage.Mode,
 			},
 		},
+		"an uncallable parse reports the first line of the error": {
+			k: 1,
+			result: protocol.Result{Counterexample: protocol.Counterexample{
+				Outcome: protocol.Uncallable,
+				Error:   "SyntaxError: Unexpected token\n    at foo.js:1:1",
+			}},
+			want: protocol.Step{
+				Message: "お任せします。いまは `src/index.ts` の `parse(input)` が呼べません。\nエラー: SyntaxError: Unexpected token",
+				Stage:   1,
+			},
+		},
 	}
 
 	for name, tc := range testCases {

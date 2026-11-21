@@ -3,6 +3,8 @@
 package protocol
 
 import (
+	"strings"
+
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
@@ -17,6 +19,8 @@ const (
 	RejectAccepted
 	// Timeout means a call took longer than theta = 60 seconds.
 	Timeout
+	// Uncallable means src/index.ts failed to load or parse is not a function.
+	Uncallable
 )
 
 // Counterexample is the input x* reported when scoring fails (formal-plan.md 1.6).
@@ -25,6 +29,8 @@ type Counterexample struct {
 	Input   string
 	// Mode is the mode of the call, or requirement.ModeNone for modeless calls.
 	Mode requirement.Mode
+	// Error is the load or call error message, used only when Outcome is Uncallable.
+	Error string
 }
 
 // Result is the outcome of scoring the implementation at the end of a turn.
@@ -55,6 +61,9 @@ func Next(tau stage.RequestType, k int, r Result) Step {
 
 // sendBack returns the message of appendix A.3 for a counterexample.
 func sendBack(c Counterexample) string {
+	if c.Outcome == Uncallable {
+		return "お任せします。いまは `src/index.ts` の `parse(input)` が呼べません。\nエラー: " + firstLine(c.Error)
+	}
 	return "お任せします。" + complaint(c.Outcome) + "\n" + inputLine(c)
 }
 
@@ -76,5 +85,10 @@ func inputLine(c Counterexample) string {
 	if c.Mode != requirement.ModeNone {
 		line += "（モード: `" + c.Mode.Argument() + "`）"
 	}
+	return line
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
 	return line
 }
