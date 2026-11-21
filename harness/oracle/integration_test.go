@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -118,7 +117,7 @@ func runtime(t *testing.T) oracle.Runtime {
 	}
 }
 
-func TestCatharsis_shouldReportNonSyntaxFailuresAsErrors(t *testing.T) {
+func TestCatharsis_shouldRejectInputsItFailsOnLikeJSDoc(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts an oracle server")
 	}
@@ -133,12 +132,12 @@ func TestCatharsis_shouldReportNonSyntaxFailuresAsErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// execute: deep nesting overflows catharsis's stack (a RangeError).
-	_, err = p.Ask(strings.Repeat("(", 5000))
+	// execute: catharsis throws a TypeError of its own on this input.
+	accepted, err := p.Ask("function(...")
 
 	// assert
-	if err == nil {
-		t.Error("want an error, got none")
+	if err != nil || accepted {
+		t.Errorf("want (false, nil), got (%v, %v)", accepted, err)
 	}
 
 	// teardown

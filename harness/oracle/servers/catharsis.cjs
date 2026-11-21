@@ -1,5 +1,7 @@
 // Oracle server for JSDoc (formal-plan.md 1.3). Protocol: see ../PROTOCOL.md.
-// catharsis throws a SyntaxError to reject; any other exception is a failure.
+// Like jsdoc 4.0.4 (lib/jsdoc/tag/type.js), any exception from catharsis.parse
+// means the type expression is invalid: catharsis throws a SyntaxError, and on
+// some malformed inputs a TypeError of its own (DR-087).
 const readline = require('readline');
 const catharsis = require('catharsis');
 
@@ -11,7 +13,7 @@ rl.on('line', (line) => {
     catharsis.parse(input, { jsdoc: true, useCache: false });
     res = { input, accepted: true };
   } catch (e) {
-    res = e.name === 'SyntaxError' ? { input, accepted: false } : { input, error: String(e) };
+    res = { input, accepted: false };
   }
   process.stdout.write(JSON.stringify(res) + '\n');
 });

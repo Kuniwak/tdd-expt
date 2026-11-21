@@ -75,12 +75,12 @@ P2 は、受理と拒否の正しさ（1.4 節の要求を満たすこと）と�
 
 | オラクル | ツールと版 | 受理の条件 |
 |---|---|---|
-| $o_{\text{JSDoc}}$ | catharsis 0.9.0（jsdoc 4.0.4 が使う版。jsdoc の呼び出しと同じ `{jsdoc: true, useCache: false}` で呼ぶ） | 例外を投げない。構文エラー（`SyntaxError`）を投げたら拒否 |
+| $o_{\text{JSDoc}}$ | catharsis 0.9.0（jsdoc 4.0.4 が使う版。jsdoc の呼び出しと同じ `{jsdoc: true, useCache: false}` で呼ぶ） | 例外を投げない。例外を投げたら（種類によらず。jsdoc と同じ扱い）拒否 |
 | $o_{\text{Closure}}$ | Closure Compiler v20261028 | `/** @param {<x>} x */\nfunction f(x) {}` を `WHITESPACE_ONLY` でコンパイルし（診断グループ `checkTypes`、`nonStandardJsDocs`、`jsdocMissingType` を警告にする）、エラーと警告がすべて 0 件で、かつ引数 `x` の型が得られる。$x$ が `*/` を含む場合は拒否 |
 | $o_{\text{JSDuck}}$ | JSDuck 5.3.4 の `TypeParser`（すべての名前を既知とみなす。末尾の `=` を外す本体の前処理はしない） | 真を返す |
 | $o_{\text{TS}}$ | TypeScript 5.6.3 | `/** @type {<x>} */\nvar x;` を JS として解析し、`jsDocDiagnostics` と `parseDiagnostics` がともに 0 件で、かつタグの型式が $x$ の全体（前後の空白を除く）を覆う |
 
-ツールが構文エラー以外の理由で失敗した場合（スタックの溢れなど）は拒否とせず、オラクルの異常とする（DR-087）。
+Closure、JSDuck、TypeScript が構文エラー以外の理由で失敗した場合（スタックの溢れなど）は拒否とせず、オラクルの異常とする（DR-087）。
 各ツールの版を固定する。
 オラクルの実行が異常終了した場合は、ハーネス側の故障（3.6 節）とする。
 
