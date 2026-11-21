@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
@@ -47,7 +48,11 @@ func TestServers_shouldReproduceTheFeasibilityVerdicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	servers, err := oracle.StartAll(dir)
+	servers, err := oracle.StartAll(dir, oracle.Runtime{
+		Env:     []string{"PATH=" + os.Getenv("PATH")},
+		Stderr:  &testWriter{t},
+		Timeout: 30 * time.Second,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,4 +83,12 @@ func TestServers_shouldReproduceTheFeasibilityVerdicts(t *testing.T) {
 	if err := servers.Close(); err != nil {
 		t.Error(err)
 	}
+}
+
+// testWriter logs a server's diagnostics in the test output.
+type testWriter struct{ t *testing.T }
+
+func (w *testWriter) Write(p []byte) (int, error) {
+	w.t.Log(string(p))
+	return len(p), nil
 }

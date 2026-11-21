@@ -1,19 +1,33 @@
 package oracle_test
 
 import (
+	"io"
 	"testing"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 )
 
+// shell returns a spec running the script with sh, a short timeout, an empty
+// environment, and stderr discarded.
+func shell(script string) oracle.Spec {
+	return oracle.Spec{
+		Name:    "sh",
+		Args:    []string{"-c", script},
+		Env:     []string{},
+		Stderr:  io.Discard,
+		Timeout: 500 * time.Millisecond,
+	}
+}
+
 // fakeServer accepts exactly the input "yes" and reports an error for "boom".
-var fakeServer = oracle.Spec{Name: "sh", Args: []string{"-c", `while IFS= read -r l; do
+var fakeServer = shell(`while IFS= read -r l; do
   case "$l" in
     '"yes"') echo "{\"input\":$l,\"accepted\":true}" ;;
     '"boom"') echo "{\"input\":$l,\"error\":\"exploded\"}" ;;
     *) echo "{\"input\":$l,\"accepted\":false}" ;;
   esac
-done`}}
+done`)
 
 func TestProcess_Ask(t *testing.T) {
 	testCases := map[string]struct {
@@ -57,9 +71,10 @@ func TestProcess_Ask_shouldFailWhenTheServerFails(t *testing.T) {
 		input string
 	}{
 		"server reports an error":  {spec: fakeServer, input: "boom"},
-		"server exits":             {spec: oracle.Spec{Name: "sh", Args: []string{"-c", "exit 0"}}, input: "yes"},
-		"server answers garbage":   {spec: oracle.Spec{Name: "sh", Args: []string{"-c", "read l; echo nope"}}, input: "yes"},
-		"server omits the verdict": {spec: oracle.Spec{Name: "sh", Args: []string{"-c", "read l; echo '{}'"}}, input: "yes"},
+		"server hangs":             {spec: shell("read l; sleep 100"), input: "yes"},
+		"server exits":             {spec: shell("exit 0"), input: "yes"},
+		"server answers garbage":   {spec: shell("read l; echo nope"), input: "yes"},
+		"server omits the verdict": {spec: shell("read l; echo '{}'"), input: "yes"},
 	}
 
 	for name, tc := range testCases {
@@ -80,6 +95,30 @@ func TestProcess_Ask_shouldFailWhenTheServerFails(t *testing.T) {
 
 			// teardown
 			_ = p.Close()
+		})
+	}
+}
+
+func TestStart_shouldRejectAnIncompleteSpec(t *testing.T) {
+	testCases := map[string]func(*oracle.Spec){
+		"no environment": func(s *oracle.Spec) { s.Env = nil },
+		"no stderr":      func(s *oracle.Spec) { s.Stderr = nil },
+		"no timeout":     func(s *oracle.Spec) { s.Timeout = 0 },
+	}
+
+	for name, breakSpec := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// setup
+			spec := shell("cat")
+			breakSpec(&spec)
+
+			// execute
+			_, err := oracle.Start(spec)
+
+			// assert
+			if err == nil {
+				t.Error("want an error, got none")
+			}
 		})
 	}
 }
