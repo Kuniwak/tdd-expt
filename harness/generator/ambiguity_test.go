@@ -1,6 +1,7 @@
 package generator_test
 
 import (
+	"os"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/generator"
@@ -12,7 +13,7 @@ import (
 func TestGenerator_shouldDefineUseUniquely(t *testing.T) {
 	// setup
 	maxSize := 5
-	if testing.Short() {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
 		maxSize = 4
 	}
 

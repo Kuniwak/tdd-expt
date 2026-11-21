@@ -17,7 +17,7 @@ import (
 
 func startOracles(t *testing.T) oracle.Asks {
 	t.Helper()
-	if testing.Short() {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
 		t.Skip("starts the oracle servers")
 	}
 	dir, err := filepath.Abs("../oracle")

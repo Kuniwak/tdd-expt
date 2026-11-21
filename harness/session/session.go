@@ -142,11 +142,11 @@ type event struct {
 		ResetsAt int64  `json:"resetsAt"`
 	} `json:"rate_limit_info"`
 	ModelUsage map[string]struct {
-		InputTokens              int64 `json:"inputTokens"`
-		OutputTokens             int64 `json:"outputTokens"`
-		CacheReadInputTokens     int64 `json:"cacheReadInputTokens"`
-		CacheCreation5m          int64 `json:"cacheCreationEphemeral5mInputTokens"`
-		CacheCreation1h          int64 `json:"cacheCreationEphemeral1hInputTokens"`
+		InputTokens          int64 `json:"inputTokens"`
+		OutputTokens         int64 `json:"outputTokens"`
+		CacheReadInputTokens int64 `json:"cacheReadInputTokens"`
+		CacheCreation5m      int64 `json:"cacheCreationEphemeral5mInputTokens"`
+		CacheCreation1h      int64 `json:"cacheCreationEphemeral1hInputTokens"`
 	} `json:"modelUsage"`
 }
 

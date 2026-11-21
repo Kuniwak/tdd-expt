@@ -14,7 +14,7 @@ import (
 // startSubject copies a synthetic subject and starts the scoring server on it.
 func startSubject(t *testing.T, name string, theta time.Duration) *scorer.Process {
 	t.Helper()
-	if testing.Short() {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
 		t.Skip("starts the scoring server")
 	}
 	dst := filepath.Join(t.TempDir(), "subject")

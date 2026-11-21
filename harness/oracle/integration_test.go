@@ -53,7 +53,7 @@ func readVerdicts(t *testing.T, path string) map[string]requirement.Verdicts {
 }
 
 func TestServers_shouldReproduceTheFeasibilityVerdicts(t *testing.T) {
-	if testing.Short() {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
 		t.Skip("starts the oracle servers")
 	}
 
@@ -118,7 +118,7 @@ func runtime(t *testing.T) oracle.Runtime {
 }
 
 func TestCatharsis_shouldRejectInputsItFailsOnLikeJSDoc(t *testing.T) {
-	if testing.Short() {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
 		t.Skip("starts an oracle server")
 	}
 
