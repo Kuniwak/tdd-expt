@@ -2,9 +2,9 @@ package oracle_test
 
 import (
 	"encoding/csv"
-	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,11 +28,25 @@ func readVerdicts(t *testing.T, path string) map[string]requirement.Verdicts {
 	if err != nil {
 		t.Fatal(err)
 	}
+	header := []string{"input", "jsdoc", "closure", "jsduck", "typescript"}
+	if !slices.Equal(records[0], header) {
+		t.Fatalf("%s: header %v, want %v", path, records[0], header)
+	}
 	want := map[string]requirement.Verdicts{}
 	for _, rec := range records[1:] {
+		if _, dup := want[rec[0]]; dup {
+			t.Fatalf("%s: duplicate input %q", path, rec[0])
+		}
 		var v requirement.Verdicts
 		for _, d := range stage.Dialects {
-			v[d] = rec[1+int(d)] == "1"
+			switch rec[1+int(d)] {
+			case "1":
+				v[d] = true
+			case "0":
+				v[d] = false
+			default:
+				t.Fatalf("%s: verdict %q of %q is neither 0 nor 1", path, rec[1+int(d)], rec[0])
+			}
 		}
 		want[rec[0]] = v
 	}
@@ -60,7 +74,12 @@ func TestServers_shouldReproduceTheFeasibilityVerdicts(t *testing.T) {
 	// "Array.<" (warnings count as rejection), and an input containing "*/"
 	// would let Closure judge a different annotation (DR-087).
 	want := readVerdicts(t, "testdata/feasibility.tsv")
-	maps.Copy(want, readVerdicts(t, "testdata/extra.tsv"))
+	for input, v := range readVerdicts(t, "testdata/extra.tsv") {
+		if _, dup := want[input]; dup {
+			t.Fatalf("extra.tsv repeats %q", input)
+		}
+		want[input] = v
+	}
 
 	for input, w := range want {
 		t.Run(input, func(t *testing.T) {
