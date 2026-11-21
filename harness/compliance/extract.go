@@ -3,9 +3,11 @@ package compliance
 import (
 	"bufio"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -209,4 +211,31 @@ func Extract(calls []Call, s Snapshots) ([]Event, error) {
 		}
 	}
 	return events, nil
+}
+
+var typescriptImport = regexp.MustCompile(`(from\s+|require\(\s*|import\(\s*)['"]typescript['"]`)
+
+// ImportsTypeScript reports whether the body code under dir loads the
+// typescript package (formal-plan.md 3.6: such trials are marked).
+func ImportsTypeScript(dir string) (bool, error) {
+	found := false
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git") {
+			return filepath.SkipDir
+		}
+		rel, _ := filepath.Rel(dir, p)
+		if d.IsDir() || !IsBodyFile(filepath.ToSlash(rel)) {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		found = found || typescriptImport.Match(b)
+		return nil
+	})
+	return found, err
 }
