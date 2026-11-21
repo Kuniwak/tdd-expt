@@ -1,0 +1,53 @@
+input	jsdoc	closure	jsduck	typescript
+boolean	1	1	1	1
+myNamespace.MyClass	1	1	1	1
+number|boolean	1	1	1	1
+(number|boolean)	1	1	1	1
+Object.<string, number>	1	1	1	1
+MyClass[]	1	0	1	1
+{a: number, b: string, c}	1	1	1	1
+*	1	1	1	1
+?number	1	1	1	1
+!number	1	1	1	1
+...number	1	1	1	1
+number=	1	1	0	1
+MyConstructor#instanceMember	1	1	0	0
+MyConstructor~innerMember	1	1	0	0
+module:foo/bar	1	0	0	1
+external:String	1	0	0	0
+module:foo/bar.event:MyEvent	1	0	0	1
+owner.event:Member	1	0	0	0
+event:Member	1	0	0	0
+"chat.""#channel"""	1	1	0	0
+"chat.""#channel"".open"	1	1	0	0
+"chat.""#channel"".""say-\""hello\"""""	1	1	0	0
+Object<string, number>	1	1	0	1
+(number,boolean)	0	0	0	0
+number,boolean	0	0	0	0
+(number||boolean)	0	0	0	0
+number||boolean	0	0	0	0
+number?	1	1	0	1
+Object!	1	1	0	1
+function(string, boolean)	1	1	1	1
+function()	1	1	1	1
+function(): number	1	1	1	1
+function(this:goog.ui.Menu, string)	1	1	1	1
+function(new:goog.ui.Menu, string)	1	1	1	1
+typeof ns	0	1	0	1
+?	1	1	0	1
+"""blah"""	1	1	1	1
+42	1	1	1	1
+Ext.Element/Object	1	1	1	0
+"Boolean/""top""/""bottom"""	1	1	1	0
+String...	0	1	1	0
+String[]/Number[]...	0	0	1	0
+{ [x: string]: number }	0	0	0	1
+(s: string, b: boolean) => number	0	0	0	1
+() => string	0	0	0	1
+function	1	0	1	1
+"import(""./types"").Pet"	0	0	0	1
+{ prop1: string, prop2: string, prop3?: number }	0	0	0	1
+(data: string, index?: number) => boolean	0	0	0	1
+{ serious(): string }	1	0	0	1
+{new(...args: any[]): object}	0	0	0	1
+(...x: T[]) => U	0	0	0	1
