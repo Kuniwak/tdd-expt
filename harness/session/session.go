@@ -50,6 +50,8 @@ type Turn struct {
 	LimitedUntil *time.Time
 	// Completed is true when Claude Code reported the turn as finished.
 	Completed bool
+	// Stopped is true when the harness stopped the turn at its time limit.
+	Stopped bool
 	// ToolCalls lists the tool calls of the turn in order.
 	ToolCalls []ToolCall
 }
@@ -62,8 +64,8 @@ type ToolCall struct {
 }
 
 // Run sends the message, resuming the session if sessionID is not empty, and
-// waits until the turn ends.
-func (s Spec) Run(sessionID, message string) (Turn, error) {
+// waits until the turn ends or runs for maxWall, when it is stopped.
+func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error) {
 	if s.Env == nil || s.Transcript == nil || s.Stderr == nil || s.ToolLimit <= 0 || s.KillGrace <= 0 || s.Model == "" {
 		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, ToolLimit, KillGrace, and Model are required")
 	}
@@ -90,8 +92,21 @@ func (s Spec) Run(sessionID, message string) (Turn, error) {
 		time.AfterFunc(s.KillGrace, func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
 	}}
 	stop := w.start()
+	var stopped bool
+	var stoppedMu sync.Mutex
+	deadline := time.AfterFunc(maxWall, func() {
+		stoppedMu.Lock()
+		stopped = true
+		stoppedMu.Unlock()
+		_ = syscall.Kill(-pgid, syscall.SIGINT)
+		time.AfterFunc(s.KillGrace, func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+	})
 	turn, readErr := read(stdout, s.Transcript, &w)
+	deadline.Stop()
 	stop()
+	stoppedMu.Lock()
+	turn.Stopped = stopped
+	stoppedMu.Unlock()
 	waitErr := cmd.Wait()
 	turn.Wall = time.Since(start)
 	turn.Interrupted = w.fired()

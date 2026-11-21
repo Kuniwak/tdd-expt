@@ -29,7 +29,7 @@ func TestRun_shouldCollectACompletedTurn(t *testing.T) {
 	spec := stub(t, &transcript)
 
 	// execute
-	got, err := spec.Run("", "hello")
+	got, err := spec.Run("", "hello", time.Minute)
 
 	// assert
 	if err != nil {
@@ -50,7 +50,7 @@ func TestRun_shouldResumeTheSession(t *testing.T) {
 	spec := stub(t, io.Discard)
 
 	// execute
-	got, err := spec.Run("s-42", "next")
+	got, err := spec.Run("s-42", "next", time.Minute)
 
 	// assert
 	if err != nil || got.SessionID != "s-42" {
@@ -64,7 +64,7 @@ func TestRun_shouldInterruptAToolCallPastTheLimit(t *testing.T) {
 	start := time.Now()
 
 	// execute
-	got, err := spec.Run("", "hang")
+	got, err := spec.Run("", "hang", time.Minute)
 
 	// assert
 	if err != nil {
@@ -80,7 +80,7 @@ func TestRun_shouldReportTheUsageLimit(t *testing.T) {
 	spec := stub(t, io.Discard)
 
 	// execute
-	got, err := spec.Run("", "limit")
+	got, err := spec.Run("", "limit", time.Minute)
 
 	// assert
 	if err != nil {
@@ -88,5 +88,22 @@ func TestRun_shouldReportTheUsageLimit(t *testing.T) {
 	}
 	if got.LimitedUntil == nil || !got.LimitedUntil.Equal(time.Unix(1795315800, 0)) || got.Completed {
 		t.Errorf("want a limited turn, got %+v", got)
+	}
+}
+
+func TestRun_shouldStopATurnAtItsTimeLimit(t *testing.T) {
+	// setup: tool calls may run long, but the turn may not.
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+
+	// execute
+	got, err := spec.Run("", "hang", 500*time.Millisecond)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stopped || got.Interrupted || got.Wall > 10*time.Second {
+		t.Errorf("want a stopped turn, got %+v", got)
 	}
 }

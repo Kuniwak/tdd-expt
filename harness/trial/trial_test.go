@@ -1,0 +1,139 @@
+package trial_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/cost"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/session"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
+	"github.com/Kuniwak/tdd-expt/harness/trial"
+)
+
+// fake records the messages sent and replays scripted turns and scores.
+type fake struct {
+	messages []string
+	turns    map[int]session.Turn // by message index; default completed
+	failAt   map[int]bool         // scoring index -> counterexample
+	scorings int
+	slept    []time.Time
+}
+
+func (f *fake) config(truncated trial.Truncated) trial.Config {
+	return trial.Config{
+		Type:   stage.TypeA,
+		Prices: cost.Prices{Input: 1e6},
+		Turn: func(sid, msg string, _ time.Duration) (session.Turn, error) {
+			i := len(f.messages)
+			f.messages = append(f.messages, msg)
+			t, ok := f.turns[i]
+			if !ok {
+				t = session.Turn{Completed: true}
+			}
+			t.SessionID = "s"
+			t.Tokens = map[string]cost.Tokens{"m": {Input: 1}}
+			t.Wall = time.Second
+			return t, nil
+		},
+		Score: func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
+			i := f.scorings
+			f.scorings++
+			if f.failAt[i] {
+				return protocol.Result{Counterexample: &protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "x"}}, nil
+			}
+			return protocol.Result{}, nil
+		},
+		HookTime:  func() time.Duration { return 0 },
+		Sleep:     func(until time.Time) { f.slept = append(f.slept, until) },
+		Truncated: truncated,
+		TimeLeft:  func(int, cost.Cost, time.Duration) time.Duration { return time.Hour },
+		Log:       func(trial.Entry) error { return nil },
+	}
+}
+
+func never(int, cost.Cost, time.Duration, int) bool { return false }
+
+func TestRun_shouldCompleteAllStages(t *testing.T) {
+	// setup
+	f := &fake{}
+
+	// execute
+	sum, err := f.config(never).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.Completed || sum.Stage != stage.Count || len(f.messages) != stage.Count ||
+		f.messages[1] != stage.Request(stage.TypeA, 2) || sum.PerStage[5] != (cost.Cost{Tok: 1, Time: time.Second}) {
+		t.Errorf("unexpected summary %+v after %d messages", sum, len(f.messages))
+	}
+}
+
+func TestRun_shouldSendBackAFailure(t *testing.T) {
+	// setup
+	f := &fake{failAt: map[int]bool{0: true}}
+
+	// execute
+	sum, err := f.config(never).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := (&protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "x"}).Message()
+	if f.messages[1] != want || sum.SendBacks[1] != 1 || sum.PerStage[1].Tok != 2 {
+		t.Errorf("want a send-back at stage 1, got messages %q, summary %+v", f.messages[:2], sum)
+	}
+}
+
+func TestRun_shouldAskWhatItIsWaitingForAfterAnInterruption(t *testing.T) {
+	// setup
+	f := &fake{turns: map[int]session.Turn{0: {Interrupted: true}}}
+
+	// execute
+	sum, err := f.config(never).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.messages[1] != protocol.Interrupt || sum.Interventions != 1 || f.scorings != stage.Count {
+		t.Errorf("want an intervention without scoring, got messages %q, %d scorings", f.messages[:2], f.scorings)
+	}
+}
+
+func TestRun_shouldWaitAndResumeAfterTheUsageLimit(t *testing.T) {
+	// setup
+	reset := time.Unix(1795315800, 0)
+	f := &fake{turns: map[int]session.Turn{0: {LimitedUntil: &reset}}}
+
+	// execute
+	sum, err := f.config(never).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.slept) != 1 || !f.slept[0].Equal(reset) || f.messages[1] != protocol.Resume || sum.UsageLimits != 1 {
+		t.Errorf("want a wait and a resume, got slept %v, messages %q", f.slept, f.messages[:2])
+	}
+}
+
+func TestRun_shouldTruncateWhenTheCapIsReached(t *testing.T) {
+	// setup: the token cost of stage 2 reaches the cap at its third turn.
+	f := &fake{failAt: map[int]bool{1: true, 2: true}}
+	truncated := func(k int, spent cost.Cost, _ time.Duration, _ int) bool { return k == 2 && spent.Tok >= 3 }
+
+	// execute
+	sum, err := f.config(truncated).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 2 || len(f.messages) != 4 {
+		t.Errorf("want truncation at stage 2 after 4 turns, got %+v after %d", sum, len(f.messages))
+	}
+}

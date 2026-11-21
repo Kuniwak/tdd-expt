@@ -1,0 +1,157 @@
+// Package trial runs one trial: it sends the requests of the stages, scores
+// every turn, and answers by the end-of-turn rule (formal-plan.md 1.9) until
+// the trial completes or is truncated (1.11).
+package trial
+
+import (
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/cost"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/session"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
+)
+
+// RunTurn runs one turn: it sends the message, resuming the session if
+// sessionID is not empty, and stops the turn after maxWall.
+type RunTurn func(sessionID, message string, maxWall time.Duration) (session.Turn, error)
+
+// ScoreTurn scores the implementation at the end of a turn at stage k; n
+// counts the scorings at that stage so far (formal-plan.md 1.5, seeds).
+type ScoreTurn func(k int, scope protocol.Scope, n int) (protocol.Result, error)
+
+// HookTime returns the time the harness's hooks took during the last turn.
+type HookTime func() time.Duration
+
+// Sleep waits until the time.
+type Sleep func(until time.Time)
+
+// TimeLeft returns how long the next turn at stage k may run before the trial
+// is truncated, so that cost is also watched during a turn (formal-plan.md 1.11).
+type TimeLeft func(k int, spent cost.Cost, run time.Duration) time.Duration
+
+// Truncated decides whether the trial is truncated at stage k, given the
+// per-stage cost so far, the trial's run time, and the send-backs at k
+// (formal-plan.md 1.11: cost caps for the main experiment, run time and
+// send-backs for the pilot).
+type Truncated func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool
+
+// Config holds the dependencies of a trial. Every field is required.
+type Config struct {
+	Type      stage.RequestType
+	Prices    cost.Prices
+	Turn      RunTurn
+	Score     ScoreTurn
+	HookTime  HookTime
+	Sleep     Sleep
+	Truncated Truncated
+	TimeLeft  TimeLeft
+	// Log receives one entry per turn.
+	Log func(Entry) error
+}
+
+// Outcome is how a trial ended.
+type Outcome int
+
+const (
+	Completed Outcome = iota
+	TruncatedAt
+)
+
+// Entry records one turn.
+type Entry struct {
+	Stage       int
+	Message     string
+	Turn        session.Turn
+	Cost        cost.Cost
+	Result      *protocol.Result // nil when the turn was not scored
+	UsageWait   time.Duration
+	Interrupted bool
+}
+
+// Summary is the outcome of a trial.
+type Summary struct {
+	Outcome Outcome
+	// Stage is the last stage reached: 43 when completed, the truncated
+	// stage otherwise.
+	Stage     int
+	PerStage  map[int]cost.Cost
+	SendBacks map[int]int
+	// Interventions counts interrupted tool calls; UsageLimits counts the
+	// times the usage limit stopped a turn.
+	Interventions int
+	UsageLimits   int
+}
+
+// Run runs the trial.
+func (c Config) Run() (Summary, error) {
+	sum := Summary{PerStage: map[int]cost.Cost{}, SendBacks: map[int]int{}}
+	k, msg, sid := stage.FirstJSDoc, stage.Request(c.Type, stage.FirstJSDoc), ""
+	scorings := map[int]int{}
+	var run time.Duration
+	for {
+		turn, err := c.Turn(sid, msg, c.TimeLeft(k, sum.PerStage[k], run))
+		if err != nil {
+			return sum, err
+		}
+		sid = turn.SessionID
+		e := Entry{Stage: k, Message: msg, Turn: turn}
+		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime()}.Cost()}
+		sum.PerStage[k] = sum.PerStage[k].Add(e.Cost)
+		run += e.Cost.Time
+		if c.Truncated(k, sum.PerStage[k], run, sum.SendBacks[k]) {
+			sum.Outcome, sum.Stage = TruncatedAt, k
+			return sum, c.Log(e)
+		}
+		if turn.LimitedUntil != nil {
+			sum.UsageLimits++
+			start := time.Now()
+			c.Sleep(*turn.LimitedUntil)
+			e.UsageWait = time.Since(start)
+			if !turn.Completed {
+				msg = protocol.Resume
+				if err := c.Log(e); err != nil {
+					return sum, err
+				}
+				continue
+			}
+		}
+		if turn.Interrupted {
+			sum.Interventions++
+			e.Interrupted = true
+			msg = protocol.Interrupt
+			if err := c.Log(e); err != nil {
+				return sum, err
+			}
+			continue
+		}
+		result, err := c.Score(k, protocol.ScopeOf(k), scorings[k])
+		scorings[k]++
+		if err != nil {
+			return sum, err
+		}
+		e.Result = &result
+		if err := c.Log(e); err != nil {
+			return sum, err
+		}
+		if result.Counterexample != nil {
+			sum.SendBacks[k]++
+		}
+		step := protocol.Next(c.Type, k, result)
+		if step.Done {
+			sum.Outcome, sum.Stage = Completed, k
+			return sum, nil
+		}
+		k, msg = step.Stage, step.Message
+	}
+}
+
+// tokenCost prices every model's tokens at the fixed prices (formal-plan.md
+// 1.10: the Opus 5.5 price table).
+func (c Config) tokenCost(t session.Turn) float64 {
+	total := 0.0
+	for _, tok := range t.Tokens {
+		total += tok.Cost(c.Prices)
+	}
+	return total
+}
