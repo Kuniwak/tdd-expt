@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"pgregory.net/rapid"
 )
 
@@ -11,19 +12,19 @@ import (
 // Elements are drawn near the stage so that inputs whose elements are all
 // introduced, and hence may require Accept, are common.
 func drawInput(t *rapid.T) requirement.Input {
-	stage := rapid.IntRange(1, requirement.ModeStage).Draw(t, "stage")
+	k := rapid.IntRange(1, stage.Mode).Draw(t, "stage")
 	n := rapid.IntRange(0, 4).Draw(t, "n")
 	elements := make([]requirement.Element, n)
 	for i := range elements {
-		lastIntroduced := min(41, stage)
-		if lastIntroduced < 41 && rapid.Bool().Draw(t, "notYetIntroduced") {
-			elements[i] = requirement.Element(rapid.IntRange(lastIntroduced+1, 41).Draw(t, "late"))
+		lastIntroduced := min(stage.LastSyntax, k)
+		if lastIntroduced < stage.LastSyntax && rapid.Bool().Draw(t, "notYetIntroduced") {
+			elements[i] = requirement.Element(rapid.IntRange(lastIntroduced+1, stage.LastSyntax).Draw(t, "late"))
 		} else {
 			elements[i] = requirement.Element(rapid.IntRange(1, lastIntroduced).Draw(t, "introduced"))
 		}
 	}
 	return requirement.Input{
-		Stage:     stage,
+		Stage:     k,
 		Generated: rapid.Bool().Draw(t, "generated"),
 		Use:       elements,
 		Verdicts: requirement.Verdicts{
@@ -42,7 +43,7 @@ func TestDecide_shouldBeMonotoneForModelessCallsUpToModeStage(t *testing.T) {
 		// setup
 		in := drawInput(t)
 		later := in
-		later.Stage = rapid.IntRange(in.Stage, requirement.ModeStage).Draw(t, "later")
+		later.Stage = rapid.IntRange(in.Stage, stage.Mode).Draw(t, "later")
 
 		// execute
 		now := requirement.Decide(in)

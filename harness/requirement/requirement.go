@@ -2,6 +2,8 @@
 // at a given stage (formal-plan.md 1.4).
 package requirement
 
+import "github.com/Kuniwak/tdd-expt/harness/stage"
+
 // Element identifies a syntax element by the stage that introduces it (1..41).
 type Element int
 
@@ -56,21 +58,13 @@ const (
 	Reject
 )
 
-// First stage of each dialect (formal-plan.md 1.2).
-const (
-	firstJSDocStage   = 1
-	firstClosureStage = 20
-	firstJSDuckStage  = 29
-	firstTSStage      = 33
-)
-
 // AcceptedByActiveOracle reports whether an oracle active at the stage
 // accepted the input (formal-plan.md 1.3, O_k).
-func (v Verdicts) AcceptedByActiveOracle(stage int) bool {
-	return (stage >= firstJSDocStage && v.JSDoc) ||
-		(stage >= firstClosureStage && v.Closure) ||
-		(stage >= firstJSDuckStage && v.JSDuck) ||
-		(stage >= firstTSStage && v.TS)
+func (v Verdicts) AcceptedByActiveOracle(k int) bool {
+	return (k >= stage.FirstJSDoc && v.JSDoc) ||
+		(k >= stage.FirstClosure && v.Closure) ||
+		(k >= stage.FirstJSDuck && v.JSDuck) ||
+		(k >= stage.FirstTypeScript && v.TS)
 }
 
 // RejectedByAll reports whether all four oracles rejected the input
@@ -81,33 +75,27 @@ func (v Verdicts) RejectedByAll() bool {
 
 // Introduced reports whether the element has been introduced by the stage
 // (formal-plan.md 1.2, E_{<=k}).
-func (e Element) Introduced(stage int) bool {
-	return int(e) <= stage
+func (e Element) Introduced(k int) bool {
+	return int(e) <= k
 }
 
 // AllIntroduced reports whether every element has been introduced by the stage.
-func AllIntroduced(use []Element, stage int) bool {
+func AllIntroduced(use []Element, k int) bool {
 	for _, e := range use {
-		if !e.Introduced(stage) {
+		if !e.Introduced(k) {
 			return false
 		}
 	}
 	return true
 }
 
-// Stages that change behavior rather than add syntax (formal-plan.md 1.2).
-const (
-	ModeStage     = 42
-	DeletionStage = 43
-)
-
-// SlashUnion is the JSDuck union separated by "/", deleted at DeletionStage.
+// SlashUnion is the JSDuck union separated by "/", deleted at stage.Deletion.
 const SlashUnion Element = 31
 
 // Deleted reports whether the input uses an element deleted by the stage
 // (formal-plan.md 1.4, D).
-func Deleted(use []Element, stage int) bool {
-	if stage < DeletionStage {
+func Deleted(use []Element, k int) bool {
+	if k < stage.Deletion {
 		return false
 	}
 	for _, e := range use {
