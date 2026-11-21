@@ -1,21 +1,25 @@
 package generator
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
+
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
 )
 
 // role is the kind of position a node fills in its parent.
 type role int
 
 const (
-	typeRole    role = iota // any type expression
-	nameRole                // an owner of a member, a base of an application, an operand of typeof
-	memberRole              // a member name after ".", "#", or "~"
-	entryRole               // a record entry
-	paramRole               // a parameter of an arrow function or a signature
-	funcArgRole             // a parameter of function(...): a type, or this:/new: first
+	typeRole      role = iota // any type expression
+	nameRole                  // an owner of a member or a base of an application
+	plainNameRole             // an operand of typeof: a name or a namepath of names
+	memberRole                // a member name after ".", "#", or "~"
+	entryRole                 // a record entry
+	paramRole                 // a parameter of an arrow function or a signature
+	funcArgRole               // a parameter of function(...): a type, or this:/new: first
 )
 
 var kindsOf = map[role][]Kind{
@@ -23,11 +27,12 @@ var kindsOf = map[role][]Kind{
 		ArrayPostfix, Record, All, PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional,
 		Module, External, Event, PostfixNullable, PostfixNonNull, Function, FunctionReturn, Typeof,
 		Unknown, StringLiteral, NumberLiteral, SlashUnion, PostfixVariadic, Arrow, FunctionName, Import},
-	nameRole:    {Name, StaticMember, InstanceMember, InnerMember, Module, External, Event, Import},
-	memberRole:  {Name, Event, Quoted},
-	entryRole:   {Field, OptionalField, IndexSignature, MethodSignature, ConstructSignature},
-	paramRole:   {Param, OptionalParam, RestParam},
-	funcArgRole: {}, // handled by funcArgs
+	nameRole:      {Name, StaticMember, InstanceMember, InnerMember, Module, External, Event, Import},
+	plainNameRole: {Name, StaticMember},
+	memberRole:    {Name, Event, Quoted},
+	entryRole:     {Field, OptionalField, IndexSignature, MethodSignature, ConstructSignature},
+	paramRole:     {Param, OptionalParam, RestParam},
+	funcArgRole:   {}, // handled by funcArgs
 }
 
 // minSize is the smallest Size of a tree rooted at each kind.
@@ -59,6 +64,24 @@ var modifiers = map[Kind]bool{
 	PrefixNullable: true, PrefixNonNull: true, PrefixVariadic: true, PostfixOptional: true,
 	PostfixNullable: true, PostfixNonNull: true, PostfixVariadic: true,
 }
+
+// GenerateContaining returns a tree generated as by Generate from a shape
+// drawn from d, conditioned on using element e: trees without e are drawn
+// again (formal-plan.md 1.5, the per-turn scope). It panics if no tree uses e
+// within maxTries draws.
+func GenerateContaining(rng *rand.Rand, k int, d Distribution, e requirement.Element) *Node {
+	for i := 0; i < maxTries; i++ {
+		shape := d.Draw(rng)
+		n := Generate(rng, k, shape.Size, shape.Depth)
+		if slices.Contains(n.Use(), e) {
+			return n
+		}
+	}
+	panic(fmt.Sprintf("generator: no tree at stage %d used element %d in %d tries", k, e, maxTries))
+}
+
+// maxTries bounds the draws of GenerateContaining.
+const maxTries = 10_000_000
 
 // generation holds the state of generating one tree.
 type generation struct {
@@ -165,7 +188,16 @@ func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
 		n.Text = g.path(true)
 	case All, Unknown, FunctionName:
 	case StaticMember, InstanceMember, InnerMember:
-		n.Children = []*Node{g.node(nameRole, rest, depth, nil), g.node(memberRole, 1, 1, nil)}
+		// import("...") is followed only by ".", and a typeof operand
+		// has plain names only.
+		ownerRole, segment, ownerExcluded := nameRole, memberRole, []Kind(nil)
+		if k != StaticMember {
+			ownerExcluded = []Kind{Import}
+		}
+		if r == plainNameRole {
+			ownerRole, segment = plainNameRole, plainNameRole
+		}
+		n.Children = []*Node{g.node(ownerRole, rest, depth, ownerExcluded), g.node(segment, 1, 1, []Kind{StaticMember})}
 	case Union, SlashUnion:
 		m := g.count(rest, 2, 1)
 		for _, s := range g.split(rest, m, 1) {
@@ -176,11 +208,11 @@ func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
 	case PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional, PostfixNullable, PostfixNonNull, PostfixVariadic:
 		n.Children = []*Node{g.modified(k, rest, depth-1)}
 	case Typeof:
-		n.Children = []*Node{g.node(nameRole, rest, depth-1, []Kind{Import, Event})}
+		n.Children = []*Node{g.node(plainNameRole, rest, depth-1, nil)}
 	case DotApply, Apply:
 		m := g.count(rest-1, 1, 1)
 		parts := g.split(rest, m+1, 1)
-		n.Children = []*Node{g.node(nameRole, parts[0], depth-1, nil)}
+		n.Children = []*Node{g.node(nameRole, parts[0], depth-1, []Kind{Import})}
 		for _, s := range parts[1:] {
 			n.Children = append(n.Children, g.node(typeRole, s, depth-1, nil))
 		}
