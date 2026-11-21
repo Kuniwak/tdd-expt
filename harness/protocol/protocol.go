@@ -4,9 +4,25 @@ package protocol
 
 import "github.com/Kuniwak/tdd-expt/harness/stage"
 
+// Outcome is how the implementation went wrong on a counterexample.
+type Outcome int
+
+const (
+	// AcceptRejected means the requirement was accept but parse threw.
+	AcceptRejected Outcome = iota
+)
+
+// Counterexample is the input x* reported when scoring fails (formal-plan.md 1.6).
+type Counterexample struct {
+	Outcome Outcome
+	Input   string
+}
+
 // Result is the outcome of scoring the implementation at the end of a turn.
+// Counterexample is meaningful only when Passed is false.
 type Result struct {
-	Passed bool
+	Passed         bool
+	Counterexample Counterexample
 }
 
 // Step is what the harness does next.
@@ -19,8 +35,16 @@ type Step struct {
 
 // Next returns the next step after a turn that ended at stage k.
 func Next(tau stage.RequestType, k int, r Result) Step {
+	if !r.Passed {
+		return Step{Message: sendBack(r.Counterexample), Stage: k}
+	}
 	if k == stage.Count {
 		return Step{Stage: k, Done: true}
 	}
 	return Step{Message: stage.Request(tau, k+1), Stage: k + 1}
+}
+
+// sendBack returns the message of appendix A.3 for a counterexample.
+func sendBack(c Counterexample) string {
+	return "お任せします。いまはこの入力がエラーになりますが、受理してほしいです。\n入力: `" + c.Input + "`"
 }
