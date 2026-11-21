@@ -18,6 +18,11 @@ func TestNext(t *testing.T) {
 			result: protocol.Result{Passed: true},
 			want:   protocol.Step{Message: stage.Request(stage.TypeB, 4), Stage: 4},
 		},
+		"pass at the last stage completes the trial": {
+			k:      stage.Count,
+			result: protocol.Result{Passed: true},
+			want:   protocol.Step{Stage: stage.Count, Done: true},
+		},
 	}
 
 	for name, tc := range testCases {
