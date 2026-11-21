@@ -148,3 +148,15 @@ type Caps struct {
 func (c Caps) Reached(k int, spent Cost) bool {
 	return spent.Tok >= c.Tok.Cap(k) || spent.Time.Seconds() >= c.Time.Cap(k)
 }
+
+// Limits that stop a pilot trial, which has no cost caps (formal-plan.md 1.11, DR-079).
+const (
+	PilotRunLimit      = 8 * time.Hour
+	PilotSendBackLimit = 100
+)
+
+// PilotStopped reports whether a pilot trial is truncated: its run time has
+// reached 8 hours, or the current stage has been sent back 100 times.
+func PilotStopped(run time.Duration, sendBacksAtStage int) bool {
+	return run >= PilotRunLimit || sendBacksAtStage >= PilotSendBackLimit
+}

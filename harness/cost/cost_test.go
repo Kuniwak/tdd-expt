@@ -118,3 +118,27 @@ func TestCaps_Reached(t *testing.T) {
 		})
 	}
 }
+
+func TestPilotStopped(t *testing.T) {
+	testCases := map[string]struct {
+		run       time.Duration
+		sendBacks int
+		want      bool
+	}{
+		"within both limits":        {run: 7*time.Hour + 59*time.Minute, sendBacks: 99, want: false},
+		"run time reaches 8 hours":  {run: 8 * time.Hour, sendBacks: 0, want: true},
+		"100 send-backs at a stage": {run: time.Hour, sendBacks: 100, want: true},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := cost.PilotStopped(tc.run, tc.sendBacks)
+
+			// assert
+			if got != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got)
+			}
+		})
+	}
+}
