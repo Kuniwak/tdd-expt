@@ -85,3 +85,15 @@ func containsIdent(s, ident string) bool {
 func isIdentChar(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
+
+func TestGenerate_shouldStayInTheLanguage(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		// execute
+		_, _, _, tree := drawTree(t)
+
+		// assert
+		if !generator.InLanguage(tree) {
+			t.Fatalf("not in the language: %q", tree.Print(generator.Compact))
+		}
+	})
+}

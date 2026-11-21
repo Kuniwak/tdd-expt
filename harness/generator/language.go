@@ -1,0 +1,101 @@
+package generator
+
+import (
+	"slices"
+	"strings"
+)
+
+// InLanguage reports whether the generator could produce the tree at some
+// stage: every node fills a role its kind may fill and meets the constraints
+// that keep use(x) unique (see generation.modified and slashOperands). The
+// shrinker keeps its candidates in the language.
+func InLanguage(n *Node) bool {
+	return inRole(n, typeRole) && !strings.Contains(n.Print(Compact), "*/")
+}
+
+func inRole(n *Node, r role) bool {
+	return slices.Contains(kindsOf[r], n.Kind) && wellFormed(n, r)
+}
+
+func allIn(nodes []*Node, r role) bool {
+	for _, c := range nodes {
+		if !inRole(c, r) {
+			return false
+		}
+	}
+	return true
+}
+
+func wellFormed(n *Node, r role) bool {
+	c := n.Children
+	switch n.Kind {
+	case Name, Module, External, Event, Quoted, StringLiteral, NumberLiteral, Import, All, Unknown, FunctionName:
+		return len(c) == 0
+	case StaticMember, InstanceMember, InnerMember:
+		if len(c) != 2 {
+			return false
+		}
+		if r == plainNameRole {
+			return inRole(c[0], plainNameRole) && c[1].Kind == Name && len(c[1].Children) == 0
+		}
+		return inRole(c[0], nameRole) && (n.Kind == StaticMember || c[0].Kind != Import) && inRole(c[1], memberRole)
+	case Union:
+		return len(c) >= 2 && allIn(c, typeRole)
+	case SlashUnion:
+		if len(c) < 2 || !allIn(c, typeRole) {
+			return false
+		}
+		for _, op := range c[:len(c)-1] {
+			if endsWithModulePath.MatchString(op.Print(Compact)) {
+				return false
+			}
+		}
+		return true
+	case Paren:
+		return len(c) == 1 && inRole(c[0], typeRole)
+	case ArrayPostfix, PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional, PostfixNullable, PostfixNonNull, PostfixVariadic:
+		return len(c) == 1 && inRole(c[0], typeRole) && modifierOperandOK(n.Kind, c[0])
+	case Typeof:
+		return len(c) == 1 && inRole(c[0], plainNameRole)
+	case DotApply, Apply:
+		return len(c) >= 2 && inRole(c[0], nameRole) && c[0].Kind != Import && allIn(c[1:], typeRole)
+	case Record:
+		return len(c) >= 1 && allIn(c, entryRole)
+	case Field:
+		return len(c) <= 1 && allIn(c, typeRole)
+	case OptionalField, Param, OptionalParam, RestParam, FunctionThis, FunctionNew:
+		return len(c) == 1 && inRole(c[0], typeRole)
+	case IndexSignature:
+		return len(c) == 2 && allIn(c, typeRole)
+	case Arrow, MethodSignature, ConstructSignature:
+		return len(c) >= 1 && allIn(c[:len(c)-1], paramRole) && inRole(c[len(c)-1], typeRole)
+	case Function:
+		for i, a := range c {
+			if i == 0 && (a.Kind == FunctionThis || a.Kind == FunctionNew) {
+				if !wellFormed(a, funcArgRole) {
+					return false
+				}
+				continue
+			}
+			if !inRole(a, typeRole) {
+				return false
+			}
+		}
+		return true
+	case FunctionReturn:
+		return len(c) == 2 && c[0].Kind == Function && wellFormed(c[0], typeRole) && inRole(c[1], typeRole)
+	}
+	return false
+}
+
+// modifierOperandOK reports whether c may be the operand of modifier k.
+func modifierOperandOK(k Kind, c *Node) bool {
+	if c.Kind == k || k != ArrayPostfix && c.Kind == Unknown {
+		return false
+	}
+	s, tok := c.Print(Compact), modifierToken[k]
+	if tok != "" && (isPrefix(k) && strings.HasPrefix(s, tok) || !isPrefix(k) && strings.HasSuffix(s, tok)) {
+		return false
+	}
+	return !(isPrefix(k) && leftOpen(c) || !isPrefix(k) && rightOpen(c))
+}
