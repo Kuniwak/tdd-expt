@@ -69,8 +69,34 @@ func AllIntroduced(use []Element, stage int) bool {
 	return true
 }
 
+// Stages that change behavior rather than add syntax (formal-plan.md 1.2).
+const (
+	ModeStage     = 42
+	DeletionStage = 43
+)
+
+// SlashUnion is the JSDuck union separated by "/", deleted at DeletionStage.
+const SlashUnion Element = 31
+
+// Deleted reports whether the input uses an element deleted by the stage
+// (formal-plan.md 1.4, D).
+func Deleted(use []Element, stage int) bool {
+	if stage < DeletionStage {
+		return false
+	}
+	for _, e := range use {
+		if e == SlashUnion {
+			return true
+		}
+	}
+	return false
+}
+
 // Decide returns the requirement for the input.
 func Decide(in Input) Requirement {
+	if in.Generated && Deleted(in.Use, in.Stage) {
+		return Reject
+	}
 	if in.Generated && AllIntroduced(in.Use, in.Stage) && in.Verdicts.AcceptedByActiveOracle(in.Stage) {
 		return Accept
 	}
