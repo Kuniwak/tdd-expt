@@ -46,6 +46,12 @@ type Config struct {
 	Sleep     Sleep
 	Truncated Truncated
 	TimeLeft  TimeLeft
+	// LastStage ends the trial when the stage is passed: 3 in the shakedown,
+	// 5 in the pilot, stage.Count in the main experiment (formal-plan.md 3.1).
+	LastStage int
+	// Scope picks the scored scope of a stage: protocol.ScopeOf, or with
+	// stage 5 as a temporary milestone in the pilot (formal-plan.md 3.1).
+	Scope func(k int) protocol.Scope
 	// Log receives one entry per turn.
 	Log func(Entry) error
 }
@@ -125,7 +131,7 @@ func (c Config) Run() (Summary, error) {
 			}
 			continue
 		}
-		result, err := c.Score(k, protocol.ScopeOf(k), scorings[k])
+		result, err := c.Score(k, c.Scope(k), scorings[k])
 		scorings[k]++
 		if err != nil {
 			return sum, err
@@ -138,7 +144,7 @@ func (c Config) Run() (Summary, error) {
 			sum.SendBacks[k]++
 		}
 		step := protocol.Next(c.Type, k, result)
-		if step.Done {
+		if step.Done || result.Counterexample == nil && k == c.LastStage {
 			sum.Outcome, sum.Stage = Completed, k
 			return sum, nil
 		}

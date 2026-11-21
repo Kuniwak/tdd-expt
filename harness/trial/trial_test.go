@@ -48,6 +48,8 @@ func (f *fake) config(truncated trial.Truncated) trial.Config {
 		Sleep:     func(until time.Time) { f.slept = append(f.slept, until) },
 		Truncated: truncated,
 		TimeLeft:  func(int, cost.Cost, time.Duration) time.Duration { return time.Hour },
+		LastStage: stage.Count,
+		Scope:     protocol.ScopeOf,
 		Log:       func(trial.Entry) error { return nil },
 	}
 }
@@ -135,5 +137,20 @@ func TestRun_shouldTruncateWhenTheCapIsReached(t *testing.T) {
 	}
 	if sum.Outcome != trial.TruncatedAt || sum.Stage != 2 || len(f.messages) != 4 {
 		t.Errorf("want truncation at stage 2 after 4 turns, got %+v after %d", sum, len(f.messages))
+	}
+}
+
+func TestRun_shouldEndAtTheLastStage(t *testing.T) {
+	// setup
+	f := &fake{}
+	c := f.config(never)
+	c.LastStage = 3
+
+	// execute
+	sum, err := c.Run()
+
+	// assert
+	if err != nil || sum.Outcome != trial.Completed || sum.Stage != 3 || len(f.messages) != 3 {
+		t.Errorf("want completion at stage 3, got (%+v, %v) after %d messages", sum, err, len(f.messages))
 	}
 }

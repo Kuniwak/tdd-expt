@@ -58,3 +58,20 @@ func TestRequest_shouldMatchFormalPlan(t *testing.T) {
 		}
 	}
 }
+
+func TestInstruction_shouldMatchFormalPlan(t *testing.T) {
+	// setup
+	a1 := formalplan.Section(t, formalplan.Read(t), "### A.1 CLAUDE.md", "### A.2")
+	m := regexp.MustCompile("(?s)```markdown\n(.*?)\n```").FindStringSubmatch(a1)
+	if m == nil {
+		t.Fatal("CLAUDE.md block not found in appendix A.1")
+	}
+
+	// execute
+	got := stage.Instruction()
+
+	// assert
+	if got != m[1]+"\n" {
+		t.Errorf("CLAUDE.md differs from appendix A.1")
+	}
+}

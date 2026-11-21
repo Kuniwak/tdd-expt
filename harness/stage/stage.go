@@ -148,3 +148,12 @@ func Request(tau RequestType, k int) string {
 	}
 	return body
 }
+
+//go:embed claude-md.txt
+var instruction string
+
+// Instruction returns the CLAUDE.md placed in the T group's working directory
+// (appendix A.1). The C group gets none.
+func Instruction() string {
+	return instruction
+}
