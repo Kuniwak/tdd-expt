@@ -2,6 +2,11 @@
 // 1.8, appendix A.2).
 package stage
 
+import (
+	_ "embed"
+	"encoding/json"
+)
+
 // Dialect is the JSDoc type dialect a syntax stage belongs to.
 type Dialect int
 
@@ -52,4 +57,65 @@ func IsMilestone(k int) bool {
 		return k <= Count
 	}
 	return k >= FirstJSDoc && DialectOf(k) != DialectOf(k+1)
+}
+
+// RequestType is the request style tau assigned to a pair (formal-plan.md 1.8).
+type RequestType int
+
+const (
+	TypeA RequestType = iota
+	TypeB
+	TypeC
+)
+
+//go:embed requests.json
+var requestsJSON []byte
+
+type requestTable struct {
+	Fixed  string `json:"fixed"`
+	Stages []struct {
+		Stage int    `json:"stage"`
+		A     string `json:"a"`
+		B     string `json:"b"`
+		C     string `json:"c"`
+	} `json:"stages"`
+}
+
+var requests = mustLoadRequests(requestsJSON)
+
+func mustLoadRequests(data []byte) requestTable {
+	var t requestTable
+	if err := json.Unmarshal(data, &t); err != nil {
+		panic("stage: invalid requests.json: " + err.Error())
+	}
+	for i, s := range t.Stages {
+		if s.Stage != i+1 {
+			panic("stage: requests.json is not ordered by stage")
+		}
+	}
+	if len(t.Stages) != Count {
+		panic("stage: requests.json does not cover all stages")
+	}
+	return t
+}
+
+// Request returns q_{tau,k}, the full request sent at stage k (appendix A.2).
+// The first stage is prefixed with the fixed sentence of formal-plan.md 1.8.
+func Request(tau RequestType, k int) string {
+	s := requests.Stages[k-1]
+	var body string
+	switch tau {
+	case TypeA:
+		body = s.A
+	case TypeB:
+		body = s.B
+	case TypeC:
+		body = s.C
+	default:
+		panic("stage: unknown request type")
+	}
+	if k == FirstJSDoc {
+		return requests.Fixed + body
+	}
+	return body
 }
