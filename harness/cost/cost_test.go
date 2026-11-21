@@ -142,3 +142,16 @@ func TestPilotStopped(t *testing.T) {
 		})
 	}
 }
+
+func TestFitTime_shouldFitInSeconds(t *testing.T) {
+	// setup
+	medians := map[int]time.Duration{2: 2 * time.Second, 3: 3 * time.Second, 4: 4 * time.Second, 5: 5 * time.Second}
+
+	// execute
+	got := cost.FitTime(medians).Cap(10)
+
+	// assert
+	if want := 5.0 * 10; math.Abs(got-want) > 1e-9*want {
+		t.Errorf("want %v, got %v", want, got)
+	}
+}

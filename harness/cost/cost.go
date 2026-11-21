@@ -128,7 +128,7 @@ func (e Extrapolation) Cap(k int) float64 {
 	return ordinaryMultiplier * e.Extrapolate(k)
 }
 
-// Caps holds the extrapolations of both metrics. Time is fitted in seconds.
+// Caps holds the extrapolations of both metrics. Time must be fitted with FitTime.
 type Caps struct {
 	Tok  Extrapolation
 	Time Extrapolation
@@ -150,4 +150,14 @@ const (
 // reached 8 hours, or the current stage has been sent back 100 times.
 func PilotStopped(run time.Duration, sendBacksAtStage int) bool {
 	return run >= PilotRunLimit || sendBacksAtStage >= PilotSendBackLimit
+}
+
+// FitTime fits the time medians in seconds, the unit Caps.Reached compares
+// time caps in.
+func FitTime(medians map[int]time.Duration) Extrapolation {
+	seconds := make(map[int]float64, len(medians))
+	for j, d := range medians {
+		seconds[j] = d.Seconds()
+	}
+	return Fit(seconds)
 }
