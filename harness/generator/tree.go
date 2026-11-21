@@ -16,48 +16,48 @@ import (
 type Kind int
 
 const (
-	Name          Kind = iota // e1: identifier
-	StaticMember              // e2: owner.member
-	Union                     // e3: a|b
-	Paren                     // e4: (T)
-	DotApply                  // e5: Base.<T, ...>
-	ArrayPostfix              // e6: T[]
-	Record                    // e7: {entry, ...}
-	Field                     // e7: key or key: T (a record entry)
-	All                       // e8: *
-	PrefixNullable            // e9: ?T
-	PrefixNonNull             // e10: !T
-	PrefixVariadic            // e11: ...T
-	PostfixOptional           // e12: T=
-	InstanceMember            // e13: owner#member
-	InnerMember               // e14: owner~member
-	Module                    // e15: module:path/to
-	External                  // e16: external:Name
-	Event                     // e17: event:Name (a member name or a name)
-	Quoted                    // e18 (e19 if escaped): "member" (a member name)
-	Apply                     // e20: Base<T, ...>
-	PostfixNullable           // e21: T?
-	PostfixNonNull            // e22: T!
-	Function                  // e23: function(T, ...)
-	FunctionReturn            // e24: function(...): T (wraps a Function)
-	FunctionThis              // e25: this:T (first parameter of a Function)
-	FunctionNew               // e26: new:T (first parameter of a Function)
-	Typeof                    // e27: typeof name
-	Unknown                   // e28: ?
-	StringLiteral             // e29: "text"
-	NumberLiteral             // e30: 42
-	SlashUnion                // e31: a/b
-	PostfixVariadic           // e32: T...
-	IndexSignature            // e33: [key: T]: U (a record entry)
-	Arrow                     // e34: (params) => T
-	FunctionName              // e35: function
-	Import                    // e36: import("path")
-	OptionalField             // e37: key?: T (a record entry)
-	OptionalParam             // e38: name?: T (a parameter)
-	MethodSignature           // e39: name(params): T (a record entry)
-	ConstructSignature        // e40: new(params): T (a record entry)
-	RestParam                 // e41: ...name: T (a parameter)
-	Param                     // part of e34: name: T (a parameter)
+	Name               Kind = iota // e1: identifier
+	StaticMember                   // e2: owner.member
+	Union                          // e3: a|b
+	Paren                          // e4: (T)
+	DotApply                       // e5: Base.<T, ...>
+	ArrayPostfix                   // e6: T[]
+	Record                         // e7: {entry, ...}
+	Field                          // e7: key or key: T (a record entry)
+	All                            // e8: *
+	PrefixNullable                 // e9: ?T
+	PrefixNonNull                  // e10: !T
+	PrefixVariadic                 // e11: ...T
+	PostfixOptional                // e12: T=
+	InstanceMember                 // e13: owner#member
+	InnerMember                    // e14: owner~member
+	Module                         // e15: module:path/to
+	External                       // e16: external:Name
+	Event                          // e17: event:Name (a member name or a name)
+	Quoted                         // e18 (e19 if escaped): "member" (a member name)
+	Apply                          // e20: Base<T, ...>
+	PostfixNullable                // e21: T?
+	PostfixNonNull                 // e22: T!
+	Function                       // e23: function(T, ...)
+	FunctionReturn                 // e24: function(...): T (wraps a Function)
+	FunctionThis                   // e25: this:T (first parameter of a Function)
+	FunctionNew                    // e26: new:T (first parameter of a Function)
+	Typeof                         // e27: typeof name
+	Unknown                        // e28: ?
+	StringLiteral                  // e29: "text"
+	NumberLiteral                  // e30: 42
+	SlashUnion                     // e31: a/b
+	PostfixVariadic                // e32: T...
+	IndexSignature                 // e33: [key: T]: U (a record entry)
+	Arrow                          // e34: (params) => T
+	FunctionName                   // e35: function
+	Import                         // e36: import("path")
+	OptionalField                  // e37: key?: T (a record entry)
+	OptionalParam                  // e38: name?: T (a parameter)
+	MethodSignature                // e39: name(params): T (a record entry)
+	ConstructSignature             // e40: new(params): T (a record entry)
+	RestParam                      // e41: ...name: T (a parameter)
+	Param                          // part of e34: name: T (a parameter)
 	kindCount
 )
 

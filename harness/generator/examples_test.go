@@ -20,7 +20,6 @@ type example struct {
 	use   []requirement.Element
 }
 
-
 var examples = []example{
 	{1, name("boolean"), "boolean", els(1)},
 	{2, n(generator.StaticMember, "", name("myNamespace"), name("MyClass")), "myNamespace.MyClass", els(1, 2)},
