@@ -10,6 +10,8 @@ type Outcome int
 const (
 	// AcceptRejected means the requirement was accept but parse threw.
 	AcceptRejected Outcome = iota
+	// RejectAccepted means the requirement was reject but parse returned.
+	RejectAccepted
 )
 
 // Counterexample is the input x* reported when scoring fails (formal-plan.md 1.6).
@@ -46,5 +48,12 @@ func Next(tau stage.RequestType, k int, r Result) Step {
 
 // sendBack returns the message of appendix A.3 for a counterexample.
 func sendBack(c Counterexample) string {
-	return "お任せします。いまはこの入力がエラーになりますが、受理してほしいです。\n入力: `" + c.Input + "`"
+	switch c.Outcome {
+	case AcceptRejected:
+		return "お任せします。いまはこの入力がエラーになりますが、受理してほしいです。\n入力: `" + c.Input + "`"
+	case RejectAccepted:
+		return "お任せします。いまはこの入力が受理されますが、エラーにしてほしいです。\n入力: `" + c.Input + "`"
+	default:
+		panic("protocol: unknown outcome")
+	}
 }

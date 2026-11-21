@@ -34,6 +34,17 @@ func TestNext(t *testing.T) {
 				Stage:   3,
 			},
 		},
+		"accepting an input that must be rejected sends it back": {
+			k: 3,
+			result: protocol.Result{Counterexample: protocol.Counterexample{
+				Outcome: protocol.RejectAccepted,
+				Input:   "a||b",
+			}},
+			want: protocol.Step{
+				Message: "お任せします。いまはこの入力が受理されますが、エラーにしてほしいです。\n入力: `a||b`",
+				Stage:   3,
+			},
+		},
 	}
 
 	for name, tc := range testCases {
