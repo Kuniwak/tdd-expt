@@ -4,10 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 
-CLOSURE_VERSION=v20261028
-CLOSURE_SHA1=d393ce84e49e5559c236fe1d18eb327a2fc2b054
-JSDUCK_VERSION=5.3.4
-JSDUCK_SHA256=b90b8c09118ecf25e01b65288620732decc5f9d40dd5f5e202e13df3d23b4c41
+. ./versions.env
 
 mkdir -p vendor
 jar="vendor/closure-compiler-$CLOSURE_VERSION.jar"

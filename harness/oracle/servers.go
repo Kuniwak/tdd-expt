@@ -1,21 +1,51 @@
 package oracle
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
-// Pinned tool locations relative to the oracle directory, created by setup.sh.
-const (
-	closureJar   = "vendor/closure-compiler-v20261028.jar"
-	jsduckParser = "vendor/jsduck-5.3.4/type_parser.rb"
-	serversDir   = "servers"
+//go:embed versions.env
+var versionsEnv string
+
+// versions holds the pinned tool versions shared with setup.sh.
+var versions = mustParseEnv(versionsEnv)
+
+func mustParseEnv(text string) map[string]string {
+	vars := map[string]string{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			panic("oracle: malformed versions.env line: " + line)
+		}
+		vars[k] = v
+	}
+	for _, k := range []string{"CLOSURE_VERSION", "JSDUCK_VERSION"} {
+		if vars[k] == "" {
+			panic("oracle: versions.env lacks " + k)
+		}
+	}
+	return vars
+}
+
+// Tool locations relative to the oracle directory, created by setup.sh.
+var (
+	closureJar   = "vendor/closure-compiler-" + versions["CLOSURE_VERSION"] + ".jar"
+	jsduckParser = "vendor/jsduck-" + versions["JSDUCK_VERSION"] + "/type_parser.rb"
 )
+
+const serversDir = "servers"
 
 // Runtime is what every oracle server shares: its environment, where its
 // diagnostics go, and the timeout of each answer (see Spec).
