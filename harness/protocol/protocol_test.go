@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
@@ -54,6 +55,18 @@ func TestNext(t *testing.T) {
 			want: protocol.Step{
 				Message: "お任せします。いまはこの入力の処理が終わりません。\n入力: `(((a`",
 				Stage:   3,
+			},
+		},
+		"a counterexample in a mode names the mode": {
+			k: stage.Mode,
+			result: protocol.Result{Counterexample: protocol.Counterexample{
+				Outcome: protocol.RejectAccepted,
+				Input:   "a<b>",
+				Mode:    requirement.ModeClosure,
+			}},
+			want: protocol.Step{
+				Message: "お任せします。いまはこの入力が受理されますが、エラーにしてほしいです。\n入力: `a<b>`（モード: `closure`）",
+				Stage:   stage.Mode,
 			},
 		},
 	}

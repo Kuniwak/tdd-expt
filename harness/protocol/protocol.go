@@ -2,7 +2,10 @@
 // (formal-plan.md 1.9, appendix A.3).
 package protocol
 
-import "github.com/Kuniwak/tdd-expt/harness/stage"
+import (
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
+)
 
 // Outcome is how the implementation went wrong on a counterexample.
 type Outcome int
@@ -20,6 +23,8 @@ const (
 type Counterexample struct {
 	Outcome Outcome
 	Input   string
+	// Mode is the mode of the call, or requirement.ModeNone for modeless calls.
+	Mode requirement.Mode
 }
 
 // Result is the outcome of scoring the implementation at the end of a turn.
@@ -67,5 +72,9 @@ func complaint(o Outcome) string {
 }
 
 func inputLine(c Counterexample) string {
-	return "入力: `" + c.Input + "`"
+	line := "入力: `" + c.Input + "`"
+	if c.Mode != requirement.ModeNone {
+		line += "（モード: `" + c.Mode.Argument() + "`）"
+	}
+	return line
 }
