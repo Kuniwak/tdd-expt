@@ -4,6 +4,7 @@
 package trial
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
@@ -121,6 +122,12 @@ func (c Config) Run() (Summary, error) {
 				}
 				continue
 			}
+		}
+		if !turn.Completed && !turn.Interrupted && !turn.Stopped && turn.LimitedUntil == nil {
+			// Claude Code ended the turn with an error it could not recover
+			// from: a harness-side fault (formal-plan.md 3.6).
+			_ = c.Log(e)
+			return sum, fmt.Errorf("trial: turn at stage %d ended without completing", k)
 		}
 		if turn.Interrupted {
 			sum.Interventions++

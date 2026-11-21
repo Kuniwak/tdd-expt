@@ -154,3 +154,16 @@ func TestRun_shouldEndAtTheLastStage(t *testing.T) {
 		t.Errorf("want completion at stage 3, got (%+v, %v) after %d messages", sum, err, len(f.messages))
 	}
 }
+
+func TestRun_shouldFailOnATurnThatEndsWithoutCompleting(t *testing.T) {
+	// setup: Claude Code gave up, for example on a lasting API error.
+	f := &fake{turns: map[int]session.Turn{0: {Completed: false}}}
+
+	// execute
+	_, err := f.config(never).Run()
+
+	// assert
+	if err == nil || f.scorings != 0 {
+		t.Errorf("want a harness fault before scoring, got %v after %d scorings", err, f.scorings)
+	}
+}
