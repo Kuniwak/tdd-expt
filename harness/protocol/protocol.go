@@ -50,14 +50,22 @@ func Next(tau stage.RequestType, k int, r Result) Step {
 
 // sendBack returns the message of appendix A.3 for a counterexample.
 func sendBack(c Counterexample) string {
-	switch c.Outcome {
+	return "お任せします。" + complaint(c.Outcome) + "\n" + inputLine(c)
+}
+
+func complaint(o Outcome) string {
+	switch o {
 	case AcceptRejected:
-		return "お任せします。いまはこの入力がエラーになりますが、受理してほしいです。\n入力: `" + c.Input + "`"
+		return "いまはこの入力がエラーになりますが、受理してほしいです。"
 	case RejectAccepted:
-		return "お任せします。いまはこの入力が受理されますが、エラーにしてほしいです。\n入力: `" + c.Input + "`"
+		return "いまはこの入力が受理されますが、エラーにしてほしいです。"
 	case Timeout:
-		return "お任せします。いまはこの入力の処理が終わりません。\n入力: `" + c.Input + "`"
+		return "いまはこの入力の処理が終わりません。"
 	default:
 		panic("protocol: unknown outcome")
 	}
+}
+
+func inputLine(c Counterexample) string {
+	return "入力: `" + c.Input + "`"
 }
