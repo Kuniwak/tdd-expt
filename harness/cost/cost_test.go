@@ -1,6 +1,7 @@
 package cost_test
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -30,6 +31,27 @@ func TestTurnTime_Cost(t *testing.T) {
 
 	// assert
 	if want := 6*time.Minute + 30*time.Second; got != want {
+		t.Errorf("want %v, got %v", want, got)
+	}
+}
+
+func TestPerStage_shouldSumTurnsOfEachStage(t *testing.T) {
+	// setup
+	turns := []cost.Turn{
+		{Stage: 1, Cost: cost.Cost{Tok: 1, Time: time.Minute}},
+		{Stage: 2, Cost: cost.Cost{Tok: 2, Time: 2 * time.Minute}},
+		{Stage: 2, Cost: cost.Cost{Tok: 3, Time: 3 * time.Minute}},
+	}
+
+	// execute
+	got := cost.PerStage(turns)
+
+	// assert
+	want := map[int]cost.Cost{
+		1: {Tok: 1, Time: time.Minute},
+		2: {Tok: 5, Time: 5 * time.Minute},
+	}
+	if !maps.Equal(got, want) {
 		t.Errorf("want %v, got %v", want, got)
 	}
 }

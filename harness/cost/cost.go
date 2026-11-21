@@ -43,3 +43,30 @@ type TurnTime struct {
 func (t TurnTime) Cost() time.Duration {
 	return t.Wall - t.UsageLimitWait - t.Hooks
 }
+
+// Cost is a cost on both metrics m in {tok, time}.
+type Cost struct {
+	Tok  float64
+	Time time.Duration
+}
+
+// Add returns the sum of two costs.
+func (c Cost) Add(d Cost) Cost {
+	return Cost{Tok: c.Tok + d.Tok, Time: c.Time + d.Time}
+}
+
+// Turn is the cost of a turn and the stage k_t it ran in.
+type Turn struct {
+	Stage int
+	Cost  Cost
+}
+
+// PerStage returns the per-stage cost c_r(k) of each stage reached
+// (formal-plan.md 1.10).
+func PerStage(turns []Turn) map[int]Cost {
+	sums := map[int]Cost{}
+	for _, t := range turns {
+		sums[t.Stage] = sums[t.Stage].Add(t.Cost)
+	}
+	return sums
+}
