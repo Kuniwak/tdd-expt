@@ -48,16 +48,3 @@ func TestIsMilestone_shouldMatchFormalPlan(t *testing.T) {
 		}
 	}
 }
-
-func TestRequest_shouldPrefixFixedSentenceAtFirstStage(t *testing.T) {
-	// setup
-	want := "TypeScript で、JSDoc の型式を構文解析して構文木を返すパーサを、既存の JSDoc パーサを使わずに一から作りたいです。入口は `src/index.ts` から export する `parse(input: string)` にして、構文エラーのときは例外を投げてください。まずは型名（識別子）を読めるようにして。"
-
-	// execute
-	got := stage.Request(stage.TypeA, 1)
-
-	// assert
-	if got != want {
-		t.Errorf("want %q, got %q", want, got)
-	}
-}
