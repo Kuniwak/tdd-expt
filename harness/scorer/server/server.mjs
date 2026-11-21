@@ -18,16 +18,22 @@ function start() {
   });
 }
 
+// call calls parse in the worker. A call that ends the worker without an
+// answer (process.exit, running out of memory) makes parse uncallable
+// (formal-plan.md 3.6); the worker is restarted before the next call.
 function call(input, mode) {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => {
+    const done = (res) => {
+      clearTimeout(timer);
       worker.removeAllListeners('message');
       worker.removeAllListeners('error');
-      worker.terminate();
-      resolve({ result: 'timeout' });
-    }, timeout);
-    worker.once('message', (res) => { clearTimeout(timer); worker.removeAllListeners('error'); resolve(res); });
-    worker.once('error', (e) => { clearTimeout(timer); worker.removeAllListeners('message'); resolve({ result: 'reject', crashed: String(e) }); });
+      worker.removeAllListeners('exit');
+      resolve(res);
+    };
+    const timer = setTimeout(() => { done({ result: 'timeout' }); worker.terminate(); }, timeout);
+    worker.once('message', done);
+    worker.once('error', (e) => done({ result: 'uncallable', error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }));
+    worker.once('exit', (code) => done({ result: 'uncallable', error: `parse ended the process with exit code ${code}` }));
     worker.postMessage({ input, mode });
   });
 }
@@ -53,7 +59,7 @@ async function pump() {
       if (!alive) { out({ input, result: 'uncallable', error: s.uncallable }); continue; }
     }
     const res = await call(input, mode);
-    if (res.result === 'timeout') alive = false;
+    if (res.result === 'timeout' || res.result === 'uncallable') alive = false;
     out({ input, ...res });
   }
   busy = false;
