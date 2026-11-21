@@ -1,0 +1,5 @@
+[user]
+	name = dev
+	email = dev@example.invalid
+[init]
+	defaultBranch = main

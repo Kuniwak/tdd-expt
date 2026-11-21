@@ -1,0 +1,2 @@
+# Reachable only by the npm proxy (uid 2000).
+registry.npmjs.org

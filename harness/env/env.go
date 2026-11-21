@@ -1,0 +1,154 @@
+// Package env sets up and tears down the disposable containers of a trial
+// (formal-plan.md 3.6): a network namespace holder with the egress
+// allowlist, the npm denylist proxy in that namespace, and the agent's
+// workspace, plus a network-less scoring container per scoring.
+package env
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// Images and settings of the environment.
+const (
+	AgentImage    = "tdd-expt-agent:latest"
+	NetguardImage = "tdd-expt-netguard:latest"
+	ProxyImage    = "tdd-expt-npmproxy:latest"
+	ProxyUID      = "2000"
+	WorkDir       = "/home/dev/work"
+	HarnessDir    = "/home/dev/.harness"
+	TypeScript    = "/usr/local/lib/node_modules/typescript"
+)
+
+// AgentEnv is the environment visible to the agent besides the image's.
+var AgentEnv = []string{
+	"DISABLE_AUTOUPDATER=1",
+	"DISABLE_TELEMETRY=1",
+	"DISABLE_ERROR_REPORTING=1",
+	"ENABLE_CLAUDEAI_MCP_SERVERS=false",
+	"CLAUDE_CODE_SUBAGENT_MODEL=claude-opus-5-5",
+}
+
+// Docker runs docker commands.
+type Docker func(args ...string) (string, error)
+
+// LocalDocker runs the docker CLI found on PATH, with $HOME/.docker/bin first.
+func LocalDocker(args ...string) (string, error) {
+	cmd := exec.Command("docker", args...)
+	cmd.Env = append(os.Environ(), "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH"))
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return out.String(), fmt.Errorf("docker %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+	}
+	return out.String(), nil
+}
+
+// NewName returns a random neutral container name.
+func NewName() string {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return "tx-" + hex.EncodeToString(b)
+}
+
+// Trial is the set of containers of one trial.
+type Trial struct {
+	Docker Docker
+	Net    string
+	Proxy  string
+	Agent  string
+	// NetworkLog is the netguard's log of the applied rules.
+	NetworkLog string
+}
+
+// Up starts the containers: the netguard with the domains, the proxy, and
+// the agent's workspace with an empty working directory after git init, and
+// the snapshot repository outside it.
+func Up(d Docker, allowDomains, proxyDomains []string) (*Trial, error) {
+	t := &Trial{Docker: d, Net: NewName(), Proxy: NewName(), Agent: NewName()}
+	if _, err := d("run", "-d", "--name", t.Net, "--hostname", "devbox", "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
+		"-e", "ALLOW_DOMAINS="+strings.Join(allowDomains, " "), "-e", "PROXY_DOMAINS="+strings.Join(proxyDomains, " "), "-e", "PROXY_UID="+ProxyUID,
+		NetguardImage, "allowlist"); err != nil {
+		return nil, err
+	}
+	if err := t.waitNet(); err != nil {
+		return nil, errors.Join(err, t.Down())
+	}
+	if _, err := d("run", "-d", "--name", t.Proxy, "--network", "container:"+t.Net, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", ProxyImage); err != nil {
+		return nil, errors.Join(err, t.Down())
+	}
+	args := []string{"run", "-d", "--name", t.Agent, "--network", "container:" + t.Net, "--user", "dev", "-w", WorkDir,
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--init"}
+	for _, kv := range AgentEnv {
+		args = append(args, "-e", kv)
+	}
+	if _, err := d(append(args, AgentImage, "sleep", "infinity")...); err != nil {
+		return nil, errors.Join(err, t.Down())
+	}
+	setup := "git init -q " + WorkDir + " && mkdir -p " + HarnessDir + " && git init -q --bare " + HarnessDir + "/snap.git" +
+		" && printf 'node_modules/\\n' > " + HarnessDir + "/snap.git/info/exclude && : > " + HarnessDir + "/hook-times.tsv"
+	if _, err := d("exec", t.Agent, "sh", "-c", setup); err != nil {
+		return nil, errors.Join(err, t.Down())
+	}
+	return t, nil
+}
+
+func (t *Trial) waitNet() error {
+	for i := 0; i < 60; i++ {
+		logs, _ := t.Docker("logs", t.Net)
+		if strings.Contains(logs, "\nREADY\n") || strings.HasSuffix(strings.TrimSpace(logs), "READY") {
+			t.NetworkLog = logs
+			return nil
+		}
+		time.Sleep(time.Second)
+	}
+	logs, _ := t.Docker("logs", t.Net)
+	return fmt.Errorf("env: network setup failed: %s", logs)
+}
+
+// PutFile writes content to a file in the working directory.
+func (t *Trial) PutFile(name string, content []byte) error {
+	f, err := os.CreateTemp("", "put-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(content); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if _, err := t.Docker("cp", f.Name(), t.Agent+":"+WorkDir+"/"+name); err != nil {
+		return err
+	}
+	_, err = t.Docker("exec", "--user", "root", t.Agent, "chown", "dev:dev", WorkDir+"/"+name)
+	return err
+}
+
+// CopyOut copies a directory of the agent's container to the host directory dst.
+func (t *Trial) CopyOut(src, dst string) error {
+	_, err := t.Docker("cp", t.Agent+":"+src, dst)
+	return err
+}
+
+// Down removes the containers.
+func (t *Trial) Down() error {
+	var errs []error
+	for _, n := range []string{t.Agent, t.Proxy, t.Net} {
+		if _, err := t.Docker("rm", "-f", n); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}

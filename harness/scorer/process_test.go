@@ -30,7 +30,7 @@ func startSubject(t *testing.T, name string, theta time.Duration) *scorer.Proces
 		t.Fatal(err)
 	}
 	p, err := scorer.Start(scorer.Spec{
-		ServerDir: serverDir, Subject: dst, TypeScript: ts, Theta: theta, Slack: 10 * time.Second,
+		Command: "node", Args: scorer.ServerArgs(serverDir, dst, ts, theta), Kill: scorer.LocalKill, Theta: theta, Slack: 10 * time.Second,
 		Env: []string{"PATH=" + os.Getenv("PATH")}, Stderr: os.Stderr,
 	})
 	if err != nil {

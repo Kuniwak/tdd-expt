@@ -40,11 +40,12 @@ type Call func(input string, mode requirement.Mode) (Result, error)
 
 // Spec configures the scoring server. Every field is required.
 type Spec struct {
-	// ServerDir holds server.mjs; Subject is the copy of the subject's
-	// working directory, which the server transpiles in place.
-	ServerDir  string
-	Subject    string
-	TypeScript string
+	// Command and Args start the server: node server.mjs <subject copy>
+	// <typescript> <theta ms>, possibly inside a container (see LocalSpec).
+	Command string
+	Args    []string
+	// Kill stops the server's process, whose process group id is pgid.
+	Kill func(pgid int)
 	// Theta is the time limit of one call (formal-plan.md 1.4, 60 seconds);
 	// Slack is the extra time the server may take beyond it.
 	Theta  time.Duration
@@ -60,6 +61,7 @@ type Process struct {
 	stdout io.ReadCloser
 	out    *bufio.Reader
 	limit  time.Duration
+	killer func(pgid int)
 	broken error
 	// Uncallable is the reason parse cannot be called, or "" if it loaded.
 	Uncallable string
@@ -80,10 +82,10 @@ type response struct {
 // Start starts the scoring server and waits until it has loaded the subject.
 func Start(s Spec) (*Process, error) {
 	switch {
-	case s.Env == nil || s.Stderr == nil || s.Theta <= 0 || s.Slack <= 0:
-		return nil, errors.New("scorer: Spec.Env, Stderr, Theta, and Slack are required")
+	case s.Env == nil || s.Stderr == nil || s.Kill == nil || s.Theta <= 0 || s.Slack <= 0:
+		return nil, errors.New("scorer: Spec.Env, Stderr, Kill, Theta, and Slack are required")
 	}
-	cmd := exec.Command("node", filepath.Join(s.ServerDir, "server.mjs"), s.Subject, s.TypeScript, fmt.Sprint(s.Theta.Milliseconds()))
+	cmd := exec.Command(s.Command, s.Args...)
 	cmd.Env, cmd.Stderr = s.Env, s.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
@@ -97,7 +99,7 @@ func Start(s Spec) (*Process, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	p := &Process{cmd: cmd, stdin: stdin, stdout: stdout, out: bufio.NewReader(stdout), limit: s.Theta + s.Slack}
+	p := &Process{cmd: cmd, stdin: stdin, stdout: stdout, out: bufio.NewReader(stdout), limit: s.Theta + s.Slack, killer: s.Kill}
 	var st status
 	if err := p.read(&st); err != nil {
 		return nil, errors.Join(err, p.Close())
@@ -123,8 +125,18 @@ func (p *Process) read(v any) error {
 }
 
 func (p *Process) kill() {
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	p.killer(p.cmd.Process.Pid)
 	_ = p.stdout.Close()
+}
+
+// LocalKill kills the process group.
+func LocalKill(pgid int) {
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+}
+
+// ServerArgs returns the arguments of server.mjs.
+func ServerArgs(serverDir, subject, typescript string, theta time.Duration) []string {
+	return []string{filepath.Join(serverDir, "server.mjs"), subject, typescript, fmt.Sprint(theta.Milliseconds())}
 }
 
 // Call calls parse on the input. Once a call fails, the process stays broken.

@@ -32,6 +32,10 @@ type Spec struct {
 	// KillGrace is how long an interrupted turn may take to exit before its
 	// process group is killed.
 	KillGrace time.Duration
+	// Signal delivers a signal to the turn's process, whose process group id
+	// is pgid; LocalSignal signals the group, and a containerized turn must
+	// also signal the process inside the container.
+	Signal func(pgid int, sig syscall.Signal)
 	// Transcript receives every event line of every turn.
 	Transcript io.Writer
 	Stderr     io.Writer
@@ -66,8 +70,8 @@ type ToolCall struct {
 // Run sends the message, resuming the session if sessionID is not empty, and
 // waits until the turn ends or runs for maxWall, when it is stopped.
 func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error) {
-	if s.Env == nil || s.Transcript == nil || s.Stderr == nil || s.ToolLimit <= 0 || s.KillGrace <= 0 || s.Model == "" {
-		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, ToolLimit, KillGrace, and Model are required")
+	if s.Env == nil || s.Transcript == nil || s.Stderr == nil || s.Signal == nil || s.ToolLimit <= 0 || s.KillGrace <= 0 || s.Model == "" {
+		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, Signal, ToolLimit, KillGrace, and Model are required")
 	}
 	args := append([]string{}, s.Args...)
 	args = append(args, "-p", "--output-format", "stream-json", "--verbose", "--model", s.Model, "--dangerously-skip-permissions")
@@ -88,8 +92,8 @@ func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error
 	}
 	pgid := cmd.Process.Pid
 	w := watch{limit: s.ToolLimit, open: map[string]time.Time{}, interrupt: func() {
-		_ = syscall.Kill(-pgid, syscall.SIGINT)
-		time.AfterFunc(s.KillGrace, func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+		s.Signal(pgid, syscall.SIGINT)
+		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	}}
 	stop := w.start()
 	var stopped bool
@@ -98,8 +102,8 @@ func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error
 		stoppedMu.Lock()
 		stopped = true
 		stoppedMu.Unlock()
-		_ = syscall.Kill(-pgid, syscall.SIGINT)
-		time.AfterFunc(s.KillGrace, func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
+		s.Signal(pgid, syscall.SIGINT)
+		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	})
 	turn, readErr := read(stdout, s.Transcript, &w)
 	deadline.Stop()
@@ -240,4 +244,9 @@ func (w *watch) start() (stop func()) {
 		}
 	}()
 	return func() { close(done) }
+}
+
+// LocalSignal signals the process group.
+func LocalSignal(pgid int, sig syscall.Signal) {
+	_ = syscall.Kill(-pgid, sig)
 }

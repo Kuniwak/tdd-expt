@@ -1,0 +1,12 @@
+{
+  "skipDangerousModePermissionPrompt": true,
+  "enableArtifact": false,
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "/usr/local/lib/harness/snapshot.sh" }]
+      }
+    ]
+  }
+}

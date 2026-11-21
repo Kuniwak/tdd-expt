@@ -1,0 +1,4 @@
+# Egress allowlist (TCP 443). Claude Code network requirements.
+api.anthropic.com          # API, feature flags
+claude.ai                  # account authentication
+platform.claude.com        # OAuth token exchange / refresh

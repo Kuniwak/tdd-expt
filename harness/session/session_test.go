@@ -19,7 +19,7 @@ func stub(t *testing.T, transcript io.Writer) session.Spec {
 	}
 	return session.Spec{
 		Command: path, Dir: t.TempDir(), Env: []string{}, Model: "claude-opus-5-5",
-		ToolLimit: 500 * time.Millisecond, KillGrace: time.Second, Transcript: transcript, Stderr: io.Discard,
+		ToolLimit: 500 * time.Millisecond, KillGrace: time.Second, Signal: session.LocalSignal, Transcript: transcript, Stderr: io.Discard,
 	}
 }
 
