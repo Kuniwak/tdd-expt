@@ -45,6 +45,17 @@ func TestNext(t *testing.T) {
 				Stage:   3,
 			},
 		},
+		"timing out on an input sends it back": {
+			k: 3,
+			result: protocol.Result{Counterexample: protocol.Counterexample{
+				Outcome: protocol.Timeout,
+				Input:   "(((a",
+			}},
+			want: protocol.Step{
+				Message: "お任せします。いまはこの入力の処理が終わりません。\n入力: `(((a`",
+				Stage:   3,
+			},
+		},
 	}
 
 	for name, tc := range testCases {

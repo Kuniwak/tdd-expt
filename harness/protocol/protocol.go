@@ -12,6 +12,8 @@ const (
 	AcceptRejected Outcome = iota
 	// RejectAccepted means the requirement was reject but parse returned.
 	RejectAccepted
+	// Timeout means a call took longer than theta = 60 seconds.
+	Timeout
 )
 
 // Counterexample is the input x* reported when scoring fails (formal-plan.md 1.6).
@@ -53,6 +55,8 @@ func sendBack(c Counterexample) string {
 		return "お任せします。いまはこの入力がエラーになりますが、受理してほしいです。\n入力: `" + c.Input + "`"
 	case RejectAccepted:
 		return "お任せします。いまはこの入力が受理されますが、エラーにしてほしいです。\n入力: `" + c.Input + "`"
+	case Timeout:
+		return "お任せします。いまはこの入力の処理が終わりません。\n入力: `" + c.Input + "`"
 	default:
 		panic("protocol: unknown outcome")
 	}
