@@ -1,6 +1,7 @@
 package protocol_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
@@ -64,5 +65,18 @@ func TestScopeOf(t *testing.T) {
 				t.Errorf("want %v, got %v", tc.want, got)
 			}
 		})
+	}
+}
+
+func TestCounterexample_Message_shouldUseOnlyTheFirstErrorLine(t *testing.T) {
+	// setup
+	c := protocol.Counterexample{Outcome: protocol.Uncallable, Error: "SyntaxError: Unexpected token\n    at foo.js:1:1"}
+
+	// execute
+	got := c.Message()
+
+	// assert
+	if strings.Contains(got, "foo.js") || !strings.HasSuffix(got, "エラー: SyntaxError: Unexpected token") {
+		t.Errorf("want only the first error line, got %q", got)
 	}
 }
