@@ -136,3 +136,15 @@ func (e Extrapolation) Cap(k int) float64 {
 	}
 	return ordinaryMultiplier * e.Extrapolate(k)
 }
+
+// Caps holds the extrapolations of both metrics. Time is fitted in seconds.
+type Caps struct {
+	Tok  Extrapolation
+	Time Extrapolation
+}
+
+// Reached reports whether the per-stage cost at stage k has reached B^m_k on
+// at least one metric, which truncates the trial (formal-plan.md 1.11).
+func (c Caps) Reached(k int, spent Cost) bool {
+	return spent.Tok >= c.Tok.Cap(k) || spent.Time.Seconds() >= c.Time.Cap(k)
+}

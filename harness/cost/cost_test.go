@@ -92,3 +92,29 @@ func TestFit_Cap(t *testing.T) {
 		})
 	}
 }
+
+func TestCaps_Reached(t *testing.T) {
+	// setup: B_10 is 5 * 2 = 10 on both metrics (dollars and seconds).
+	flat := cost.Extrapolation{Intercept: math.Log(2)}
+	caps := cost.Caps{Tok: flat, Time: flat}
+	testCases := map[string]struct {
+		c    cost.Cost
+		want bool
+	}{
+		"below both caps":   {c: cost.Cost{Tok: 9.9, Time: 9 * time.Second}, want: false},
+		"token cap reached": {c: cost.Cost{Tok: 10, Time: 9 * time.Second}, want: true},
+		"time cap reached":  {c: cost.Cost{Tok: 9.9, Time: 10 * time.Second}, want: true},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := caps.Reached(10, tc.c)
+
+			// assert
+			if got != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got)
+			}
+		})
+	}
+}
