@@ -2,6 +2,7 @@ package cost_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 )
@@ -16,6 +17,19 @@ func TestTokens_Cost(t *testing.T) {
 
 	// assert
 	if want := 5.0 + 50 + 2 + 50; got != want {
+		t.Errorf("want %v, got %v", want, got)
+	}
+}
+
+func TestTurnTime_Cost(t *testing.T) {
+	// setup
+	turn := cost.TurnTime{Wall: 10 * time.Minute, UsageLimitWait: 3 * time.Minute, Hooks: 30 * time.Second}
+
+	// execute
+	got := turn.Cost()
+
+	// assert
+	if want := 6*time.Minute + 30*time.Second; got != want {
 		t.Errorf("want %v, got %v", want, got)
 	}
 }
