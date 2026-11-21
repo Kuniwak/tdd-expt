@@ -1,0 +1,258 @@
+<title>ITT 入門</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@700;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: 一段組みの読み物。途中に操作できる模擬実験を1つ置く */
+:root {
+  --bg: #f6f7fa;
+  --surface: #ffffff;
+  --fg: #1c2230;
+  --muted: #5b6475;
+  --line: #d9dde6;
+  --accent: #2d55b8;
+  --tdd: #0f8a7e;
+  --ctl: #c27a12;
+  --empty: #e6e9f0;
+  --warn-bg: #fff6e5;
+  --display: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151c; --surface: #1a1f29; --fg: #e4e8f0; --muted: #9aa3b5; --line: #2c3341;
+    --accent: #7d9cf0; --tdd: #3cc2b3; --ctl: #e8a548; --empty: #2a303d; --warn-bg: #2b2416;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151c; --surface: #1a1f29; --fg: #e4e8f0; --muted: #9aa3b5; --line: #2c3341;
+  --accent: #7d9cf0; --tdd: #3cc2b3; --ctl: #e8a548; --empty: #2a303d; --warn-bg: #2b2416;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--body); font-size: 16px; line-height: 1.85;
+}
+.wrap {
+  max-width: 44rem; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 2.5rem 4rem;
+  display: flex; flex-direction: column; gap: 2.25rem;
+}
+header { display: flex; flex-direction: column; gap: .5rem; }
+.eyebrow { font-family: var(--mono); font-size: .78rem; letter-spacing: .08em; color: var(--accent); text-transform: uppercase; }
+h1 { font-family: var(--display); font-weight: 900; font-size: clamp(1.9rem, 5vw, 2.6rem); line-height: 1.3; margin: 0; text-wrap: balance; }
+.lede { color: var(--muted); margin: 0; }
+h2 { font-family: var(--display); font-weight: 700; font-size: 1.35rem; line-height: 1.45; margin: 0; text-wrap: balance; }
+section { display: flex; flex-direction: column; gap: .9rem; }
+p { margin: 0; }
+strong { font-weight: 700; }
+code, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.def {
+  background: var(--surface); border-left: 4px solid var(--accent);
+  padding: 1rem 1.25rem; border-radius: 0 6px 6px 0;
+}
+.def p + p { margin-top: .4rem; }
+.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.15rem; display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+.box h3 { margin: 0; font-size: 1rem; font-weight: 700; }
+.box .tag { font-family: var(--mono); font-size: .75rem; color: var(--muted); }
+.note { background: var(--warn-bg); border-radius: 8px; padding: .9rem 1.15rem; font-size: .95rem; }
+
+/* 模擬実験 */
+.lab { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.25rem; display: flex; flex-direction: column; gap: 1.1rem; }
+.controls { display: grid; gap: .9rem; }
+.ctrl { display: grid; grid-template-columns: 1fr auto; gap: .2rem .75rem; align-items: center; }
+.ctrl label { font-size: .92rem; }
+.ctrl output { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 600; min-width: 4.5ch; text-align: right; }
+.ctrl input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.arm { display: flex; flex-direction: column; gap: .35rem; }
+.arm-head { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; font-size: .9rem; }
+.arm-head .num { color: var(--muted); }
+.dots { display: grid; grid-template-columns: repeat(20, 1fr); gap: 4px; }
+.dot { aspect-ratio: 1; border-radius: 50%; background: var(--empty); max-width: 100%; }
+.arm.t .dot.on { background: var(--tdd); }
+.arm.c .dot.on { background: var(--ctl); }
+.legend { font-size: .82rem; color: var(--muted); }
+.results { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; }
+.stat { border-top: 2px solid var(--line); padding-top: .5rem; display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.stat .label { font-size: .8rem; color: var(--muted); letter-spacing: .02em; }
+.stat .value { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 1.5rem; font-weight: 600; }
+.stat.key { border-top-color: var(--accent); }
+.verdict { font-size: .92rem; padding: .6rem .8rem; border-radius: 6px; background: var(--bg); }
+.verdict.ok::before { content: "● "; color: var(--tdd); }
+.verdict.ng::before { content: "● "; color: var(--ctl); }
+
+table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+.tablewrap { overflow-x: auto; }
+th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 700; white-space: nowrap; }
+td.num, th.num { text-align: right; }
+dl { margin: 0; display: grid; gap: .7rem; }
+dt { font-weight: 700; }
+dd { margin: 0; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .dot { transition: background-color .2s; } }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">Intention-To-Treat</span>
+  <h1>「指示したこと」で比べる</h1>
+  <p class="lede">TDD 実験の解析方針 ITT を、この実験の言葉で説明します。最後に、操作チェックの基準を決めるための模擬実験があります。</p>
+</header>
+
+<section>
+  <h2>ITT とは</h2>
+  <div class="def">
+    <p><strong>ITT（Intention-To-Treat、割り付けどおりの解析）</strong>は、各試行を「最初に割り付けた群」のまま解析する方針です。</p>
+    <p>割り付けられた指示に実際に従ったかどうかは、比較に使いません。</p>
+  </div>
+  <p>この実験に当てはめると、CLAUDE.md に TDD の指示を書いた試行は、エージェントが途中で TDD をやめても TDD 群として数えます。指示を書かなかった試行は、エージェントが自発的にテストを先に書いても、指示なし群として数えます。</p>
+</section>
+
+<section>
+  <h2>なぜ「実際にやったか」で分けないのか</h2>
+  <p>直感的には、「実際に TDD をした試行」と「しなかった試行」を比べたくなります。この方法を <strong>per-protocol 解析</strong>と呼びます。この方法には、群の中身が偏るという問題があります。</p>
+  <div class="compare">
+    <div class="box">
+      <span class="tag">起こりうること</span>
+      <h3>難しい段階で TDD をやめる</h3>
+      <p>エージェントが行き詰まった試行ほど、途中で TDD を放棄しやすいと考えられます。</p>
+    </div>
+    <div class="box">
+      <span class="tag">その結果</span>
+      <h3>TDD が実際より安く見える</h3>
+      <p>「実際に TDD をした試行」には、順調だった試行が偏って残ります。コストの差が TDD のおかげなのか、順調だったからなのか、区別できなくなります。</p>
+    </div>
+  </div>
+  <p>ITT では、指示は乱数で割り付けます。そのため、両群には順調な試行と行き詰まる試行が同じ割合で入ります。群の差は、指示の違いだけから生じます。</p>
+</section>
+
+<section>
+  <h2>この実験の問いと ITT</h2>
+  <p>知りたいのは「TDD を指示すべきか」です。利用者が操作できるのは指示であり、エージェントが従うかどうかは操作できません。ITT が答えるのは「指示したら、従わない場合も含めて、結果がどう変わるか」です。これは利用者が判断に使う量と同じです。</p>
+  <p class="note">ITT が答えるのは「TDD という手法の効果」ではなく、「TDD を指示することの効果」です。指示しても従わないことが多ければ、TDD そのものに効果があっても、指示の効果は小さく出ます。</p>
+</section>
+
+<section>
+  <h2>効果が薄まる仕組み</h2>
+  <p>指示した群でも TDD をしない試行があり、指示なし群でも自発的に TDD をする試行があります。そのため ITT で観測される差は、実際に TDD をした割合の群間差の分だけ薄まります。</p>
+  <div class="def">
+    <p><code>観測される差 ≈ (TDD 群の遵守率 − 指示なし群の自発率) × TDD そのものの効果</code></p>
+    <p><code>必要な試行回数 ∝ 1 / (遵守率の差)²</code></p>
+  </div>
+  <p class="legend">この式は、効果が「実際に TDD をした試行」でのみ生じ、その大きさがどの試行でも同じだと仮定した近似です。</p>
+
+  <div class="lab" aria-label="薄まりの模擬実験">
+    <div class="controls">
+      <div class="ctrl">
+        <label for="pt">TDD 群で実際に TDD をした割合（遵守率）</label>
+        <output id="pt-out" for="pt">80%</output>
+        <input type="range" id="pt" min="0" max="100" step="5" value="80">
+      </div>
+      <div class="ctrl">
+        <label for="pc">指示なし群で自発的に TDD をした割合</label>
+        <output id="pc-out" for="pc">20%</output>
+        <input type="range" id="pc" min="0" max="100" step="5" value="20">
+      </div>
+      <div class="ctrl">
+        <label for="eff">TDD そのものの効果（傾きの減少）</label>
+        <output id="eff-out" for="eff">−20%</output>
+        <input type="range" id="eff" min="0" max="50" step="5" value="20">
+      </div>
+    </div>
+
+    <div class="arm t">
+      <div class="arm-head"><span>TDD 群（20 試行）</span><span class="num" id="t-count"></span></div>
+      <div class="dots" id="t-dots"></div>
+    </div>
+    <div class="arm c">
+      <div class="arm-head"><span>指示なし群（20 試行）</span><span class="num" id="c-count"></span></div>
+      <div class="dots" id="c-dots"></div>
+    </div>
+    <p class="legend">色付きの丸が、実際に TDD をした試行です。ITT では、色に関係なく行ごとに比べます。</p>
+
+    <div class="results">
+      <div class="stat"><span class="label">遵守率の群間差 Δ</span><span class="value" id="delta"></span></div>
+      <div class="stat key"><span class="label">ITT で観測される差</span><span class="value" id="itt"></span></div>
+      <div class="stat"><span class="label">必要な試行回数（Δ=100% 比）</span><span class="value" id="nmul"></span></div>
+    </div>
+    <p class="verdict" id="verdict"></p>
+  </div>
+</section>
+
+<section>
+  <h2>操作チェックの基準（Q14）との関係</h2>
+  <p>操作チェックは、「指示が実際に行動の違いを生んだか」を確かめる手順です。模擬実験で見たとおり、基準には2つの別々の役割があります。</p>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>見る量</th><th>守るもの</th><th>不足するとどうなるか</th></tr></thead>
+    <tbody>
+      <tr><td>TDD 群の遵守率（絶対値）</td><td>「TDD を指示した」という主張の妥当性</td><td>多数派が TDD をしていなければ、「それは TDD じゃない」という批判に答えられません。</td></tr>
+      <tr><td>遵守率の群間差 Δ</td><td>検出力と費用</td><td>Δ が小さいと効果が薄まり、必要な試行回数が 1/Δ² で増えます。</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Q14 の B 案は、この2つを別々に扱います。遵守率は過半数を求め、Δ からは必要な試行回数を逆算し、1か月・Max プランの枠に収まるかで判断します。</p>
+</section>
+
+<section>
+  <h2>用語</h2>
+  <dl>
+    <div><dt>ITT（Intention-To-Treat）</dt><dd>割り付けた群のまま解析する方針。この実験の主解析。</dd></div>
+    <div><dt>per-protocol 解析</dt><dd>割り付けどおりに実施した試行だけで解析する方針。群の中身が偏るので、主解析には使わない。</dd></div>
+    <div><dt>遵守率（compliance）</dt><dd>割り付けた指示に実際に従った試行の割合。この実験では、ログから「テストを先に書いて失敗させたか」で自動判定する。</dd></div>
+    <div><dt>操作チェック（manipulation check）</dt><dd>指示が意図した行動の違いを生んだかを確かめる手順。予備実験で行う。</dd></div>
+  </dl>
+</section>
+</div>
+
+<script>
+(function () {
+  var pt = document.getElementById('pt'), pc = document.getElementById('pc'), eff = document.getElementById('eff');
+  function dots(id) {
+    var el = document.getElementById(id), out = [];
+    for (var i = 0; i < 20; i++) { var d = document.createElement('span'); d.className = 'dot'; el.appendChild(d); out.push(d); }
+    return out;
+  }
+  var td = dots('t-dots'), cd = dots('c-dots');
+  function paint(list, rate) {
+    var k = Math.round(rate * 20 / 100);
+    list.forEach(function (d, i) { d.classList.toggle('on', i < k); });
+    return k;
+  }
+  function update() {
+    var a = +pt.value, b = +pc.value, e = +eff.value;
+    document.getElementById('pt-out').textContent = a + '%';
+    document.getElementById('pc-out').textContent = b + '%';
+    document.getElementById('eff-out').textContent = (e === 0 ? '0' : '−' + e) + '%';
+    var kt = paint(td, a), kc = paint(cd, b);
+    document.getElementById('t-count').textContent = kt + ' / 20 が TDD';
+    document.getElementById('c-count').textContent = kc + ' / 20 が TDD';
+    var delta = (a - b) / 100;
+    document.getElementById('delta').textContent = Math.round(delta * 100) + ' pt';
+    var itt = delta * e;
+    document.getElementById('itt').textContent = (itt > 0 ? '−' : itt < 0 ? '+' : '') + Math.abs(itt).toFixed(1) + '%';
+    var nm = document.getElementById('nmul');
+    nm.textContent = delta > 0 ? (1 / (delta * delta)).toFixed(1) + ' 倍' : '検出不能';
+    var v = document.getElementById('verdict');
+    var majority = a > 50;
+    if (delta <= 0) {
+      v.className = 'verdict ng';
+      v.textContent = '群間で行動に差がないので、指示の効果は観測できません。';
+    } else if (!majority) {
+      v.className = 'verdict ng';
+      v.textContent = 'TDD 群の多数派が TDD をしていません。「TDD を指示した」と主張するのは難しい状態です。';
+    } else {
+      v.className = 'verdict ok';
+      v.textContent = 'TDD 群の多数派が TDD をしています。あとは必要な試行回数が予算に収まるかで判断します。';
+    }
+  }
+  [pt, pc, eff].forEach(function (el) { el.addEventListener('input', update); });
+  update();
+})();
+</script>
