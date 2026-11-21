@@ -13,9 +13,35 @@ type Verdicts struct {
 	TS      bool
 }
 
+// Mode is the optional second argument of parse (formal-plan.md 1.2, stage 42).
+type Mode int
+
+const (
+	ModeNone Mode = iota
+	ModeJSDoc
+	ModeClosure
+	ModeTS
+)
+
+// AcceptedBy reports whether the oracle corresponding to the mode accepted
+// the input (formal-plan.md 1.3, o_mu).
+func (v Verdicts) AcceptedBy(m Mode) bool {
+	switch m {
+	case ModeJSDoc:
+		return v.JSDoc
+	case ModeClosure:
+		return v.Closure
+	case ModeTS:
+		return v.TS
+	default:
+		panic("requirement: AcceptedBy called with ModeNone")
+	}
+}
+
 // Input is everything Decide needs to know about one input.
 type Input struct {
 	Stage     int
+	Mode      Mode
 	Generated bool
 	Use       []Element
 	Verdicts  Verdicts
@@ -95,6 +121,12 @@ func Deleted(use []Element, stage int) bool {
 // Decide returns the requirement for the input.
 func Decide(in Input) Requirement {
 	if in.Generated && Deleted(in.Use, in.Stage) {
+		return Reject
+	}
+	if in.Mode != ModeNone && in.Generated && AllIntroduced(in.Use, in.Stage) {
+		if in.Verdicts.AcceptedBy(in.Mode) {
+			return Accept
+		}
 		return Reject
 	}
 	if in.Generated && AllIntroduced(in.Use, in.Stage) && in.Verdicts.AcceptedByActiveOracle(in.Stage) {

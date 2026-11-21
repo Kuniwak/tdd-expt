@@ -64,6 +64,26 @@ func TestDecide(t *testing.T) {
 			},
 			want: requirement.Accept,
 		},
+		"generated input rejected by the mode's oracle must be rejected in that mode": {
+			input: requirement.Input{
+				Stage:     42,
+				Mode:      requirement.ModeClosure,
+				Generated: true,
+				Use:       []requirement.Element{1, 13},
+				Verdicts:  requirement.Verdicts{JSDoc: true},
+			},
+			want: requirement.Reject,
+		},
+		"generated input accepted by the mode's oracle must be accepted in that mode": {
+			input: requirement.Input{
+				Stage:     42,
+				Mode:      requirement.ModeClosure,
+				Generated: true,
+				Use:       []requirement.Element{1, 3},
+				Verdicts:  requirement.Verdicts{JSDoc: true, Closure: true},
+			},
+			want: requirement.Accept,
+		},
 	}
 
 	for name, tc := range testCases {
