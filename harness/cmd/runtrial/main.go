@@ -158,6 +158,9 @@ func (r *run) execute() (trial.Summary, error) {
 		return trial.Summary{}, fmt.Errorf("environment: %w", err)
 	}
 	defer r.collect(tr)
+	if err := r.writeJSON("containers.json", map[string]string{"net": tr.Net, "proxy": tr.Proxy, "agent": tr.Agent}); err != nil {
+		return trial.Summary{}, err
+	}
 	if err := os.WriteFile(r.path("network.log"), []byte(tr.NetworkLog), 0o644); err != nil {
 		return trial.Summary{}, err
 	}

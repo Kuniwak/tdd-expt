@@ -1,0 +1,52 @@
+#!/bin/bash
+# Fault injection tests (formal-plan.md 3.2, condition 3): each scenario runs
+# a shakedown trial, injects a fault once the first turn has started, and
+# checks that the harness detects, records, and classifies it (3.6).
+# Usage: fault-inject.sh <runs dir> <token file>
+set -u
+cd "$(dirname "$0")/.."
+runs=$1 token=$2
+export PATH="$HOME/.docker/bin:$PATH"
+bin=$(mktemp -d)/runtrial
+go build -o "$bin" ./cmd/runtrial || exit 1
+classify() { go run ./cmd/classify "$1"; }
+pass=0 fail=0
+
+start() { # start <record dir>
+  "$bin" -group C -type a -pair 99 -phase shakedown -record "$1" -token-file "$token" -harness . > "$1.out" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 300); do
+    [ -s "$1/transcript.jsonl" ] && [ -f "$1/containers.json" ] && return 0
+    kill -0 "$pid" 2>/dev/null || return 1
+    sleep 1
+  done
+  return 1
+}
+name() { python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$1/containers.json" "$2"; }
+expect() { # expect <scenario> <record dir> <wanted class>
+  wait "$pid"; code=$?
+  got=$(classify "$2")
+  if [ "$code" = 2 ] && [ "${got%% *}" = "$3" ]; then echo "PASS $1: exit $code, $got"; pass=$((pass+1));
+  else echo "FAIL $1: exit $code, $got"; fail=$((fail+1)); fi
+  docker rm -f "$(name "$2" agent)" "$(name "$2" proxy)" "$(name "$2" net)" >/dev/null 2>&1 || true
+}
+
+d=$runs/fault-container-kill; start "$d" && docker kill "$(name "$d" agent)" >/dev/null; expect container-kill "$d" harness
+d=$runs/fault-oracle-crash; start "$d" && pkill -KILL -f "oracle/vendor/closure-compiler.*Closure.java"; expect oracle-crash "$d" harness
+d=$runs/fault-network-cut; start "$d" && docker kill "$(name "$d" net)" >/dev/null; expect network-cut "$d" harness
+d=$runs/fault-log-write; start "$d" && { while [ ! -f "$d/turns.jsonl" ]; do sleep 1; done; chmod 444 "$d/turns.jsonl"; }; expect log-write "$d" harness
+
+# Harness-side disk exhaustion: the record lives on a 3 MB volume.
+img=$(mktemp -d)/small.dmg
+hdiutil create -size 3m -fs HFS+ -volname faultdisk "$img" >/dev/null && mnt=$(hdiutil attach "$img" | awk '/faultdisk/ {print $NF}')
+d=$mnt/fault-disk-full; start "$d"; expect disk-full "$d" harness
+cp -R "$d" "$runs/fault-disk-full" 2>/dev/null; hdiutil detach "$mnt" >/dev/null
+
+# Power loss of the host: the harness itself is killed; no summary remains.
+d=$runs/fault-power-loss; start "$d" && kill -KILL "$pid"; wait "$pid"
+got=$(classify "$d"); if [ "${got%% *}" = harness ]; then echo "PASS power-loss: $got"; pass=$((pass+1)); else echo "FAIL power-loss: $got"; fail=$((fail+1)); fi
+docker rm -f "$(name "$d" agent)" "$(name "$d" proxy)" "$(name "$d" net)" >/dev/null 2>&1 || true
+pkill -f "oracle/vendor/closure-compiler.*Closure.java" 2>/dev/null
+
+echo "fault injection: $pass passed, $fail failed"
+[ "$fail" = 0 ]
