@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/stage"
+	"github.com/Kuniwak/tdd-expt/harness/stats"
 )
 
 // Tokens counts the tokens of a turn, including subagents, by kind.
@@ -77,7 +78,7 @@ func PerStage(turns []Turn) map[int]Cost {
 }
 
 // Stages of the pilot whose medians determine the caps (formal-plan.md 1.11).
-var pilotStages = []int{2, 3, 4, 5}
+var pilotStages = [...]int{2, 3, 4, 5}
 
 // Multipliers of the extrapolated per-stage cost (formal-plan.md 1.11).
 const (
@@ -106,22 +107,12 @@ func Fit(medians map[int]float64) Extrapolation {
 		xs = append(xs, math.Log(float64(j)))
 		ys = append(ys, math.Log(c))
 	}
-	mx, my := mean(xs), mean(ys)
-	var sxy, sxx float64
-	for i := range xs {
-		sxy += (xs[i] - mx) * (ys[i] - my)
-		sxx += (xs[i] - mx) * (xs[i] - mx)
+	intercept, slope := stats.LeastSquares(xs, ys)
+	if slope < 0 {
+		// Least squares under the constraint slope = 0: the mean of the logs.
+		return Extrapolation{Intercept: stats.Mean(ys)}
 	}
-	slope := max(sxy/sxx, 0)
-	return Extrapolation{Intercept: my - slope*mx, Slope: slope}
-}
-
-func mean(xs []float64) float64 {
-	var s float64
-	for _, x := range xs {
-		s += x
-	}
-	return s / float64(len(xs))
+	return Extrapolation{Intercept: intercept, Slope: slope}
 }
 
 // Extrapolate returns c^_k.
