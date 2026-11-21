@@ -66,5 +66,5 @@ func TestMessages_shouldMatchFormalPlan(t *testing.T) {
 
 func sendBack(o protocol.Outcome, c protocol.Counterexample) string {
 	c.Outcome = o
-	return protocol.Next(0, 3, protocol.Result{Counterexample: c}).Message
+	return c.Message()
 }

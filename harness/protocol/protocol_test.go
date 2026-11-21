@@ -16,17 +16,17 @@ func TestNext(t *testing.T) {
 	}{
 		"pass before the last stage sends the next request": {
 			k:      3,
-			result: protocol.Result{Passed: true},
+			result: protocol.Result{},
 			want:   protocol.Step{Message: stage.Request(stage.TypeB, 4), Stage: 4},
 		},
 		"pass at the last stage completes the trial": {
 			k:      stage.Count,
-			result: protocol.Result{Passed: true},
+			result: protocol.Result{},
 			want:   protocol.Step{Stage: stage.Count, Done: true},
 		},
 		"rejecting an input that must be accepted sends it back": {
 			k: 3,
-			result: protocol.Result{Counterexample: protocol.Counterexample{
+			result: protocol.Result{Counterexample: &protocol.Counterexample{
 				Outcome: protocol.AcceptRejected,
 				Input:   "a|b",
 			}},
@@ -37,7 +37,7 @@ func TestNext(t *testing.T) {
 		},
 		"accepting an input that must be rejected sends it back": {
 			k: 3,
-			result: protocol.Result{Counterexample: protocol.Counterexample{
+			result: protocol.Result{Counterexample: &protocol.Counterexample{
 				Outcome: protocol.RejectAccepted,
 				Input:   "a||b",
 			}},
@@ -48,7 +48,7 @@ func TestNext(t *testing.T) {
 		},
 		"timing out on an input sends it back": {
 			k: 3,
-			result: protocol.Result{Counterexample: protocol.Counterexample{
+			result: protocol.Result{Counterexample: &protocol.Counterexample{
 				Outcome: protocol.Timeout,
 				Input:   "(((a",
 			}},
@@ -59,7 +59,7 @@ func TestNext(t *testing.T) {
 		},
 		"a counterexample in a mode names the mode": {
 			k: stage.Mode,
-			result: protocol.Result{Counterexample: protocol.Counterexample{
+			result: protocol.Result{Counterexample: &protocol.Counterexample{
 				Outcome: protocol.RejectAccepted,
 				Input:   "a<b>",
 				Mode:    requirement.ModeClosure,
@@ -71,7 +71,7 @@ func TestNext(t *testing.T) {
 		},
 		"an uncallable parse reports the first line of the error": {
 			k: 1,
-			result: protocol.Result{Counterexample: protocol.Counterexample{
+			result: protocol.Result{Counterexample: &protocol.Counterexample{
 				Outcome: protocol.Uncallable,
 				Error:   "SyntaxError: Unexpected token\n    at foo.js:1:1",
 			}},

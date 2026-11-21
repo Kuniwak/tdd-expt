@@ -34,10 +34,9 @@ type Counterexample struct {
 }
 
 // Result is the outcome of scoring the implementation at the end of a turn.
-// Counterexample is meaningful only when Passed is false.
 type Result struct {
-	Passed         bool
-	Counterexample Counterexample
+	// Counterexample is nil when the implementation passed.
+	Counterexample *Counterexample
 }
 
 // Step is what the harness does next.
@@ -50,8 +49,8 @@ type Step struct {
 
 // Next returns the next step after a turn that ended at stage k.
 func Next(tau stage.RequestType, k int, r Result) Step {
-	if !r.Passed {
-		return Step{Message: sendBack(r.Counterexample), Stage: k}
+	if r.Counterexample != nil {
+		return Step{Message: r.Counterexample.Message(), Stage: k}
 	}
 	if k == stage.Count {
 		return Step{Stage: k, Done: true}
@@ -59,8 +58,8 @@ func Next(tau stage.RequestType, k int, r Result) Step {
 	return Step{Message: stage.Request(tau, k+1), Stage: k + 1}
 }
 
-// sendBack returns the message of appendix A.3 for a counterexample.
-func sendBack(c Counterexample) string {
+// Message returns the send-back message of appendix A.3 for the counterexample.
+func (c Counterexample) Message() string {
 	if c.Outcome == Uncallable {
 		return "お任せします。いまは `src/index.ts` の `parse(input)` が呼べません。\nエラー: " + firstLine(c.Error)
 	}
