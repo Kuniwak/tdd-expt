@@ -56,6 +56,15 @@ func TestDecide(t *testing.T) {
 			},
 			want: requirement.Reject,
 		},
+		"input without the slash union must still be accepted at the deletion stage": {
+			input: requirement.Input{
+				Stage:     43,
+				Generated: true,
+				Use:       []requirement.Element{1, 3},
+				Verdicts:  requirement.Verdicts{stage.JSDoc: true},
+			},
+			want: requirement.Accept,
+		},
 		"input using the slash union must be accepted before the deletion stage": {
 			input: requirement.Input{
 				Stage:     42,
