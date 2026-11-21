@@ -94,3 +94,26 @@ func TestNext(t *testing.T) {
 		})
 	}
 }
+
+func TestScopeOf(t *testing.T) {
+	testCases := map[string]struct {
+		k    int
+		want protocol.Scope
+	}{
+		"ordinary stage is scored on the per-turn scope":  {k: 18, want: protocol.PerTurn},
+		"milestone is scored on the milestone scope":      {k: 19, want: protocol.Milestone},
+		"deletion stage is scored on the milestone scope": {k: stage.Deletion, want: protocol.Milestone},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := protocol.ScopeOf(tc.k)
+
+			// assert
+			if got != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got)
+			}
+		})
+	}
+}

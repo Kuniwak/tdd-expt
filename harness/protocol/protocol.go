@@ -92,3 +92,27 @@ func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
 }
+
+// Scope is the range a sample is drawn from (formal-plan.md 1.5).
+type Scope int
+
+const (
+	PerTurn Scope = iota
+	Milestone
+)
+
+// ScopeOf returns the scope scored at the end of a turn at stage k (formal-plan.md 1.9, rule 1).
+func ScopeOf(k int) Scope {
+	if stage.IsMilestone(k) {
+		return Milestone
+	}
+	return PerTurn
+}
+
+// Messages sent outside the end-of-turn rule (appendix A.3).
+const (
+	// Interrupt is sent after a tool call runs longer than 60 seconds.
+	Interrupt = "今何を待っていますか？"
+	// Resume is sent to a turn stopped by the usage limit once it is lifted.
+	Resume = "続けてください。"
+)
