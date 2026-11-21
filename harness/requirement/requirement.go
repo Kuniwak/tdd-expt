@@ -89,8 +89,11 @@ func (v Verdicts) RejectedByAll() bool {
 }
 
 // Introduced reports whether the element has been introduced by the stage
-// (formal-plan.md 1.2, E_{<=k}).
+// and not deleted since (formal-plan.md 1.2, E_{<=k}).
 func (e Element) Introduced(k int) bool {
+	if k >= stage.Deletion && e == SlashUnion {
+		return false
+	}
 	return int(e) <= k
 }
 
@@ -105,7 +108,7 @@ func AllIntroduced(use []Element, k int) bool {
 }
 
 // SlashUnion is the JSDuck union separated by "/", deleted at stage.Deletion.
-const SlashUnion Element = 31
+const SlashUnion = Element(stage.DeletedSyntax)
 
 // Deleted reports whether the input uses an element deleted by the stage
 // (formal-plan.md 1.4, D).

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
 func TestDecide(t *testing.T) {
@@ -117,6 +118,32 @@ func TestMode_Argument(t *testing.T) {
 			// assert
 			if got != tc.want {
 				t.Errorf("want %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestElement_Introduced(t *testing.T) {
+	testCases := map[string]struct {
+		e    requirement.Element
+		k    int
+		want bool
+	}{
+		"element of the current stage":        {e: 5, k: 5, want: true},
+		"element of a later stage":            {e: 6, k: 5, want: false},
+		"slash union before the deletion":     {e: requirement.SlashUnion, k: stage.Mode, want: true},
+		"slash union at the deletion stage":   {e: requirement.SlashUnion, k: stage.Deletion, want: false},
+		"other element at the deletion stage": {e: 30, k: stage.Deletion, want: true},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := tc.e.Introduced(tc.k)
+
+			// assert
+			if got != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got)
 			}
 		})
 	}

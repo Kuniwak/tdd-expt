@@ -51,6 +51,10 @@ const (
 	Count    = Deletion
 )
 
+// DeletedSyntax is the syntax stage whose element is removed at Deletion: the
+// JSDuck union separated by "/" (formal-plan.md 1.2).
+const DeletedSyntax = 31
+
 // IsMilestone reports whether k is in M = {k <= 40 | d(k) != d(k+1)} ∪ {41, 42, 43}.
 func IsMilestone(k int) bool {
 	if k >= LastSyntax {
