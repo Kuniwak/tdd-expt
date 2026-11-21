@@ -2,7 +2,12 @@
 // (formal-plan.md 1.10, 1.11).
 package cost
 
-import "time"
+import (
+	"math"
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/stage"
+)
 
 // Tokens counts the tokens of a turn, including subagents, by kind.
 type Tokens struct {
@@ -69,4 +74,65 @@ func PerStage(turns []Turn) map[int]Cost {
 		sums[t.Stage] = sums[t.Stage].Add(t.Cost)
 	}
 	return sums
+}
+
+// Stages of the pilot whose medians determine the caps (formal-plan.md 1.11).
+var pilotStages = []int{2, 3, 4, 5}
+
+// Multipliers of the extrapolated per-stage cost (formal-plan.md 1.11).
+const (
+	ordinaryMultiplier  = 5
+	milestoneMultiplier = 10
+)
+
+// Extrapolation is the fit log c~_j = Intercept + Slope log j of one metric.
+type Extrapolation struct {
+	Intercept float64
+	Slope     float64
+}
+
+// Fit regresses the logs of the pilot medians c~_j (j = 2..5) on log j by
+// least squares, replacing a negative slope by zero (formal-plan.md 1.11).
+func Fit(medians map[int]float64) Extrapolation {
+	if len(medians) != len(pilotStages) {
+		panic("cost: Fit needs the medians of exactly stages 2..5")
+	}
+	var xs, ys []float64
+	for _, j := range pilotStages {
+		c, ok := medians[j]
+		if !ok || c <= 0 {
+			panic("cost: Fit needs a positive median for each of stages 2..5")
+		}
+		xs = append(xs, math.Log(float64(j)))
+		ys = append(ys, math.Log(c))
+	}
+	mx, my := mean(xs), mean(ys)
+	var sxy, sxx float64
+	for i := range xs {
+		sxy += (xs[i] - mx) * (ys[i] - my)
+		sxx += (xs[i] - mx) * (xs[i] - mx)
+	}
+	slope := max(sxy/sxx, 0)
+	return Extrapolation{Intercept: my - slope*mx, Slope: slope}
+}
+
+func mean(xs []float64) float64 {
+	var s float64
+	for _, x := range xs {
+		s += x
+	}
+	return s / float64(len(xs))
+}
+
+// Extrapolate returns c^_k.
+func (e Extrapolation) Extrapolate(k int) float64 {
+	return math.Exp(e.Intercept + e.Slope*math.Log(float64(k)))
+}
+
+// Cap returns B_k: five times c^_k, or ten times at a milestone.
+func (e Extrapolation) Cap(k int) float64 {
+	if stage.IsMilestone(k) {
+		return milestoneMultiplier * e.Extrapolate(k)
+	}
+	return ordinaryMultiplier * e.Extrapolate(k)
 }

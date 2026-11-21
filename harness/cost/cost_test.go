@@ -2,6 +2,7 @@ package cost_test
 
 import (
 	"maps"
+	"math"
 	"testing"
 	"time"
 
@@ -53,5 +54,41 @@ func TestPerStage_shouldSumTurnsOfEachStage(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("want %v, got %v", want, got)
+	}
+}
+
+func TestFit_Cap(t *testing.T) {
+	testCases := map[string]struct {
+		medians map[int]float64
+		k       int
+		want    float64
+	}{
+		"ordinary stage caps at five times the extrapolation": {
+			medians: map[int]float64{2: 4, 3: 6, 4: 8, 5: 10},
+			k:       10,
+			want:    5 * 20,
+		},
+		"milestone caps at ten times the extrapolation": {
+			medians: map[int]float64{2: 4, 3: 6, 4: 8, 5: 10},
+			k:       19,
+			want:    10 * 38,
+		},
+		"negative slope is replaced by zero": {
+			medians: map[int]float64{2: 8, 3: 4, 4: 2, 5: 1},
+			k:       10,
+			want:    5 * math.Sqrt(8),
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := cost.Fit(tc.medians).Cap(tc.k)
+
+			// assert
+			if math.Abs(got-tc.want) > 1e-9*tc.want {
+				t.Errorf("want %v, got %v", tc.want, got)
+			}
+		})
 	}
 }
