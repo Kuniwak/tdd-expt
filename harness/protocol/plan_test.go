@@ -1,70 +1,112 @@
 package protocol_test
 
 import (
-	"os"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/Kuniwak/tdd-expt/harness/internal/formalplan"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 )
 
-// planA3 returns the code blocks of appendix A.3 of the formal plan.
-func planA3(t *testing.T) []string {
+// planA3 returns the code blocks of appendix A.3 keyed by the bold label
+// preceding each block, and the mode suffix template.
+func planA3(t *testing.T) (map[string]string, string) {
 	t.Helper()
-	data, err := os.ReadFile("../../docs/formal-plan.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan := string(data)
-	a3 := plan[strings.Index(plan, "### A.3"):strings.Index(plan, "## 付録 C")]
+	a3 := formalplan.Section(t, formalplan.Read(t), "### A.3", "## 付録 C")
+	blocks := map[string]string{}
+	label := ""
 	parts := strings.Split(a3, "```")
-	var blocks []string
-	for i := 1; i < len(parts); i += 2 {
-		blocks = append(blocks, strings.TrimSpace(parts[i]))
+	for i, part := range parts {
+		if i%2 == 1 {
+			blocks[label] = strings.TrimSpace(part)
+			continue
+		}
+		if m := regexp.MustCompile(`\*\*([^*]+)\*\*`).FindAllStringSubmatch(part, -1); m != nil {
+			label = m[len(m)-1][1]
+		}
 	}
-	return blocks
+	m := regexp.MustCompile("「(（モード: `<μ>`）)」").FindStringSubmatch(a3)
+	if m == nil {
+		t.Fatal("mode suffix not found in appendix A.3")
+	}
+	return blocks, m[1]
 }
 
 func TestMessages_shouldMatchFormalPlan(t *testing.T) {
 	// setup
-	blocks := planA3(t)
-	placeholder := protocol.Counterexample{Input: "<入力>", Mode: requirement.ModeNone}
+	blocks, modeSuffix := planA3(t)
+	fill := func(label, input, mode string) string {
+		block, ok := blocks[label]
+		if !ok {
+			t.Fatalf("block %q not found in appendix A.3", label)
+		}
+		suffix := ""
+		if mode != "" {
+			suffix = strings.Replace(modeSuffix, "<μ>", mode, 1)
+		}
+		return strings.NewReplacer("<入力>", input, "<モード>", suffix).Replace(block)
+	}
 	testCases := map[string]struct {
-		got  string
-		want string
+		counterexample protocol.Counterexample
+		want           string
 	}{
 		"accept rejected": {
-			got:  sendBack(protocol.AcceptRejected, placeholder),
-			want: strings.Replace(blocks[0], "<モード>", "", 1),
+			counterexample: protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "a|b"},
+			want:           fill("要求が accept で、拒否した場合", "a|b", ""),
 		},
 		"reject accepted": {
-			got:  sendBack(protocol.RejectAccepted, placeholder),
-			want: strings.Replace(blocks[1], "<モード>", "", 1),
+			counterexample: protocol.Counterexample{Outcome: protocol.RejectAccepted, Input: "a||b"},
+			want:           fill("要求が reject で、受理した場合", "a||b", ""),
+		},
+		"reject accepted in a mode": {
+			counterexample: protocol.Counterexample{Outcome: protocol.RejectAccepted, Input: "a<b>", Mode: requirement.ModeClosure},
+			want:           fill("要求が reject で、受理した場合", "a<b>", "closure"),
 		},
 		"timeout": {
-			got:  sendBack(protocol.Timeout, placeholder),
-			want: strings.Replace(blocks[2], "<モード>", "", 1),
+			counterexample: protocol.Counterexample{Outcome: protocol.Timeout, Input: "(((a"},
+			want:           fill("時間切れの場合", "(((a", ""),
 		},
 		"uncallable": {
-			got:  sendBack(protocol.Uncallable, protocol.Counterexample{Error: "<読み込みまたは呼び出しのエラーメッセージの先頭 1 行>"}),
-			want: blocks[3],
+			counterexample: protocol.Counterexample{Outcome: protocol.Uncallable, Error: "<読み込みまたは呼び出しのエラーメッセージの先頭 1 行>"},
+			want:           fill("呼び出せない場合", "", ""),
 		},
-		"interrupt": {got: protocol.Interrupt, want: blocks[4]},
-		"resume":    {got: protocol.Resume, want: blocks[5]},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
+			// execute
+			got := tc.counterexample.Message()
+
 			// assert
-			if tc.got != tc.want {
-				t.Errorf("want %q, got %q", tc.want, tc.got)
+			if got != tc.want {
+				t.Errorf("want %q, got %q", tc.want, got)
 			}
 		})
 	}
 }
 
-func sendBack(o protocol.Outcome, c protocol.Counterexample) string {
-	c.Outcome = o
-	return c.Message()
+func TestFixedMessages_shouldMatchFormalPlan(t *testing.T) {
+	// setup
+	blocks, _ := planA3(t)
+	testCases := map[string]struct {
+		got   string
+		label string
+	}{
+		"interrupt": {got: protocol.Interrupt, label: "ツールの実行が 60 秒を超えた場合の介入"},
+		"resume":    {got: protocol.Resume, label: "利用上限で止まったターンの再開"},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			want := blocks[tc.label]
+
+			// assert
+			if tc.got != want {
+				t.Errorf("want %q, got %q", want, tc.got)
+			}
+		})
+	}
 }

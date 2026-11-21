@@ -1,25 +1,25 @@
 package stage_test
 
 import (
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/Kuniwak/tdd-expt/harness/internal/formalplan"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
 // planRequests parses appendix A.2 of the formal plan into stage -> type -> text.
 func planRequests(t *testing.T) (string, map[int]map[stage.RequestType]string) {
 	t.Helper()
-	data, err := os.ReadFile("../../docs/formal-plan.md")
-	if err != nil {
-		t.Fatal(err)
+	plan := formalplan.Read(t)
+	m := regexp.MustCompile(`(?m)^> (TypeScript で、.*)$`).FindStringSubmatch(plan)
+	if m == nil {
+		t.Fatal("fixed sentence not found in the plan")
 	}
-	plan := string(data)
-	fixed := regexp.MustCompile(`(?m)^> (TypeScript で、.*)$`).FindStringSubmatch(plan)[1]
-	a2 := plan[strings.Index(plan, "### A.2 依頼文の全文"):strings.Index(plan, "### A.3")]
+	fixed := m[1]
+	a2 := formalplan.Section(t, plan, "### A.2 依頼文の全文", "### A.3")
 	types := map[string]stage.RequestType{"a": stage.TypeA, "b": stage.TypeB, "c": stage.TypeC}
 	got := map[int]map[stage.RequestType]string{}
 	k := 0
