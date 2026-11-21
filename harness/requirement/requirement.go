@@ -125,7 +125,15 @@ func Deleted(use []Element, k int) bool {
 }
 
 // Decide returns the requirement for the input.
+// It panics outside the domain of Req_k and Req^mu_k: a stage outside
+// 1..stage.Count, or a mode before stage.Mode.
 func Decide(in Input) Requirement {
+	if in.Stage < stage.FirstJSDoc || in.Stage > stage.Count {
+		panic("requirement: Decide called with a stage out of range")
+	}
+	if in.Mode != ModeNone && in.Stage < stage.Mode {
+		panic("requirement: Decide called with a mode before the mode stage")
+	}
 	if in.Generated && Deleted(in.Use, in.Stage) {
 		return Reject
 	}

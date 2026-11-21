@@ -148,3 +148,25 @@ func TestElement_Introduced(t *testing.T) {
 		})
 	}
 }
+
+func TestDecide_shouldPanicOutsideTheDomain(t *testing.T) {
+	testCases := map[string]requirement.Input{
+		"stage before the first":     {Stage: 0},
+		"stage after the last":       {Stage: stage.Count + 1},
+		"mode before the mode stage": {Stage: stage.Mode - 1, Mode: requirement.ModeClosure},
+	}
+
+	for name, in := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// assert
+			defer func() {
+				if recover() == nil {
+					t.Error("want panic, got none")
+				}
+			}()
+
+			// execute
+			requirement.Decide(in)
+		})
+	}
+}
