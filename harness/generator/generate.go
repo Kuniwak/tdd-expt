@@ -1,0 +1,285 @@
+package generator
+
+import (
+	"math/rand/v2"
+	"slices"
+	"strings"
+)
+
+// role is the kind of position a node fills in its parent.
+type role int
+
+const (
+	typeRole    role = iota // any type expression
+	nameRole                // an owner of a member, a base of an application, an operand of typeof
+	memberRole              // a member name after ".", "#", or "~"
+	entryRole               // a record entry
+	paramRole               // a parameter of an arrow function or a signature
+	funcArgRole             // a parameter of function(...): a type, or this:/new: first
+)
+
+var kindsOf = map[role][]Kind{
+	typeRole: {Name, StaticMember, InstanceMember, InnerMember, Union, Paren, DotApply, Apply,
+		ArrayPostfix, Record, All, PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional,
+		Module, External, Event, PostfixNullable, PostfixNonNull, Function, FunctionReturn, Typeof,
+		Unknown, StringLiteral, NumberLiteral, SlashUnion, PostfixVariadic, Arrow, FunctionName, Import},
+	nameRole:    {Name, StaticMember, InstanceMember, InnerMember, Module, External, Event, Import},
+	memberRole:  {Name, Event, Quoted},
+	entryRole:   {Field, OptionalField, IndexSignature, MethodSignature, ConstructSignature},
+	paramRole:   {Param, OptionalParam, RestParam},
+	funcArgRole: {}, // handled by funcArgs
+}
+
+// minSize is the smallest Size of a tree rooted at each kind.
+var minSize = func() [kindCount]int {
+	var m [kindCount]int
+	for k := range m {
+		m[k] = 1
+	}
+	for _, k := range []Kind{StaticMember, InstanceMember, InnerMember, Paren, ArrayPostfix, Record,
+		PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional, PostfixNullable, PostfixNonNull,
+		PostfixVariadic, Typeof, Arrow, OptionalField, Param, OptionalParam, RestParam,
+		MethodSignature, ConstructSignature, FunctionThis, FunctionNew} {
+		m[k] = 2
+	}
+	for _, k := range []Kind{Union, SlashUnion, DotApply, Apply, FunctionReturn, IndexSignature} {
+		m[k] = 3
+	}
+	return m
+}()
+
+// hasChildren reports whether a kind always has children that add depth.
+func hasChildren(k Kind) bool {
+	return minSize[k] > 1 && !isMemberAccess(k)
+}
+
+// modifiers are the kinds that must not wrap a node of the same kind or the
+// lone unknown type (formal-plan.md 1.5).
+var modifiers = map[Kind]bool{
+	PrefixNullable: true, PrefixNonNull: true, PrefixVariadic: true, PostfixOptional: true,
+	PostfixNullable: true, PostfixNonNull: true, PostfixVariadic: true,
+}
+
+// generation holds the state of generating one tree.
+type generation struct {
+	rng   *rand.Rand
+	stage int
+}
+
+// Generate returns a random tree whose elements are all introduced at stage k,
+// of size as close to size as the stage allows, and of depth at most depth.
+// Trees whose string contains "*/" are drawn again (DR-087): it arises when a
+// "*" ends the left operand of a "/" union.
+func Generate(rng *rand.Rand, k int, size, depth int) *Node {
+	g := generation{rng: rng, stage: k}
+	for {
+		n := g.node(typeRole, size, depth, nil)
+		if !strings.Contains(n.Print(Compact), "*/") {
+			return n
+		}
+	}
+}
+
+func (g *generation) allowed(k Kind) bool {
+	return element[k].Introduced(g.stage)
+}
+
+// candidates returns the kinds allowed for the role that fit the budget.
+// excluded lists kinds the parent forbids.
+func (g *generation) candidates(r role, size, depth int, excluded []Kind) []Kind {
+	var fit, any []Kind
+	for _, k := range kindsOf[r] {
+		if !g.allowed(k) || slices.Contains(excluded, k) || (depth < 2 && hasChildren(k)) {
+			continue
+		}
+		any = append(any, k)
+		if minSize[k] <= size {
+			fit = append(fit, k)
+		}
+	}
+	if len(fit) > 0 {
+		return fit
+	}
+	// Nothing fits the size: take the smallest allowed kinds.
+	smallest := -1
+	var small []Kind
+	for _, k := range any {
+		switch {
+		case smallest < 0 || minSize[k] < smallest:
+			smallest, small = minSize[k], []Kind{k}
+		case minSize[k] == smallest:
+			small = append(small, k)
+		}
+	}
+	return small
+}
+
+func (g *generation) pick(ks []Kind) Kind {
+	if len(ks) == 0 {
+		panic("generator: no kind can fill the position at this stage")
+	}
+	return ks[g.rng.IntN(len(ks))]
+}
+
+// split divides total into n parts of at least min each at random. With no
+// parts, the total is dropped.
+func (g *generation) split(total, n, min int) []int {
+	if n == 0 {
+		return nil
+	}
+	parts := make([]int, n)
+	for i := range parts {
+		parts[i] = min
+	}
+	for rest := total - n*min; rest > 0; rest-- {
+		parts[g.rng.IntN(n)]++
+	}
+	return parts
+}
+
+// count chooses how many children an n-ary node gets: at least lo, and at
+// most what the budget allows with children of size per.
+func (g *generation) count(size, lo, per int) int {
+	hi := max(lo, size/per)
+	return lo + g.rng.IntN(hi-lo+1)
+}
+
+func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
+	k := g.pick(g.candidates(r, size, depth, excluded))
+	n := &Node{Kind: k}
+	rest := size - 1
+	switch k {
+	case Name:
+		n.Text = g.identifier()
+	case Module:
+		n.Text = g.path(false)
+	case External, Event:
+		n.Text = g.identifier()
+	case Quoted:
+		n.Text = g.quotedText(true)
+	case StringLiteral:
+		n.Text = g.quotedText(false)
+	case NumberLiteral:
+		n.Text = g.number()
+	case Import:
+		n.Text = g.path(true)
+	case All, Unknown, FunctionName:
+	case StaticMember, InstanceMember, InnerMember:
+		n.Children = []*Node{g.node(nameRole, rest, depth, nil), g.node(memberRole, 1, 1, nil)}
+	case Union, SlashUnion:
+		m := g.count(rest, 2, 1)
+		for _, s := range g.split(rest, m, 1) {
+			n.Children = append(n.Children, g.node(typeRole, s, depth-1, nil))
+		}
+	case Paren, ArrayPostfix:
+		n.Children = []*Node{g.node(typeRole, rest, depth-1, nil)}
+	case PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional, PostfixNullable, PostfixNonNull, PostfixVariadic:
+		n.Children = []*Node{g.modified(k, rest, depth-1)}
+	case Typeof:
+		n.Children = []*Node{g.node(nameRole, rest, depth-1, []Kind{Import, Event})}
+	case DotApply, Apply:
+		m := g.count(rest-1, 1, 1)
+		parts := g.split(rest, m+1, 1)
+		n.Children = []*Node{g.node(nameRole, parts[0], depth-1, nil)}
+		for _, s := range parts[1:] {
+			n.Children = append(n.Children, g.node(typeRole, s, depth-1, nil))
+		}
+	case Record:
+		m := g.count(rest, 1, 2)
+		for _, s := range g.split(rest, m, 1) {
+			n.Children = append(n.Children, g.node(entryRole, s, depth-1, nil))
+		}
+	case Field:
+		n.Text = g.identifier()
+		if rest >= 1 && depth >= 2 && g.rng.IntN(4) != 0 {
+			n.Children = []*Node{g.node(typeRole, rest, depth-1, nil)}
+		}
+	case OptionalField, Param, OptionalParam, RestParam:
+		n.Text = g.identifier()
+		n.Children = []*Node{g.node(typeRole, rest, depth-1, nil)}
+	case IndexSignature:
+		n.Text = g.identifier()
+		parts := g.split(rest, 2, 1)
+		n.Children = []*Node{g.node(typeRole, parts[0], depth-1, nil), g.node(typeRole, parts[1], depth-1, nil)}
+	case Arrow, MethodSignature, ConstructSignature:
+		if k == MethodSignature {
+			n.Text = g.identifier()
+		}
+		n.Children = g.params(rest, depth)
+	case Function:
+		n.Children = g.funcArgs(rest, depth)
+	case FunctionReturn:
+		parts := g.split(rest, 2, 1)
+		f := &Node{Kind: Function, Children: g.funcArgs(parts[0]-1, depth-1)}
+		n.Children = []*Node{f, g.node(typeRole, parts[1], depth-1, nil)}
+	default:
+		panic("generator: unknown kind")
+	}
+	return n
+}
+
+// modifierToken is the token each modifier prints before or after its operand.
+var modifierToken = map[Kind]string{
+	PrefixNullable: "?", PrefixNonNull: "!", PrefixVariadic: "...",
+	PostfixOptional: "=", PostfixNullable: "?", PostfixNonNull: "!", PostfixVariadic: "...",
+}
+
+func isPrefix(k Kind) bool {
+	return k == PrefixNullable || k == PrefixNonNull || k == PrefixVariadic
+}
+
+// modified returns the operand of modifier k. The operand is drawn again while
+// its string would stack the same token next to the modifier's (for example
+// "......a" through ...(a[]) printed without parentheses), and it is never the
+// lone unknown type (formal-plan.md 1.5).
+func (g *generation) modified(k Kind, size, depth int) *Node {
+	tok := modifierToken[k]
+	for {
+		c := g.node(typeRole, size, depth, []Kind{k, Unknown})
+		s := c.Print(Compact)
+		if isPrefix(k) && strings.HasPrefix(s, tok) || !isPrefix(k) && strings.HasSuffix(s, tok) {
+			continue
+		}
+		return c
+	}
+}
+
+// params returns the parameters and the return type of an arrow function or a
+// signature: zero or more parameters, then the return type.
+func (g *generation) params(size, depth int) []*Node {
+	m := 0
+	if size >= 3 && depth >= 3 {
+		m = g.rng.IntN(size/2 + 1)
+	}
+	parts := g.split(size, m+1, 1)
+	var out []*Node
+	for i := 0; i < m; i++ {
+		out = append(out, g.node(paramRole, max(parts[i], 2), depth-1, nil))
+	}
+	return append(out, g.node(typeRole, parts[m], depth-1, nil))
+}
+
+// funcArgs returns the parameters of function(...): zero or more types, the
+// first of which may be this: or new: when the stage allows.
+func (g *generation) funcArgs(size, depth int) []*Node {
+	if size <= 0 || depth < 2 {
+		return nil
+	}
+	m := g.count(size, 0, 1)
+	var out []*Node
+	for i, s := range g.split(size, m, 1) {
+		var ctx []Kind
+		for _, k := range []Kind{FunctionThis, FunctionNew} {
+			if g.allowed(k) && s >= 2 {
+				ctx = append(ctx, k)
+			}
+		}
+		if i == 0 && len(ctx) > 0 && g.rng.IntN(3) == 0 {
+			k := g.pick(ctx)
+			out = append(out, &Node{Kind: k, Children: []*Node{g.node(typeRole, s-1, depth-1, nil)}})
+			continue
+		}
+		out = append(out, g.node(typeRole, s, depth-1, nil))
+	}
+	return out
+}
