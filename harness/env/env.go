@@ -7,6 +7,7 @@ package env
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -78,7 +79,8 @@ func Up(d Docker, allowDomains, proxyDomains []string) (*Trial, error) {
 	if _, err := d("run", "-d", "--name", t.Net, "--hostname", "devbox", "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
 		"-e", "ALLOW_DOMAINS="+strings.Join(allowDomains, " "), "-e", "PROXY_DOMAINS="+strings.Join(proxyDomains, " "), "-e", "PROXY_UID="+ProxyUID,
 		NetguardImage, "allowlist"); err != nil {
-		return nil, err
+		// A failed run may leave a created container behind.
+		return nil, errors.Join(err, t.Down())
 	}
 	if err := t.waitNet(); err != nil {
 		return nil, errors.Join(err, t.Down())
@@ -115,24 +117,11 @@ func (t *Trial) waitNet() error {
 	return fmt.Errorf("env: network setup failed: %s", logs)
 }
 
-// PutFile writes content to a file in the working directory.
+// PutFile writes content to a file in the working directory as the agent's
+// user (the container's root has no capabilities to write there).
 func (t *Trial) PutFile(name string, content []byte) error {
-	f, err := os.CreateTemp("", "put-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(content); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if _, err := t.Docker("cp", f.Name(), t.Agent+":"+WorkDir+"/"+name); err != nil {
-		return err
-	}
-	_, err = t.Docker("exec", "--user", "root", t.Agent, "chown", "dev:dev", WorkDir+"/"+name)
+	b64 := base64.StdEncoding.EncodeToString(content)
+	_, err := t.Docker("exec", t.Agent, "sh", "-c", `printf '%s' "$1" | base64 -d > "$2"`, "sh", b64, WorkDir+"/"+name)
 	return err
 }
 

@@ -17,13 +17,16 @@ func TestUp_shouldIsolateTheAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tr.Down()
+	if err := tr.PutFile("CLAUDE.md", []byte("# hello\n")); err != nil {
+		t.Fatal(err)
+	}
 	exec := func(cmd string) (string, error) { return tr.Docker("exec", tr.Agent, "sh", "-c", cmd) }
 	testCases := map[string]struct {
 		cmd string
 		ok  bool
 		out string
 	}{
-		"working directory is an empty git repository": {cmd: "git -C /home/dev/work status --porcelain && ls -A /home/dev/work", ok: true, out: ".git"},
+		"working directory is a git repository with the placed file": {cmd: "ls -A /home/dev/work && stat -c %U /home/dev/work/CLAUDE.md && cat /home/dev/work/CLAUDE.md", ok: true, out: ".git\nCLAUDE.md\ndev\n# hello"},
 		"Anthropic API is reachable":                   {cmd: "curl -s -o /dev/null -w '%{http_code}' https://api.anthropic.com/", ok: true},
 		"registry is not reachable directly":           {cmd: "curl -s -m 5 https://registry.npmjs.org/left-pad", ok: false},
 		"other hosts are not reachable":                {cmd: "curl -s -m 5 https://github.com/", ok: false},

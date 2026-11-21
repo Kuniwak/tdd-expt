@@ -19,6 +19,12 @@ import (
 // agent's home and working directory. It compares the list with the
 // baseline of the group, writing the baseline when there is none yet.
 func (r *run) probe(tr *env.Trial) error {
+	// The files are listed before Claude Code starts: they are what it
+	// loads, and it writes files of its own (timestamped backups) on start.
+	files, err := tr.Docker("exec", tr.Agent, "sh", "-c", "cd /home/dev && find .claude work -path work/.git -prune -o -type f -print | sort")
+	if err != nil {
+		return err
+	}
 	cmd := exec.Command("docker", "exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config",
 		"-p", "--output-format", "stream-json", "--verbose", "--model", model, "--dangerously-skip-permissions", "--no-session-persistence", "--", "probe")
 	cmd.Env = append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+r.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH"))
@@ -44,10 +50,6 @@ func (r *run) probe(tr *env.Trial) error {
 	_ = cmd.Wait()
 	if init == nil {
 		return fmt.Errorf("probe: no init event")
-	}
-	files, err := tr.Docker("exec", tr.Agent, "sh", "-c", "cd /home/dev && find .claude work -path work/.git -prune -o -type f -print | sort")
-	if err != nil {
-		return err
 	}
 	got := map[string]any{}
 	for _, k := range []string{"tools", "mcp_servers", "slash_commands", "model", "permissionMode", "agents", "skills", "plugins", "output_style", "claude_code_version"} {
