@@ -993,6 +993,13 @@ Always write one test at a time, make it run, then improve structure. Always run
 続けてください。
 ```
 
-## 付録 C. 生成器の経験分布（未作成）
+## 付録 C. 生成器の経験分布
 
-ハーネスの構築時に、jsdoctypeparser のフィクスチャから求めた入れ子の深さと大きさの経験分布、深さの上限、求め方を載せる（1.5 節の要件 5）。
+jsdoctypeparser（`5166cc4`）のフィクスチャから、入れ子の深さと大きさの同時分布を求めた（1.5 節の要件 5）。
+求め方の仮定は `harness-assumptions.md` の A1 にあり、利用者と認識を合わせるまで暫定とする。
+スクリプトと分布の全体は `harness/generator/distribution/` にある（`measure.cjs`、`summarize.py`、`distribution.tsv`）。
+
+- 出どころ：`catharsis-types`（105 件）、`closure-library-types`（2615 件）、`definitely-typed-types`（167495 件）、`jsdoc-types`（109 件）、`typescript-types`（72 件）。件数は重複を除き、jsdoctypeparser が構文エラーにしたものを除いた数。出どころごとに同じ重みを与える。
+- 深さの周辺分布：1 が 0.304、2 が 0.312、3 が 0.273、4 が 0.082、5 が 0.019、6 以上が 0.010。
+- 大きさの累積分布：1 以下が 0.191、3 以下が 0.523、5 以下が 0.837、10 以下が 0.980、20 以下が 0.997。
+- 深さの上限：23（観測された最大値）。大きさの最大値は 2683（DefinitelyTyped の文字列リテラルの和型）。
