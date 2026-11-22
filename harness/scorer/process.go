@@ -137,6 +137,11 @@ func LocalKill(pgid int) {
 	_ = syscall.Kill(-pgid, syscall.SIGKILL)
 }
 
+// ContainerMemory bounds a scoring container; with the worker's heap limit
+// (512 MB, server.mjs) a subject that keeps allocating ends only its worker
+// process (assumptions G43, G44).
+const ContainerMemory = "1g"
+
 // ServerArgs returns the arguments of server.mjs.
 func ServerArgs(serverDir, subject, typescript string, theta time.Duration) []string {
 	return []string{filepath.Join(serverDir, "server.mjs"), subject, typescript, fmt.Sprint(theta.Milliseconds())}
