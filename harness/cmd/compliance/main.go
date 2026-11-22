@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
@@ -43,6 +44,9 @@ const theta = 60 * time.Second
 type tool struct {
 	harness string
 	asks    oracle.Asks
+	// calls and timeouts count the calls of parse and the timed-out ones,
+	// pooled over both groups, for the progress lines (assumption G43).
+	calls, timeouts *atomic.Int64
 }
 
 func main() {
@@ -60,7 +64,8 @@ func main() {
 		fail(err)
 	}
 	defer servers.Close()
-	t := tool{harness: abs, asks: servers.Asks()}
+	t := tool{harness: abs, asks: servers.Asks(), calls: new(atomic.Int64), timeouts: new(atomic.Int64)}
+	began := time.Now()
 	runs := flag.Arg(0)
 	f, err := os.Open(filepath.Join(runs, "done.txt"))
 	if err != nil {
@@ -82,6 +87,9 @@ func main() {
 				fail(withoutGroup(err, a.Pair, a.Attempt, rec))
 			}
 		}
+		// Progress without group labels: both trials of the pair are done.
+		fmt.Fprintf(os.Stderr, "pair %s %s judged; %d calls, %d timed out, %v elapsed\n",
+			a.Pair, a.Attempt, t.calls.Load(), t.timeouts.Load(), time.Since(began).Round(time.Second))
 	}
 }
 
@@ -227,8 +235,10 @@ func (t tool) evaluateChunk(gitDir, commit string, inputs []input, scratch strin
 		Args: append([]string{"run", "-i", "--rm", "--name", name, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 			"-v", tree + ":/subject", "-v", filepath.Join(t.harness, "scorer", "server") + ":/server:ro", env.AgentImage, "node"},
 			scorer.ServerArgs("/server", "/subject", env.TypeScript, theta)...),
-		Kill:  func(pgid int) { _ = exec.Command("docker", "kill", name).Run(); scorer.LocalKill(pgid) },
-		Theta: theta, Slack: 30 * time.Second,
+		Kill: func(pgid int) { _ = exec.Command("docker", "kill", name).Run(); scorer.LocalKill(pgid) },
+		// A call after a timeout first loads the module again, so the
+		// server may take up to two time limits for one answer.
+		Theta: theta, Slack: theta + 30*time.Second,
 		Env:    append(os.Environ(), "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
 		Stderr: os.Stderr,
 	})
@@ -236,7 +246,15 @@ func (t tool) evaluateChunk(gitDir, commit string, inputs []input, scratch strin
 		return compliance.Evaluation{}, err
 	}
 	defer p.Close()
-	return agreement(p.Uncallable, p.Call, inputs)
+	call := func(in string, m requirement.Mode) (scorer.Result, error) {
+		r, err := p.Call(in, m)
+		t.calls.Add(1)
+		if r.Outcome == scorer.TimedOut {
+			t.timeouts.Add(1)
+		}
+		return r, err
+	}
+	return agreement(p.Uncallable, call, inputs)
 }
 
 // agreement calls parse on each input and keeps the inputs on which it agreed
