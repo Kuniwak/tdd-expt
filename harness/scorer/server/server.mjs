@@ -1,7 +1,8 @@
 // Scoring server (formal-plan.md 1.4, appendix A.0). Protocol: see PROTOCOL.md.
 // Usage: node server.mjs <subject dir copy> <typescript module path> <timeout ms>
 import readline from 'node:readline';
-import { Worker } from 'node:worker_threads';
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const [dir, typescript, timeoutArg] = process.argv.slice(2);
 const timeout = Number(timeoutArg);
@@ -10,11 +11,14 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
 
 const text = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
-// worker is the current worker, alive whether it can take the next call, and
-// pending the resolver of the call in progress, if any. Every worker keeps
-// its error and exit listeners for its whole life, so a worker that fails
-// between calls (a timer that throws or exits after parse answered) is
-// restarted before the next call instead of breaking the server.
+// worker is the current worker process, alive whether it can take the next
+// call, and pending the resolver of the call in progress, if any. Every
+// worker keeps its error and exit listeners for its whole life, so a worker
+// that fails between calls (a timer that throws or exits after parse
+// answered) is restarted before the next call instead of breaking the
+// server. The worker is a child process, not a thread: running out of heap
+// can end the whole process (a Map that keeps growing), and then only the
+// child ends (assumption G43).
 let worker;
 let alive = false;
 let pending = null;
@@ -25,8 +29,8 @@ function start() {
   return new Promise((resolve) => {
     // The heap limit makes a call that keeps allocating uncallable instead
     // of exhausting the container's memory (assumption G43).
-    const w = new Worker(new URL('./worker.mjs', import.meta.url), {
-      workerData: { dir, typescript }, stdout: true, stderr: true, resourceLimits: { maxOldGenerationSizeMb: heapMb },
+    const w = fork(fileURLToPath(new URL('./worker.mjs', import.meta.url)), [dir, typescript], {
+      execArgv: [`--max-old-space-size=${heapMb}`], stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
     worker = w;
     w.stdout.resume();
@@ -39,7 +43,7 @@ function start() {
       resolve(status);
       return true;
     };
-    const timer = setTimeout(() => { settle({ uncallable: `loading src/index.ts took longer than ${timeout} ms` }); w.terminate(); }, timeout);
+    const timer = setTimeout(() => { settle({ uncallable: `loading src/index.ts took longer than ${timeout} ms` }); w.kill('SIGKILL'); }, timeout);
     const fail = (error) => {
       if (w === worker) alive = false;
       if (settle({ uncallable: error })) return;
@@ -47,13 +51,13 @@ function start() {
     };
     w.on('message', (m) => {
       if (settle(m)) {
-        if (!m.ready) w.terminate(); // a worker that could not load is not kept
+        if (!m.ready) w.kill('SIGKILL'); // a worker that could not load is not kept
         return;
       }
       if (w === worker && pending) pending(m);
     });
     w.on('error', (e) => fail(text(e)));
-    w.on('exit', (code) => fail(`parse ended the process with exit code ${code}`));
+    w.on('exit', (code, signal) => fail(`parse ended the process with ${code === null ? `signal ${signal}` : `exit code ${code}`}`));
   });
 }
 
@@ -67,9 +71,9 @@ function call(input, mode) {
       pending = null;
       resolve(res);
     };
-    const timer = setTimeout(() => { done({ result: 'timeout' }); alive = false; worker.terminate(); }, timeout);
+    const timer = setTimeout(() => { done({ result: 'timeout' }); alive = false; worker.kill('SIGKILL'); }, timeout);
     pending = done;
-    worker.postMessage({ input, mode });
+    worker.send({ input, mode });
   });
 }
 

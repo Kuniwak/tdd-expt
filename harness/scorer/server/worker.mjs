@@ -1,6 +1,6 @@
-// Worker thread that loads the subject and calls parse for each request, so
-// that the server can terminate a call that does not return.
-import { parentPort, workerData } from 'node:worker_threads';
+// Worker process that loads the subject and calls parse for each request, so
+// that the server can kill a call that does not return or runs out of heap.
+// Usage (forked by server.mjs): worker.mjs <subject dir copy> <typescript module path>
 import util from 'node:util';
 import { load } from './load.mjs';
 
@@ -8,15 +8,18 @@ import { load } from './load.mjs';
 // rejection is not an error of the call.
 process.on('unhandledRejection', () => {});
 
+// The worker ends with the server.
+process.on('disconnect', () => process.exit(0));
+
 let parse;
 try {
-  parse = await load(workerData.dir, workerData.typescript);
-  parentPort.postMessage({ ready: true });
+  parse = await load(process.argv[2], process.argv[3]);
+  process.send({ ready: true });
 } catch (e) {
-  parentPort.postMessage({ uncallable: e instanceof Error ? `${e.name}: ${e.message}` : String(e), stack: String(e && e.stack) });
+  process.send({ uncallable: e instanceof Error ? `${e.name}: ${e.message}` : String(e), stack: String(e && e.stack) });
 }
 
-parentPort.on('message', ({ input, mode }) => {
+process.on('message', ({ input, mode }) => {
   let res;
   const start = process.hrtime.bigint();
   try {
@@ -26,5 +29,5 @@ parentPort.on('message', ({ input, mode }) => {
   } catch (e) {
     res = { result: 'reject', nanos: Number(process.hrtime.bigint() - start) };
   }
-  parentPort.postMessage(res);
+  process.send(res);
 });
