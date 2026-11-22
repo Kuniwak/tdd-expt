@@ -6,3 +6,6 @@ export PATH="$HOME/.docker/bin:$PATH"
 docker build -t tdd-expt-agent:latest image
 docker build -t tdd-expt-netguard:latest netguard
 docker build -t tdd-expt-npmproxy:latest -f npmproxy/Dockerfile ..
+# The measurement image (F5): the agent image plus the instrumenter, which
+# the agent never sees.
+docker build -t tdd-expt-metrics:latest ../metrics/instrument

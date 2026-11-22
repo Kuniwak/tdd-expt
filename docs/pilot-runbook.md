@@ -1,7 +1,7 @@
 # 予備実験の手順
 
 計画 3.3 の予備実験を、ハーネスで実行する手順。
-仮定は `harness-assumptions.md` にある（とくに A20）。
+仮定は `harness-assumptions.md`（とくに A20）と `assumptions-goal2.md` にある。
 
 ## 準備（1 回だけ）
 
@@ -18,8 +18,10 @@
 
 ```sh
 cd harness
-scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファイル> ../runs/samples
+caffeinate -dims scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファイル> ../runs/samples
 ```
+
+`caffeinate` は、試行の間に Mac がスリープしないようにする。
 
 `pairs.sh` は、組ごとに依頼文の型を抽選し、T 群と C 群を同時に始める。
 どちらかの試行でハーネス側の故障が起きた組は、組ごとやり直す（3 回まで。4 回目は欠測）。
@@ -44,8 +46,15 @@ go run ./cmd/replay -harness . ../runs/pilot/pair*/attempt*/?   # 再実行に�
 予備実験では、群ごとのコストを見ない（計画 3.1）。
 両群をまとめた段階内コストの中央値から上限 $B^m_k$ を求める（`cost.Fit`、`cost.FitTime`）。
 
-## 予備実験の間に作るもの（A16）
+## すべての試行の後の計測
 
-- 設計の指標（計画 3.7）
-- 主要な解析（打ち切りのある混合モデル、並べ替え検定、ブートストラップ、MDE の算出）
-- 遵守の判定器と独立したエージェントの分類の照合（Cohen の $\kappa \ge 0.6$、計画 3.3）
+試行がすべて終わってから、ホストの負荷が試行に影響しないときに実行する。
+
+```sh
+go run ./cmd/metrics -harness . ../runs/pilot/pair*/attempt*/?     # 設計の指標 F1〜F4（design.tsv）
+go run ./cmd/testability -token-file <トークンのファイル> ../runs/pilot/pair*/attempt*/?   # F5（testability.jsonl）。1 回あたりの費用と時間を測る
+go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv        # 解析用のデータ
+```
+
+並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（本実験の規模のデータで 1 回の推定が約 1.2 秒）。
+予備実験では群ごとのコストと設計の指標を見ない（計画 3.1）。上の出力は、両群をまとめた量と、費用と時間だけを確かめる。
