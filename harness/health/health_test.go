@@ -86,7 +86,7 @@ func TestCheck_shouldFailWhenTheReportedCostsMissTheSessionTotal(t *testing.T) {
 	}
 }
 
-func TestCheck_shouldNotCompareCostsWhenATurnHasTokensFromTheStream(t *testing.T) {
+func TestCheck_shouldLeaveAStreamTurnOutOfTheCostComparison(t *testing.T) {
 	// setup: a turn killed at its time cap has no reported cost
 	killed := `{"Turn":{"SessionID":"s","Tokens":{"claude-opus-5-5":{}},"Wall":1000,"ReportedCost":0,"SessionTotal":0,"Stopped":true,"TokensFromStream":true},"Cost":{"Time":1000,"Tok":0.3}}`
 
