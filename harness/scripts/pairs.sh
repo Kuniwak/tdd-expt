@@ -16,10 +16,23 @@ bin=$(mktemp -d)/runtrial
 go build -o "$bin" ./cmd/runtrial || exit 1
 mkdir -p "$runs"
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$runs/pairs.log"; }
+touch "$runs/types.txt" "$runs/done.txt" "$runs/missing.txt"
 for pair in $(seq "$first" "$last"); do
-  u=$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')
-  if [ "$u" -lt 32768 ]; then type=a; elif [ "$u" -lt 49807 ]; then type=b; else type=c; fi
-  for attempt in 1 2 3 4; do
+  # A pair already accepted or recorded as missing is skipped, so that the
+  # script can be started again after it stopped (a power loss of the host).
+  if grep -q "^$pair " "$runs/done.txt" "$runs/missing.txt"; then continue; fi
+  # The request type is drawn once per pair and kept in types.txt before the
+  # pair runs, so that a restart does not draw it again.
+  type=$(awk -v p="$pair" '$1 == p { print $2 }' "$runs/types.txt")
+  if [ -z "$type" ]; then
+    u=$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')
+    if [ "$u" -lt 32768 ]; then type=a; elif [ "$u" -lt 49807 ]; then type=b; else type=c; fi
+    echo "$pair $type" >> "$runs/types.txt"
+  fi
+  # An attempt directory left by a stopped run counts as an attempt with a
+  # harness-side fault (formal-plan.md 3.6: power loss).
+  used=$(ls -d "$runs/pair$pair"/attempt* 2>/dev/null | wc -l | tr -d ' ')
+  for attempt in $(seq $((used + 1)) 4); do
     dir="$runs/pair$pair/attempt$attempt"
     mkdir -p "$dir"
     for g in T C; do
