@@ -34,14 +34,14 @@ resample_pairs <- function(d) {
 }
 
 # Pair bootstrap: the estimates of each replicate (rows), non-converged as NA.
-bootstrap <- function(d, B) {
+bootstrap <- function(d, B = 1000) {
   t(vapply(seq_len(B), function(b) estimate(resample_pairs(d))[c("group", "group_l")], numeric(2)))
 }
 
 # The studentized statistics z = estimate / se for gamma and delta. se is the
-# bootstrap standard deviation (se = "boot") or the model's (se = "model",
-# the fallback of 2.3 when the computation would exceed 24 hours).
-statistics <- function(d, se = c("boot", "model"), B_boot = 200) {
+# model's (se = "model", the fallback of 2.3 when the computation would exceed
+# 24 hours, which G24 adopts) or the bootstrap standard deviation (se = "boot").
+statistics <- function(d, se = c("model", "boot"), B_boot = 1000) {
   se <- match.arg(se)
   e <- estimate(d)
   if (anyNA(e[c("group", "group_l")])) return(list(est = e, z = c(Inf, Inf), boot = NULL))
@@ -74,7 +74,7 @@ flip_groups <- function(d, flip) {
 # value is exact (assumptions-goal2.md G24); otherwise B_perm random
 # relabelings and p = (b + 1) / (B_perm + 1). Returns the observed
 # statistics, the p values for gamma and delta, and the elapsed seconds.
-permutation_test <- function(d, B_perm, se = "boot", B_boot = 200, seed = 1) {
+permutation_test <- function(d, B_perm = 2000, se = "model", B_boot = 1000, seed = 1) {
   set.seed(seed)
   start <- proc.time()[["elapsed"]]
   obs <- statistics(d, se, B_boot)

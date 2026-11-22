@@ -13,5 +13,12 @@ d <- simulate_data(6, c(intercept = 0, l = 0.8, group = 0, group_l = 0, type_b =
 est <- variance_components(d)
 cat(sprintf("  variance components from 6 simulated pairs: se %.2f (true 0.5), phi %.2f (true 0.4)\n", est$se, est$phi))
 ok <- ok && abs(est$se - 0.5) < 0.15
+# The pilot's stage 5 is a temporary milestone (formal-plan.md 1.2, 3.3):
+# pooled data may set the milestone column itself (G23, G37).
+d5 <- data.frame(pair = "1", trial = "1-T", group = 0, type = "a", stage = c(4, 5), y = 0, cens = 0, milestone = c(0, 1))
+m5 <- identical(unname(design(d5)$X[, "milestone"]), c(0, 1))
+m6 <- identical(unname(design(d5[, names(d5) != "milestone"])$X[, "milestone"]), c(0, 0))
+cat(sprintf("  milestone column: given %s, derived %s\n", m5, m6))
+ok <- ok && m5 && m6
 if (!ok) { cat("FAIL\n"); quit(status = 1) }
 cat("all checks passed\n")
