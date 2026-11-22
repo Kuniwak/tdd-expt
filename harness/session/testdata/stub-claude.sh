@@ -17,6 +17,9 @@ case "$msg" in
     sleep 30 &
     wait
     ;;
+  apierror)
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"terminal_reason\":\"api_error\",\"api_error\":\"connection_failed\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
+    ;;
   limit)
     echo "{\"type\":\"rate_limit_event\",\"session_id\":\"$sid\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1795315800}}"
     echo "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"session_id\":\"$sid\",\"modelUsage\":{}}"

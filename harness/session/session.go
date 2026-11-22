@@ -56,6 +56,9 @@ type Turn struct {
 	Completed bool
 	// Stopped is true when the harness stopped the turn at its time limit.
 	Stopped bool
+	// Error describes why Claude Code ended the turn with an error, as
+	// "<terminal reason>: <API error>", or is empty.
+	Error string
 	// ToolCalls lists the tool calls of the turn in order.
 	ToolCalls []ToolCall
 }
@@ -125,10 +128,13 @@ func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error
 
 // event is the part of a stream-json line the harness reads.
 type event struct {
-	Type      string `json:"type"`
-	Subtype   string `json:"subtype"`
-	SessionID string `json:"session_id"`
-	Message   struct {
+	Type           string `json:"type"`
+	Subtype        string `json:"subtype"`
+	SessionID      string `json:"session_id"`
+	IsError        bool   `json:"is_error"`
+	TerminalReason string `json:"terminal_reason"`
+	APIError       string `json:"api_error"`
+	Message        struct {
 		Content []struct {
 			Type      string          `json:"type"`
 			ID        string          `json:"id"`
@@ -186,7 +192,12 @@ func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
 				t.LimitedUntil = &reset
 			}
 		case "result":
-			t.Completed = e.Subtype == "success"
+			// A turn cut by an API error still reports subtype "success",
+			// with is_error set.
+			t.Completed = e.Subtype == "success" && !e.IsError
+			if e.IsError {
+				t.Error = e.TerminalReason + ": " + e.APIError
+			}
 			t.Tokens = map[string]cost.Tokens{}
 			for model, u := range e.ModelUsage {
 				t.Tokens[model] = cost.Tokens{Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheReadInputTokens, CacheWrite5m: u.CacheCreation5m, CacheWrite1h: u.CacheCreation1h}

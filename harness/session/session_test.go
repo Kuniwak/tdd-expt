@@ -107,3 +107,20 @@ func TestRun_shouldStopATurnAtItsTimeLimit(t *testing.T) {
 		t.Errorf("want a stopped turn, got %+v", got)
 	}
 }
+
+func TestRun_shouldNotCompleteATurnEndedByAnAPIError(t *testing.T) {
+	// setup: Claude Code reports subtype "success" with is_error for a turn
+	// it could not finish because the API was unreachable.
+	spec := stub(t, io.Discard)
+
+	// execute
+	got, err := spec.Run("", "apierror", time.Minute)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Completed || got.Error != "api_error: connection_failed" {
+		t.Errorf("want an incomplete turn with the API error, got %+v", got)
+	}
+}
