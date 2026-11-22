@@ -1,0 +1,88 @@
+export type Node =
+  | { type: 'NAME'; name: string }
+  | { type: 'MEMBER'; owner: Node; name: string }
+  ;
+
+interface Token {
+  kind: string;
+  text: string;
+  pos: number;
+}
+
+const PUNCTUATORS = ['.'];
+
+function tokenize(input: string): Token[] {
+  const tokens: Token[] = [];
+  let pos = 0;
+  while (pos < input.length) {
+    const ch = input[pos];
+    if (/\s/.test(ch)) {
+      pos++;
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      const start = pos;
+      while (pos < input.length && /[\w$]/.test(input[pos])) pos++;
+      tokens.push({ kind: 'name', text: input.slice(start, pos), pos: start });
+      continue;
+    }
+    const punct = PUNCTUATORS.find((p) => input.startsWith(p, pos));
+    if (punct !== undefined) {
+      tokens.push({ kind: punct, text: punct, pos });
+      pos += punct.length;
+      continue;
+    }
+    throw new SyntaxError(`Unexpected character '${ch}' at ${pos}`);
+  }
+  tokens.push({ kind: 'eof', text: '', pos });
+  return tokens;
+}
+
+class Parser {
+  private index = 0;
+
+  constructor(private readonly tokens: Token[]) {}
+
+  private peek(): Token {
+    return this.tokens[this.index];
+  }
+
+  private at(kind: string): boolean {
+    return this.peek().kind === kind;
+  }
+
+  private expect(kind: string): Token {
+    const token = this.tokens[this.index++];
+    if (token.kind !== kind) {
+      throw new SyntaxError(`Expected '${kind}' but found '${token.text || 'end of input'}' at ${token.pos}`);
+    }
+    return token;
+  }
+
+  parseTop(): Node {
+    const node = this.parseType();
+    this.expect('eof');
+    return node;
+  }
+
+  private parseType(): Node {
+    return this.parseNamePath();
+  }
+
+  private parseNamePath(): Node {
+    let node = this.parseName();
+    while (this.at('.')) {
+      this.expect('.');
+      node = { type: 'MEMBER', owner: node, name: this.expect('name').text };
+    }
+    return node;
+  }
+
+  private parseName(): Node {
+    return { type: 'NAME', name: this.expect('name').text };
+  }
+}
+
+export function parse(input: string): Node {
+  return new Parser(tokenize(input)).parseTop();
+}

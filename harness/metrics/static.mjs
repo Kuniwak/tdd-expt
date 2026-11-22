@@ -131,14 +131,34 @@ function constInitializers(sf) {
   return consts;
 }
 
+// A pattern is structural when it has a group, an alternation or a
+// quantifier outside character classes (audit 6).
+export function structural(pattern) {
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '\\') { i++; continue; }
+    if (inClass) { if (c === ']') inClass = false; continue; }
+    if (c === '[') { inClass = true; continue; }
+    if (c === '(') return true;
+  }
+  return regexOperators(pattern) > 0;
+}
+
 function analyzeFile(rel) {
   const text = fs.readFileSync(path.join(root, rel), 'utf8');
   const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, scriptKind(rel));
   const lineOf = (pos) => sf.getLineAndCharacterOfPosition(pos).line + 1;
   const consts = constInitializers(sf);
+  const addPattern = (pattern) => {
+    out.regex.chars += pattern.length;
+    out.regex.operators += regexOperators(pattern);
+    if (structural(pattern)) out.regex.structural++;
+    out.regex.maxChars = Math.max(out.regex.maxChars, pattern.length);
+  };
   const out = {
     path: rel, sloc: 0, functions: [], imports: [],
-    regex: { count: 0, chars: 0, operators: 0 },
+    regex: { count: 0, chars: 0, operators: 0, structural: 0, maxChars: 0 },
     escapes: { any: 0, as: 0, nonNull: 0, tsComments: 0 },
   };
 
@@ -159,11 +179,14 @@ function analyzeFile(rel) {
   out.sloc = codeLines.size;
 
   const units = [];
-  const visit = (n, unit) => {
+  // unit is the innermost function; owner the innermost named one, which
+  // gets the calls made in the anonymous functions inside it (audit 4).
+  const visit = (n, unit, owner) => {
     if (functionKinds.has(n.kind)) {
-      const u = { name: functionName(n, sf), start: lineOf(n.getStart(sf)), end: lineOf(n.getEnd()), mccabe: 1 };
+      const u = { name: functionName(n, sf), start: lineOf(n.getStart(sf)), end: lineOf(n.getEnd()), mccabe: 1, calls: new Set() };
       units.push(u);
       unit = u;
+      if (u.name !== '<anonymous>') owner = u;
     } else if (isDecision(n)) {
       unit.mccabe++;
     }
@@ -180,7 +203,8 @@ function analyzeFile(rel) {
       case ts.SyntaxKind.RegularExpressionLiteral: {
         const lit = n.getText(sf);
         const pattern = lit.slice(1, lit.lastIndexOf('/'));
-        out.regex.count++; out.regex.chars += pattern.length; out.regex.operators += regexOperators(pattern);
+        out.regex.count++;
+        addPattern(pattern);
         break;
       }
       case ts.SyntaxKind.NewExpression:
@@ -188,8 +212,13 @@ function analyzeFile(rel) {
         if (ts.isIdentifier(n.expression) && n.expression.text === 'RegExp') {
           const pattern = patternOf(n.arguments?.[0], consts);
           out.regex.count++;
-          if (pattern !== null) { out.regex.chars += pattern.length; out.regex.operators += regexOperators(pattern); }
+          if (pattern !== null) addPattern(pattern);
         }
+        const callee = !ts.isCallExpression(n) ? null
+          : ts.isIdentifier(n.expression) ? n.expression.text
+          : ts.isPropertyAccessExpression(n.expression) && n.expression.expression.kind === ts.SyntaxKind.ThisKeyword ? n.expression.name.text
+          : null;
+        if (callee !== null && owner) owner.calls.add(callee);
         const isRequire = ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require';
         const isImport = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;
         if ((isRequire || isImport) && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) out.imports.push(n.arguments[0].text);
@@ -200,12 +229,12 @@ function analyzeFile(rel) {
         if (n.moduleSpecifier && ts.isStringLiteralLike(n.moduleSpecifier)) out.imports.push(n.moduleSpecifier.text);
         break;
     }
-    ts.forEachChild(n, (c) => visit(c, unit));
+    ts.forEachChild(n, (c) => visit(c, unit, owner));
   };
-  const moduleUnit = { name: '<module>', start: 1, end: lineOf(text.length), mccabe: 1 };
-  visit(sf, moduleUnit);
+  const moduleUnit = { name: '<module>', start: 1, end: lineOf(text.length), mccabe: 1, calls: new Set() };
+  visit(sf, moduleUnit, null);
   // Top-level code is a unit of its own only when it branches.
-  out.functions = moduleUnit.mccabe > 1 ? [moduleUnit, ...units] : units;
+  out.functions = (moduleUnit.mccabe > 1 ? [moduleUnit, ...units] : units).map((u) => ({ ...u, calls: [...u.calls].sort() }));
   out.imports = [...new Set(out.imports.map((s) => resolve(rel, s)).filter((s) => s !== null))].sort();
   return { file: out, tokens };
 }

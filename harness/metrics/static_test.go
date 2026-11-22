@@ -58,4 +58,44 @@ func TestRunStatic_shouldCountAssembledRegexPatterns(t *testing.T) {
 	if v.RegexCount != 5 || v.RegexChars != 36 || v.RegexOperators != 5 {
 		t.Errorf("want 5 regexes, 36 chars, 5 operators, got %v, %v, %v", v.RegexCount, v.RegexChars, v.RegexOperators)
 	}
+	if v.RegexStructural != 2 || v.RegexMaxChars != 19 {
+		t.Errorf("want 2 structural regexes (PATH and EITHER) and the longest of 19 chars, got %v and %v", v.RegexStructural, v.RegexMaxChars)
+	}
+}
+
+// The three ways of writing the parser of the design-metrics audit
+// (testdata/styles, stages 1 to 10): R is recursive descent with a function
+// per syntax element, X reads the input with regular expressions after
+// reducing the innermost brackets, A adds branches to one parse function.
+// The values at stage 10 were checked by hand against the code.
+func TestTrial_shouldTellTheAuditsThreeStylesApart(t *testing.T) {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
+		t.Skip("starts a container")
+	}
+	script, _ := filepath.Abs("static.mjs")
+	want := map[string]metrics.Values{
+		"R": {McCabeMax: 7, McCabeSum: 43, NamedFunctions: 19, MutualRecursionMax: 9, SelfRecursion: 0, RegexStructural: 0, RegexMaxChars: 10},
+		"X": {McCabeMax: 8, McCabeSum: 25, NamedFunctions: 5, MutualRecursionMax: 0, SelfRecursion: 0, RegexStructural: 7, RegexMaxChars: 127},
+		"A": {McCabeMax: 51, McCabeSum: 57, NamedFunctions: 1, MutualRecursionMax: 0, SelfRecursion: 1, RegexStructural: 3, RegexMaxChars: 18},
+	}
+	for _, style := range []string{"R", "X", "A"} {
+		t.Run(style, func(t *testing.T) {
+			// execute
+			rows, err := metrics.Trial(filepath.Join("testdata", "styles", style), "tdd-expt-agent:latest", script)
+
+			// assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 10 {
+				t.Fatalf("want 10 stages, got %d", len(rows))
+			}
+			got, w := rows[9].Values, want[style]
+			if got.McCabeMax != w.McCabeMax || got.McCabeSum != w.McCabeSum || got.McCabeMaxShare != w.McCabeMax/w.McCabeSum ||
+				got.NamedFunctions != w.NamedFunctions || got.MutualRecursionMax != w.MutualRecursionMax || got.SelfRecursion != w.SelfRecursion ||
+				got.RegexStructural != w.RegexStructural || got.RegexMaxChars != w.RegexMaxChars {
+				t.Errorf("stage 10: want %+v, got %+v", w, got)
+			}
+		})
+	}
 }

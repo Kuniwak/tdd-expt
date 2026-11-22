@@ -6,6 +6,7 @@ package metrics
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -15,6 +16,10 @@ type Function struct {
 	Start  int    `json:"start"`
 	End    int    `json:"end"`
 	McCabe int    `json:"mccabe"`
+	// Calls are the names this function calls directly (f() or this.f()),
+	// including calls made in the anonymous functions inside it. Empty for
+	// an anonymous function and the module's top level.
+	Calls []string `json:"calls"`
 }
 
 // File is what static.mjs reports for one body file.
@@ -27,6 +32,11 @@ type File struct {
 		Count     int `json:"count"`
 		Chars     int `json:"chars"`
 		Operators int `json:"operators"`
+		// Structural counts the patterns with a group, an alternation or a
+		// quantifier outside character classes; MaxChars is the length of
+		// the longest pattern (audit 6).
+		Structural int `json:"structural"`
+		MaxChars   int `json:"maxChars"`
 	} `json:"regex"`
 	Escapes struct {
 		Any        int `json:"any"`
@@ -45,18 +55,32 @@ type Static struct {
 	} `json:"duplication"`
 }
 
-// Values are the metrics of one stage end; every metric is better when
-// smaller. NaN means undefined (e.g. no functions); such a metric is a tie
-// in the pair comparison.
+// Values are the metrics of one stage end (formal-plan.md 3.7). They are
+// reported as values, without a direction (DR-102). NaN means undefined
+// (e.g. no functions).
 type Values struct {
 	// F1
 	SLOC, McCabeSum, McCabeMean, McCabeMax, RegexCount, RegexChars, RegexOperators float64
+	// McCabeMaxShare is McCabeMax / McCabeSum (audit 1).
+	McCabeMaxShare float64
+	// RegexStructural and RegexMaxChars sum Regex.Structural and take the
+	// largest Regex.MaxChars over the files (audit 6).
+	RegexStructural, RegexMaxChars float64
 	// F2
 	TouchedFiles, TouchedFunctions, Rework, CoChange, PropagationCost float64
 	// F3
 	Duplication float64
 	// F4
 	TypeEscapes float64
+	// Shape of the code (DR-102)
+	// NamedFunctions counts the functions other than anonymous ones and the
+	// module's top level (audit 3).
+	NamedFunctions float64
+	// MutualRecursionMax is the size of the largest strongly connected
+	// component of two or more named functions in the call graph, and
+	// SelfRecursion the number of named functions calling themselves outside
+	// such a component (audit 4).
+	MutualRecursionMax, SelfRecursion float64
 }
 
 // StaticValues computes F1, F3, F4 and the propagation cost of F2.
@@ -68,24 +92,113 @@ func StaticValues(s Static) Values {
 		v.RegexCount += float64(f.Regex.Count)
 		v.RegexChars += float64(f.Regex.Chars)
 		v.RegexOperators += float64(f.Regex.Operators)
+		v.RegexStructural += float64(f.Regex.Structural)
+		v.RegexMaxChars = max(v.RegexMaxChars, float64(f.Regex.MaxChars))
 		v.TypeEscapes += float64(f.Escapes.Any + f.Escapes.As + f.Escapes.NonNull + f.Escapes.TSComments)
 		for _, fn := range f.Functions {
 			v.McCabeSum += float64(fn.McCabe)
 			maxM = max(maxM, fn.McCabe)
 			n++
+			if named(fn) {
+				v.NamedFunctions++
+			}
 		}
 	}
-	v.McCabeMean, v.McCabeMax = math.NaN(), math.NaN()
+	v.McCabeMean, v.McCabeMax, v.McCabeMaxShare = math.NaN(), math.NaN(), math.NaN()
 	if n > 0 {
 		v.McCabeMean = v.McCabeSum / float64(n)
 		v.McCabeMax = float64(maxM)
+		v.McCabeMaxShare = v.McCabeMax / v.McCabeSum
 	}
 	v.Duplication = math.NaN()
 	if s.Duplication.Tokens > 0 {
 		v.Duplication = float64(s.Duplication.DuplicatedTokens) / float64(s.Duplication.Tokens)
 	}
 	v.PropagationCost = PropagationCost(s.Files)
+	v.MutualRecursionMax, v.SelfRecursion = Recursion(s.Files)
 	return v
+}
+
+// Recursion measures the call graph of the named functions of the body,
+// whose vertices are the function names (functions of the same name in
+// different files are one vertex). It returns the size of the largest
+// strongly connected component of two or more vertices, and the number of
+// vertices with an edge to themselves outside such components.
+func Recursion(files []File) (mutualMax, selfOnly float64) {
+	calls := map[string][]string{}
+	for _, f := range files {
+		for _, fn := range f.Functions {
+			if named(fn) {
+				calls[fn.Name] = append(calls[fn.Name], fn.Calls...)
+			}
+		}
+	}
+	for _, scc := range components(calls) {
+		if len(scc) > 1 {
+			mutualMax = max(mutualMax, float64(len(scc)))
+			continue
+		}
+		if slices.Contains(calls[scc[0]], scc[0]) {
+			selfOnly++
+		}
+	}
+	return mutualMax, selfOnly
+}
+
+// components returns the strongly connected components of a graph given by
+// adjacency lists (Tarjan); edges to unknown vertices are ignored.
+func components(adj map[string][]string) [][]string {
+	vertices := make([]string, 0, len(adj))
+	for v := range adj {
+		vertices = append(vertices, v)
+	}
+	sort.Strings(vertices)
+	index, low, onStack := map[string]int{}, map[string]int{}, map[string]bool{}
+	var stack []string
+	var out [][]string
+	var visit func(v string)
+	visit = func(v string) {
+		index[v], low[v] = len(index), len(index)
+		stack = append(stack, v)
+		onStack[v] = true
+		for _, w := range adj[v] {
+			if _, known := adj[w]; !known {
+				continue
+			}
+			if _, seen := index[w]; !seen {
+				visit(w)
+				low[v] = min(low[v], low[w])
+			} else if onStack[w] {
+				low[v] = min(low[v], index[w])
+			}
+		}
+		if low[v] != index[v] {
+			return
+		}
+		var scc []string
+		for {
+			w := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			onStack[w] = false
+			scc = append(scc, w)
+			if w == v {
+				break
+			}
+		}
+		out = append(out, scc)
+	}
+	for _, v := range vertices {
+		if _, seen := index[v]; !seen {
+			visit(v)
+		}
+	}
+	return out
+}
+
+// named reports whether a function has a name of its own: not an anonymous
+// function and not the module's top level.
+func named(fn Function) bool {
+	return fn.Name != "<anonymous>" && fn.Name != "<module>"
 }
 
 // PropagationCost is the density of the reachability matrix of the import

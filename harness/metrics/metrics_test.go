@@ -29,7 +29,7 @@ func TestStaticValues_shouldBeUndefinedWithoutFunctionsOrTokens(t *testing.T) {
 	v := metrics.StaticValues(metrics.Static{Files: []metrics.File{file("a", nil)}})
 
 	// assert
-	if !math.IsNaN(v.McCabeMean) || !math.IsNaN(v.McCabeMax) || !math.IsNaN(v.Duplication) {
+	if !math.IsNaN(v.McCabeMean) || !math.IsNaN(v.McCabeMax) || !math.IsNaN(v.McCabeMaxShare) || !math.IsNaN(v.Duplication) {
 		t.Errorf("want NaN, got %+v", v)
 	}
 }
@@ -67,5 +67,58 @@ func TestChangeValues(t *testing.T) {
 	}
 	if math.Abs(co-1.0/3) > 1e-12 {
 		t.Errorf("co-change: want 1/3 (a-c of 3 pairs), got %v", co)
+	}
+}
+
+func TestStaticValues_shouldReportTheLargestFunctionsShareAndNamedFunctions(t *testing.T) {
+	// setup: parse (McCabe 6), two callbacks (1 each) and module code (2)
+	fns := []metrics.Function{{Name: "<module>", McCabe: 2}, {Name: "parse", McCabe: 6}, {Name: "<anonymous>", McCabe: 1}, {Name: "<anonymous>", McCabe: 1}}
+
+	// execute
+	v := metrics.StaticValues(metrics.Static{Files: []metrics.File{file("a", fns)}})
+
+	// assert
+	if v.McCabeMaxShare != 0.6 {
+		t.Errorf("max share: want 6/10, got %v", v.McCabeMaxShare)
+	}
+	if v.NamedFunctions != 1 {
+		t.Errorf("named functions: want 1 (parse), got %v", v.NamedFunctions)
+	}
+}
+
+func TestStaticValues_shouldSeparateMutualFromSelfRecursion(t *testing.T) {
+	// setup: union -> postfix -> primary -> union is a cycle across two files,
+	// and primary -> group -> union joins group to it; walk calls itself; the
+	// callback's call is not a named function's; push and parse are unknown.
+	fn := func(name string, calls ...string) metrics.Function {
+		return metrics.Function{Name: name, McCabe: 1, Calls: calls}
+	}
+	a := file("a.ts", []metrics.Function{fn("union", "postfix", "push"), fn("postfix", "primary"), fn("group", "union")})
+	b := file("b.ts", []metrics.Function{fn("primary", "union", "group"), fn("walk", "walk"), fn("<anonymous>", "parse")})
+
+	// execute
+	v := metrics.StaticValues(metrics.Static{Files: []metrics.File{a, b}})
+
+	// assert
+	if v.MutualRecursionMax != 4 {
+		t.Errorf("largest mutual SCC: want 4 (union, postfix, primary, group), got %v", v.MutualRecursionMax)
+	}
+	if v.SelfRecursion != 1 {
+		t.Errorf("self recursion: want 1 (walk), got %v", v.SelfRecursion)
+	}
+}
+
+func TestStaticValues_shouldSumStructuralRegexesAndTakeTheLongest(t *testing.T) {
+	// setup
+	a, b := file("a.ts", nil), file("b.ts", nil)
+	a.Regex.Structural, a.Regex.MaxChars = 2, 19
+	b.Regex.Structural, b.Regex.MaxChars = 1, 30
+
+	// execute
+	v := metrics.StaticValues(metrics.Static{Files: []metrics.File{a, b}})
+
+	// assert
+	if v.RegexStructural != 3 || v.RegexMaxChars != 30 {
+		t.Errorf("want 3 structural and longest 30, got %v and %v", v.RegexStructural, v.RegexMaxChars)
 	}
 }
