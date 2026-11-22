@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,11 +43,12 @@ func main() {
 	record := flag.String("record", "", "directory to record the trial in (must not exist)")
 	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	harness := flag.String("harness", ".", "harness module directory")
+	capsFile := flag.String("caps", "", "caps.json from cmd/caps (required for -phase main)")
 	samples := flag.String("samples", "", "directory of samples drawn in advance (optional; missing samples are drawn)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
-	r, err := newRun(*group, *typ, *pair, *phase, *record, *tokenFile, *harness)
+	r, err := newRun(*group, *typ, *pair, *phase, *record, *tokenFile, *harness, *capsFile)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -78,6 +80,7 @@ type run struct {
 	phase     string
 	record    string
 	token     string
+	caps      *cost.Caps // the main experiment's caps; nil in other phases
 	harness   string
 	lastStage int
 	// agentEnv holds extra environment for Claude Code; empty except in
@@ -91,7 +94,7 @@ type envFlags []string
 func (e *envFlags) String() string     { return strings.Join(*e, " ") }
 func (e *envFlags) Set(v string) error { *e = append(*e, v); return nil }
 
-func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness string) (*run, error) {
+func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness, capsFile string) (*run, error) {
 	r := &run{group: group, pair: pair, phase: phase, record: record}
 	switch group {
 	case "T", "C":
@@ -116,7 +119,18 @@ func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness st
 	case "pilot":
 		r.lastStage = 5
 	case "main":
-		return nil, fmt.Errorf("-phase main needs the caps from the pilot, which are not set yet")
+		if capsFile == "" {
+			return nil, fmt.Errorf("-phase main needs -caps")
+		}
+		b, err := os.ReadFile(capsFile)
+		if err != nil {
+			return nil, err
+		}
+		var c cost.Caps
+		if err := json.Unmarshal(b, &c); err != nil {
+			return nil, fmt.Errorf("caps: %w", err)
+		}
+		r.caps, r.lastStage = &c, stage.Count
 	default:
 		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, calibration, or main")
 	}
@@ -195,7 +209,7 @@ func (r *run) execute() (trial.Summary, error) {
 	spec := session.Spec{
 		Command: "docker", Args: r.execArgs(tr),
 		Dir: r.record, Env: append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+r.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
-		Model: model, ToolLimit: toolLimit, KillGrace: killGrace, Transcript: transcript, Stderr: stderr,
+		Prices: cost.Opus55, Model: model, ToolLimit: toolLimit, KillGrace: killGrace, Transcript: transcript, Stderr: stderr,
 		Signal: func(pgid int, sig syscall.Signal) {
 			name := map[syscall.Signal]string{syscall.SIGINT: "-INT", syscall.SIGKILL: "-KILL"}[sig]
 			_, _ = tr.Docker("exec", tr.Agent, "pkill", name, "-f", "claude --strict-mcp-config")
@@ -210,18 +224,17 @@ func (r *run) execute() (trial.Summary, error) {
 	hooks := hookClock{tr: tr}
 	cfg := trial.Config{
 		Type: r.typ, Prices: cost.Opus55,
-		Turn: spec.Run,
+		Turn: spec.RunLimited,
 		Score: func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
 			return r.score(tr, servers.Asks(), k, scope, n)
 		},
 		HookTime: hooks.since,
 		Sleep:    func(until time.Time) { time.Sleep(time.Until(until.Add(time.Minute))) },
-		Truncated: func(k int, _ cost.Cost, run time.Duration, sendBacks int) bool {
-			return cost.PilotStopped(run, sendBacks)
+		Truncated: func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
+			return r.truncated(k, spent, run, sendBacks)
 		},
-		TimeLeft: func(_ int, _ cost.Cost, run time.Duration) time.Duration {
-			return max(cost.PilotRunLimit-run, time.Second)
-		},
+		TimeLeft:  r.timeLeft,
+		TokLeft:   r.tokLeft,
 		LastStage: r.lastStage,
 		Scope: func(k int) protocol.Scope {
 			if r.phase == "pilot" && k == 5 {
@@ -378,4 +391,32 @@ func (r *run) runLimit() time.Duration {
 		return calibrationRunLimit
 	}
 	return cost.PilotRunLimit
+}
+
+// truncated decides truncation (formal-plan.md 1.11): the caps in the main
+// experiment; otherwise the run-time limit of the phase or 100 send-backs at
+// the stage (DR-079, DR-092).
+func (r *run) truncated(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
+	if r.caps != nil {
+		return r.caps.Reached(k, spent)
+	}
+	return run >= r.runLimit() || sendBacks >= cost.PilotSendBackLimit
+}
+
+// timeLeft is how long the next turn may run: until the stage's time cap in
+// the main experiment, until the phase's run-time limit otherwise.
+func (r *run) timeLeft(k int, spent cost.Cost, run time.Duration) time.Duration {
+	if r.caps != nil {
+		return max(r.caps.TimeCap(k)-spent.Time, time.Second)
+	}
+	return max(r.runLimit()-run, time.Second)
+}
+
+// tokLeft is the token cost the next turn may spend: up to the stage's token
+// cap in the main experiment, unlimited otherwise.
+func (r *run) tokLeft(k int, spent cost.Cost) float64 {
+	if r.caps != nil {
+		return r.caps.TokCap(k) - spent.Tok
+	}
+	return math.Inf(1)
 }

@@ -144,3 +144,36 @@ func TestRun_shouldNotInterruptASubagentCall(t *testing.T) {
 		t.Errorf("want a completed turn without intervention, got %+v", got)
 	}
 }
+
+func TestRunLimited_shouldStopATurnWhenItsTokenCostReachesTheLimit(t *testing.T) {
+	// setup: the stub spends 20 dollars per API call; the limit is 30, so the
+	// turn stops after the second call (the repeated first message counts once).
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+	spec.Prices = cost.Opus55
+
+	// execute
+	got, err := spec.RunLimited("", "spend", time.Minute, 30)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.TokenCapped || got.Interrupted || got.Stopped || got.Wall > 10*time.Second {
+		t.Errorf("want a turn stopped by its token cost, got %+v", got)
+	}
+}
+
+func TestRunLimited_shouldNotStopBelowTheLimit(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+	spec.Prices = cost.Opus55
+
+	// execute
+	got, err := spec.RunLimited("", "hello", time.Minute, 30)
+
+	// assert
+	if err != nil || got.TokenCapped || !got.Completed {
+		t.Errorf("want a completed turn, got %+v (%v)", got, err)
+	}
+}

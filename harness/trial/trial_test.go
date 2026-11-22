@@ -14,6 +14,7 @@ import (
 // fake records the messages sent and replays scripted turns and scores.
 type fake struct {
 	messages []string
+	maxToks  []float64
 	turns    map[int]session.Turn // by message index; default completed
 	failAt   map[int]bool         // scoring index -> counterexample
 	scorings int
@@ -24,9 +25,10 @@ func (f *fake) config(truncated trial.Truncated) trial.Config {
 	return trial.Config{
 		Type:   stage.TypeA,
 		Prices: cost.Prices{Input: 1e6},
-		Turn: func(sid, msg string, _ time.Duration) (session.Turn, error) {
+		Turn: func(sid, msg string, _ time.Duration, maxTok float64) (session.Turn, error) {
 			i := len(f.messages)
 			f.messages = append(f.messages, msg)
+			f.maxToks = append(f.maxToks, maxTok)
 			t, ok := f.turns[i]
 			if !ok {
 				t = session.Turn{Completed: true}
@@ -48,6 +50,7 @@ func (f *fake) config(truncated trial.Truncated) trial.Config {
 		Sleep:     func(until time.Time) { f.slept = append(f.slept, until) },
 		Truncated: truncated,
 		TimeLeft:  func(int, cost.Cost, time.Duration) time.Duration { return time.Hour },
+		TokLeft:   func(_ int, spent cost.Cost) float64 { return 100 - spent.Tok },
 		LastStage: stage.Count,
 		Scope:     protocol.ScopeOf,
 		Log:       func(trial.Entry) error { return nil },
@@ -203,5 +206,37 @@ func TestRun_shouldFailAfterThreeResends(t *testing.T) {
 	// assert
 	if err == nil || len(f.messages) != 4 {
 		t.Errorf("want a harness fault after the request and 3 resends, got %v after %d messages", err, len(f.messages))
+	}
+}
+
+func TestRun_shouldPassTheTokenBudgetLeftAtTheStage(t *testing.T) {
+	// setup: every turn costs 1 dollar; the first stage is sent back once.
+	f := &fake{failAt: map[int]bool{0: true}}
+
+	// execute
+	_, err := f.config(never).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.maxToks[0] != 100 || f.maxToks[1] != 99 || f.maxToks[2] != 100 {
+		t.Errorf("want 100, 99 (second turn of stage 1), 100 (stage 2), got %v", f.maxToks[:3])
+	}
+}
+
+func TestRun_shouldTruncateATurnStoppedAtTheTokenCap(t *testing.T) {
+	// setup: the first turn is stopped at the token cap; nothing else truncates.
+	f := &fake{turns: map[int]session.Turn{0: {TokenCapped: true}}}
+
+	// execute
+	sum, err := f.config(never).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != stage.FirstJSDoc || sum.Resends != 0 || len(f.messages) != 1 {
+		t.Errorf("want truncation at the first stage without resending, got %+v after %d messages", sum, len(f.messages))
 	}
 }

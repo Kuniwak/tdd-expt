@@ -15,7 +15,8 @@ import (
 
 // RunTurn runs one turn: it sends the message, resuming the session if
 // sessionID is not empty, and stops the turn after maxWall.
-type RunTurn func(sessionID, message string, maxWall time.Duration) (session.Turn, error)
+// It also stops the turn once the turn's token cost reaches maxTok dollars.
+type RunTurn func(sessionID, message string, maxWall time.Duration, maxTok float64) (session.Turn, error)
 
 // ScoreTurn scores the implementation at the end of a turn at stage k; n
 // counts the scorings at that stage so far (formal-plan.md 1.5, seeds).
@@ -26,6 +27,11 @@ type HookTime func() time.Duration
 
 // Sleep waits until the time.
 type Sleep func(until time.Time)
+
+// TokLeft returns the token cost in dollars the next turn at stage k may
+// spend before the stage reaches its cap (formal-plan.md 1.11), or +Inf
+// without a cap.
+type TokLeft func(k int, spent cost.Cost) float64
 
 // TimeLeft returns how long the next turn at stage k may run before the trial
 // is truncated, so that cost is also watched during a turn (formal-plan.md 1.11).
@@ -47,6 +53,7 @@ type Config struct {
 	Sleep     Sleep
 	Truncated Truncated
 	TimeLeft  TimeLeft
+	TokLeft   TokLeft
 	// LastStage ends the trial when the stage is passed: 3 in the shakedown,
 	// 5 in the pilot, stage.Count in the main experiment (formal-plan.md 3.1).
 	LastStage int
@@ -106,14 +113,14 @@ func (c Config) Run() (Summary, error) {
 	var run time.Duration
 	failures := 0
 	for {
-		turn, err := c.Turn(sid, msg, c.TimeLeft(k, sum.PerStage[k], run))
+		turn, err := c.Turn(sid, msg, c.TimeLeft(k, sum.PerStage[k], run), c.TokLeft(k, sum.PerStage[k]))
 		if err != nil {
 			return sum, err
 		}
 		sid = turn.SessionID
 		e := Entry{Stage: k, Message: msg, Turn: turn}
 		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime()}.Cost()}
-		incomplete := !turn.Completed && !turn.Interrupted && !turn.Stopped && turn.LimitedUntil == nil
+		incomplete := !turn.Completed && !turn.Interrupted && !turn.Stopped && !turn.TokenCapped && turn.LimitedUntil == nil
 		if incomplete {
 			// Claude Code ended the turn with an error: send the same message
 			// again, whatever the error, as a user would. The turn's time is
@@ -124,7 +131,9 @@ func (c Config) Run() (Summary, error) {
 		}
 		sum.PerStage[k] = sum.PerStage[k].Add(e.Cost)
 		run += e.Cost.Time
-		if c.Truncated(k, sum.PerStage[k], run, sum.SendBacks[k]) {
+		// A turn stopped at the token cap truncates the trial even if the
+		// final usage came in below the running estimate.
+		if turn.TokenCapped || c.Truncated(k, sum.PerStage[k], run, sum.SendBacks[k]) {
 			sum.Outcome, sum.Stage = TruncatedAt, k
 			return sum, c.Log(e)
 		}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -20,6 +21,9 @@ import (
 
 // Spec configures how turns are run. Every field is required.
 type Spec struct {
+	// Prices convert the turn's running token usage into its cost for the
+	// limit of RunLimited.
+	Prices cost.Prices
 	// Command and Args start Claude Code; the turn's flags are appended.
 	Command string
 	Args    []string
@@ -63,6 +67,8 @@ type Turn struct {
 	Completed bool
 	// Stopped is true when the harness stopped the turn at its time limit.
 	Stopped bool
+	// TokenCapped is true when RunLimited stopped the turn at its token limit.
+	TokenCapped bool
 	// Error describes why Claude Code ended the turn with an error, as
 	// "<terminal reason>: <API error>", or is empty.
 	Error string
@@ -80,6 +86,14 @@ type ToolCall struct {
 // Run sends the message, resuming the session if sessionID is not empty, and
 // waits until the turn ends or runs for maxWall, when it is stopped.
 func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error) {
+	return s.RunLimited(sessionID, message, maxWall, math.Inf(1))
+}
+
+// RunLimited is Run that also stops the turn once its token cost, summed over
+// the API calls the stream reports so far, reaches maxTok dollars at Prices
+// (formal-plan.md 1.11: the cap applies in the middle of a turn). The usage
+// of the result event, which arrives after the stop, stays the turn's usage.
+func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTok float64) (Turn, error) {
 	if s.Env == nil || s.Transcript == nil || s.Stderr == nil || s.Signal == nil || s.ToolLimit <= 0 || s.KillGrace <= 0 || s.Model == "" {
 		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, Signal, ToolLimit, KillGrace, and Model are required")
 	}
@@ -106,6 +120,10 @@ func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	}}
 	stop := w.start()
+	b := &budget{limit: maxTok, prices: s.Prices, seen: map[string]cost.Tokens{}, exceed: func() {
+		s.Signal(pgid, syscall.SIGINT)
+		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
+	}}
 	var stopped bool
 	var stoppedMu sync.Mutex
 	deadline := time.AfterFunc(maxWall, func() {
@@ -115,7 +133,8 @@ func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error
 		s.Signal(pgid, syscall.SIGINT)
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	})
-	turn, readErr := read(stdout, s.Transcript, &w)
+	turn, readErr := read(stdout, s.Transcript, &w, b)
+	turn.TokenCapped = b.capped
 	deadline.Stop()
 	stop()
 	stoppedMu.Lock()
@@ -142,6 +161,16 @@ type event struct {
 	TerminalReason string `json:"terminal_reason"`
 	APIError       string `json:"api_error"`
 	Message        struct {
+		ID    string `json:"id"`
+		Usage *struct {
+			InputTokens   int64 `json:"input_tokens"`
+			OutputTokens  int64 `json:"output_tokens"`
+			CacheRead     int64 `json:"cache_read_input_tokens"`
+			CacheCreation struct {
+				Ephemeral5m int64 `json:"ephemeral_5m_input_tokens"`
+				Ephemeral1h int64 `json:"ephemeral_1h_input_tokens"`
+			} `json:"cache_creation"`
+		} `json:"usage"`
 		Content []struct {
 			Type      string          `json:"type"`
 			ID        string          `json:"id"`
@@ -167,7 +196,7 @@ type event struct {
 	} `json:"model_usage_since_last_result"`
 }
 
-func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
+func read(r io.Reader, transcript io.Writer, w *watch, b *budget) (Turn, error) {
 	var t Turn
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
@@ -185,16 +214,20 @@ func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
 		}
 		switch e.Type {
 		case "assistant":
-			for _, b := range e.Message.Content {
-				if b.Type == "tool_use" {
-					t.ToolCalls = append(t.ToolCalls, ToolCall{ID: b.ID, Name: b.Name, Input: b.Input})
+			for _, c := range e.Message.Content {
+				if c.Type == "tool_use" {
+					t.ToolCalls = append(t.ToolCalls, ToolCall{ID: c.ID, Name: c.Name, Input: c.Input})
 					// A subagent call stays open while the subagent works; the
 					// limit applies to the tool calls inside it, which the
 					// transcript also carries.
-					if !subagentTools[b.Name] {
-						w.opened(b.ID)
+					if !subagentTools[c.Name] {
+						w.opened(c.ID)
 					}
 				}
+			}
+			if u := e.Message.Usage; u != nil && e.Message.ID != "" {
+				b.add(e.Message.ID, cost.Tokens{Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheRead,
+					CacheWrite5m: u.CacheCreation.Ephemeral5m, CacheWrite1h: u.CacheCreation.Ephemeral1h})
 			}
 		case "user":
 			for _, b := range e.Message.Content {
@@ -223,6 +256,32 @@ func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
 		}
 	}
 	return t, sc.Err()
+}
+
+// budget stops the turn when its running token cost reaches the limit. The
+// stream repeats a message's usage on every event of the message, so the
+// usage is kept per message id.
+type budget struct {
+	limit  float64
+	prices cost.Prices
+	seen   map[string]cost.Tokens
+	capped bool
+	exceed func()
+}
+
+func (b *budget) add(id string, t cost.Tokens) {
+	b.seen[id] = t
+	if b.capped {
+		return
+	}
+	total := 0.0
+	for _, u := range b.seen {
+		total += u.Cost(b.prices)
+	}
+	if total >= b.limit {
+		b.capped = true
+		b.exceed()
+	}
 }
 
 // subagentTools are the tools that start a subagent.

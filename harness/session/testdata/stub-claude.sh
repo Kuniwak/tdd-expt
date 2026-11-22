@@ -17,6 +17,18 @@ case "$msg" in
     sleep 30 &
     wait
     ;;
+  spend)
+    # Two API calls of 1,000,000 output tokens each (20 dollars each at the
+    # Opus 5.5 price); the first message repeats with the same id, as stream
+    # events of one message do. Then a long tool call.
+    u='"usage":{"input_tokens":0,"output_tokens":1000000,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0}}'
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"id\":\"m1\",$u,\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}}"
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"id\":\"m1\",$u,\"content\":[{\"type\":\"text\",\"text\":\"b\"}]}}"
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"id\":\"m2\",$u,\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{}}]}}"
+    trap 'exit 0' INT
+    sleep 30 &
+    wait
+    ;;
   subagent)
     echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"a1\",\"name\":\"Agent\",\"input\":{}}]}}"
     sleep 2
