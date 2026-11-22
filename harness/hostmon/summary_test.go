@@ -209,10 +209,11 @@ func TestSummarize_shouldMarkARowInTheIntervalThatReaches90PercentOfTheAllocatio
 		has     bool
 		pct     float64
 	}{
-		"exactly 90%":   {hostmon.Sample{Epoch: 10, DockerMemMiB: 900, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true}, true, true, 90},
-		"short of 90%":  {hostmon.Sample{Epoch: 10, DockerMemMiB: 899.9, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true}, false, true, 89.99},
-		"no allocation": {hostmon.Sample{Epoch: 10, DockerMemMiB: 5000, HasDockerMem: true}, false, false, 0},
-		"no docker sum": {hostmon.Sample{Epoch: 10, VMMemTotalMiB: 1000, HasVMMemTotal: true}, false, false, 0},
+		"exactly 90%":       {hostmon.Sample{Epoch: 10, DockerMemMiB: 900, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true}, true, true, 90},
+		"short of 90%":      {hostmon.Sample{Epoch: 10, DockerMemMiB: 899.9, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true}, false, true, 89.99},
+		"no allocation":     {hostmon.Sample{Epoch: 10, DockerMemMiB: 5000, HasDockerMem: true}, false, false, 0},
+		"a zero allocation": {hostmon.Sample{Epoch: 10, DockerMemMiB: 100, HasDockerMem: true, HasVMMemTotal: true}, false, false, 0},
+		"no docker sum":     {hostmon.Sample{Epoch: 10, VMMemTotalMiB: 1000, HasVMMemTotal: true}, false, false, 0},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
