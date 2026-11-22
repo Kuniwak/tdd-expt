@@ -44,12 +44,15 @@ func main() {
 	record := flag.String("record", "", "directory to record the trial in (must not exist)")
 	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	harness := flag.String("harness", ".", "harness module directory")
+	var agentEnv envFlags
+	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
 	r, err := newRun(*group, *typ, *pair, *phase, *record, *tokenFile, *harness)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
 	}
+	r.agentEnv = agentEnv
 	sum, err := r.execute()
 	if werr := r.writeJSON("summary.json", map[string]any{"summary": sum, "error": errString(err)}); werr != nil && err == nil {
 		err = werr
@@ -77,7 +80,15 @@ type run struct {
 	token     string
 	harness   string
 	lastStage int
+	// agentEnv holds extra environment for Claude Code; empty except in
+	// accelerated fault injection.
+	agentEnv []string
 }
+
+type envFlags []string
+
+func (e *envFlags) String() string     { return strings.Join(*e, " ") }
+func (e *envFlags) Set(v string) error { *e = append(*e, v); return nil }
 
 func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness string) (*run, error) {
 	r := &run{group: group, pair: pair, phase: phase, record: record}
@@ -175,7 +186,7 @@ func (r *run) execute() (trial.Summary, error) {
 	}
 	defer transcript.Close()
 	spec := session.Spec{
-		Command: "docker", Args: []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config"},
+		Command: "docker", Args: r.execArgs(tr),
 		Dir: r.record, Env: append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+r.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
 		Model: model, ToolLimit: toolLimit, KillGrace: killGrace, Transcript: transcript, Stderr: stderr,
 		Signal: func(pgid int, sig syscall.Signal) {
@@ -322,4 +333,14 @@ func (r *run) collect(tr *env.Trial) {
 		_ = os.WriteFile(r.path("npm-proxy.log"), []byte(logs), 0o644)
 	}
 	_ = tr.Down()
+}
+
+// execArgs returns the docker exec arguments that start Claude Code in the
+// agent's container.
+func (r *run) execArgs(tr *env.Trial) []string {
+	args := []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN"}
+	for _, kv := range r.agentEnv {
+		args = append(args, "-e", kv)
+	}
+	return append(args, tr.Agent, "claude", "--strict-mcp-config")
 }

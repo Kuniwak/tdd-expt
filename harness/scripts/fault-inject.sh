@@ -12,11 +12,12 @@ go build -o "$bin" ./cmd/runtrial || exit 1
 classify() { go run ./cmd/classify "$1"; }
 pass=0 fail=0
 
-start() { # start <record dir>
-  "$bin" -group C -type a -pair 99 -phase shakedown -record "$1" -token-file "$token" -harness . > "$1.out" 2>&1 &
+start() { # start <record dir> [extra runtrial flags]
+  local d=$1; shift
+  "$bin" "$@" -group C -type a -pair 99 -phase shakedown -record "$d" -token-file "$token" -harness . > "$d.out" 2>&1 &
   pid=$!
   for _ in $(seq 1 300); do
-    [ -s "$1/transcript.jsonl" ] && [ -f "$1/containers.json" ] && return 0
+    [ -s "$d/transcript.jsonl" ] && [ -f "$d/containers.json" ] && return 0
     kill -0 "$pid" 2>/dev/null || return 1
     sleep 1
   done
@@ -33,7 +34,10 @@ expect() { # expect <scenario> <record dir> <wanted class>
 
 d=$runs/fault-container-kill; start "$d" && docker kill "$(name "$d" agent)" >/dev/null; expect container-kill "$d" harness
 d=$runs/fault-oracle-crash; start "$d" && pkill -KILL -P "$pid" -f "Closure.java"; expect oracle-crash "$d" harness
-d=$runs/fault-network-cut; start "$d" && docker kill "$(name "$d" net)" >/dev/null; expect network-cut "$d" harness
+# Claude Code retries API errors for long; this scenario lowers its retries
+# and timeout so that it gives up soon (accelerated test). The harness path
+# after it gives up is the same as with the default settings.
+d=$runs/fault-network-cut; start "$d" -agent-env CLAUDE_CODE_MAX_RETRIES=1 -agent-env API_TIMEOUT_MS=10000 && docker kill "$(name "$d" net)" >/dev/null; expect network-cut "$d" harness
 d=$runs/fault-log-write; start "$d" && { while [ ! -f "$d/turns.jsonl" ]; do sleep 1; done; chmod 444 "$d/turns.jsonl"; }; expect log-write "$d" harness
 
 # Harness-side disk exhaustion: the record lives on a 3 MB volume.
