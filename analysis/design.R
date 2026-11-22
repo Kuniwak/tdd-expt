@@ -1,57 +1,80 @@
-# Within-pair comparison of the design metrics (formal-plan.md 3.7, DR-036,
-# DR-037): per metric the better trial wins, per family the trial winning
-# more metrics wins, the stage score is (families won by T) - (families won
-# by C), and the pair's summary is the score at the last stage both trials
-# completed, tested by a sign test over pairs.
+# Design metrics (formal-plan.md 3.7 and 2.8, DR-102).
 #
-# Input: one data frame per trial (read_trial) with a row per completed stage and a column
-# per metric, as harness/cmd/metrics writes (design.tsv), plus the F5 columns
-# Coverage, Quality, Fragility when measured (NA otherwise).
-
-# Families and the direction in which each metric is better.
-families <- list(
-  F1 = c(SLOC = -1, McCabeSum = -1, McCabeMean = -1, McCabeMax = -1, RegexCount = -1, RegexChars = -1, RegexOperators = -1),
-  F2 = c(TouchedFiles = -1, TouchedFunctions = -1, Rework = -1, CoChange = -1, PropagationCost = -1),
-  F3 = c(Duplication = -1),
-  F4 = c(TypeEscapes = -1),
-  F5 = c(Coverage = 1, Quality = 1, Fragility = -1)
-)
-
-# +1 when T wins the metric, -1 when C wins, 0 for a tie or when either is NA.
-metric_win <- function(t, c, direction) {
-  if (is.na(t) || is.na(c) || t == c) return(0)
-  if ((t - c) * direction > 0) 1 else -1
-}
-
-# The score of one stage from the rows of T and C at that stage.
-stage_score <- function(t_row, c_row) {
-  fam <- vapply(families, function(f) {
-    wins <- vapply(names(f), function(m) metric_win(t_row[[m]] %||% NA, c_row[[m]] %||% NA, f[[m]]), numeric(1))
-    sign(sum(wins))
-  }, numeric(1))
-  sum(fam)
-}
+# 3.7: every metric is reported as values, without wins and losses: the
+# within-pair difference (log ratio T/C or T - C), every pair as a point,
+# its course over the stages, and the median with a pair bootstrap 95%
+# interval, at the last stage both trials reached and at the milestones.
+# 2.8: whether a metric at the end of stage k predicts the per-stage cost
+# of stages k+1..k+5 (exploratory, observational).
+#
+# Input: per trial, design.tsv of harness/cmd/metrics (a row per completed
+# stage, a column per metric) and testability.jsonl (F5); the cost TSV of
+# harness/cmd/dataset for 2.8.
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
-# The pair's summary: the score at the last stage both trials completed.
-pair_score <- function(t, c) {
-  common <- intersect(t$stage, c$stage)
-  if (length(common) == 0) return(NA)
-  k <- max(common)
-  stage_score(t[t$stage == k, , drop = FALSE], c[c$stage == k, , drop = FALSE])
+# How the within-pair difference of each metric is taken (assumption G49):
+#   ratio: log(T / C), for sizes that are positive whenever defined;
+#   count: log((T + 1) / (C + 1)), for counts and sizes that can be 0;
+#   diff:  T - C, for shares, rates and steps that can be negative.
+metric_kinds <- c(
+  # F1
+  SLOC = "ratio", McCabeSum = "ratio", McCabeMean = "ratio", McCabeMax = "ratio",
+  RegexCount = "count", RegexChars = "count", RegexOperators = "count",
+  McCabeMaxShare = "diff", RegexStructural = "count", RegexMaxChars = "count",
+  # F2
+  TouchedFiles = "count", TouchedFunctions = "count", Rework = "diff", CoChange = "diff",
+  PropagationCost = "diff", TouchedFunctionShare = "diff", McCabeMaxGrowth = "diff", McCabeMaxGrowthPos = "count",
+  # F3, F4
+  Duplication = "diff", TypeEscapes = "count",
+  # Shape of the code
+  NamedFunctions = "count", MutualRecursionMax = "count", SelfRecursion = "count", NewFunctionLines = "diff",
+  # Test units against named functions
+  TestFiles = "count", TestSuites = "count", TestCases = "count",
+  TestFilesGrowth = "diff", TestSuitesGrowth = "diff", TestCasesGrowth = "diff", NamedFunctionsGrowth = "diff",
+  # F5
+  Coverage = "diff", Quality = "diff", Fragility = "diff"
+)
+
+# Metrics measured on the change of a stage, also reported as their mean
+# over stages 2..k (audit 8, assumption G49) under the name <metric>_mean.
+change_metrics <- c("TouchedFiles", "TouchedFunctions", "TouchedFunctionShare", "Rework", "NewFunctionLines",
+                    "McCabeMaxGrowth", "TestFilesGrowth", "TestSuitesGrowth", "TestCasesGrowth", "NamedFunctionsGrowth")
+
+all_kinds <- c(metric_kinds, setNames(metric_kinds[change_metrics], paste0(change_metrics, "_mean")))
+
+# The milestones of formal-plan.md 1.2 (recomputed when stages are cut, 3.5).
+milestones <- c(19, 28, 32, 41, 42, 43)
+
+# The within-pair difference of one metric; NA when either value is NA or
+# outside the kind's domain.
+pair_diff <- function(t, c, kind) {
+  bad <- is.na(t) | is.na(c)
+  out <- switch(kind,
+    ratio = { bad <- bad | t <= 0 | c <= 0; log(t / c) },
+    count = { bad <- bad | t < 0 | c < 0; log((t + 1) / (c + 1)) },
+    diff = t - c,
+    stop("unknown kind: ", kind))
+  out[bad] <- NA_real_
+  out
 }
 
-# Two-sided sign test over pairs; ties (0) are dropped.
-sign_test <- function(scores) {
-  s <- scores[!is.na(scores) & scores != 0]
-  if (length(s) == 0) return(list(n = 0, positive = 0, p = 1))
-  b <- binom.test(sum(s > 0), length(s), 0.5)
-  list(n = length(s), positive = sum(s > 0), p = b$p.value)
+# Adds <metric>_mean: the mean of the metric over stages 2..k (NA values
+# dropped; NA when none is left).
+with_means <- function(d) {
+  d <- d[order(d$stage), , drop = FALSE]
+  for (m in intersect(change_metrics, names(d))) {
+    d[[paste0(m, "_mean")]] <- vapply(d$stage, function(k) {
+      x <- d[[m]][d$stage >= 2 & d$stage <= k]
+      x <- x[!is.na(x)]
+      if (length(x) == 0) NA_real_ else mean(x)
+    }, numeric(1))
+  }
+  d
 }
 
-# The F5 rates of one trial from testability.jsonl (assumptions-goal2.md G9 to
-# G11): Coverage = branches covered / total, Quality = agreed / judged calls,
+# The F5 rates of one trial from testability.jsonl (assumptions G9 to G11):
+# Coverage = branches covered / total, Quality = agreed / judged calls,
 # Fragility = broken / passing tests. The last line of a stage wins; a rate
 # without a measurement or a denominator is NA.
 f5_rates <- function(path) {
@@ -71,22 +94,206 @@ f5_rates <- function(path) {
   out[!duplicated(out$stage, fromLast = TRUE), ]
 }
 
-# One trial's rows for stage_score: design.tsv of harness/cmd/metrics with
-# the F5 columns joined by stage.
+# One trial's rows: design.tsv with the F5 columns joined by stage and the
+# stage means of the change metrics.
 read_trial <- function(dir) {
   d <- read.delim(file.path(dir, "design.tsv"), na.strings = "NA")
   d$stage <- as.integer(d$stage)
   m <- merge(d, f5_rates(file.path(dir, "testability.jsonl")), by = "stage", all.x = TRUE)
-  m[order(m$stage), ]
+  with_means(m[order(m$stage), ])
 }
 
-# The pair scores of the accepted pairs of a runs directory (done.txt lines
-# "<pair> <type> <attempt>").
-pair_scores <- function(runs) {
+# The trials of the accepted pairs of a runs directory (done.txt lines
+# "<pair> <type> <attempt>"), stacked with pair, type, group (1 = T) and
+# trial ("<pair>-T" or "<pair>-C", as harness/cmd/dataset names them).
+read_design <- function(runs) {
   done <- read.table(file.path(runs, "done.txt"), col.names = c("pair", "type", "attempt"), colClasses = "character")
-  done$score <- vapply(seq_len(nrow(done)), function(i) {
-    dir <- file.path(runs, paste0("pair", done$pair[i]), done$attempt[i])
-    pair_score(read_trial(file.path(dir, "T")), read_trial(file.path(dir, "C")))
-  }, numeric(1))
-  done[, c("pair", "type", "score")]
+  rows <- list()
+  for (i in seq_len(nrow(done))) for (g in c("T", "C")) {
+    d <- read_trial(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i], g))
+    d$pair <- done$pair[i]; d$type <- done$type[i]; d$group <- as.integer(g == "T"); d$trial <- paste0(done$pair[i], "-", g)
+    rows[[length(rows) + 1]] <- d
+  }
+  cols <- unique(unlist(lapply(rows, names)))
+  do.call(rbind, lapply(rows, function(d) { for (m in setdiff(cols, names(d))) d[[m]] <- NA; d[cols] }))
+}
+
+# The within-pair differences of every metric at every stage both trials of
+# a pair completed: pair, type, stage, metric, T, C, diff.
+stage_diffs <- function(design) {
+  metrics <- intersect(names(all_kinds), names(design))
+  out <- list()
+  for (p in unique(design$pair)) {
+    t <- design[design$pair == p & design$group == 1, , drop = FALSE]
+    c <- design[design$pair == p & design$group == 0, , drop = FALSE]
+    common <- sort(intersect(t$stage, c$stage))
+    if (length(common) == 0) next
+    t <- t[match(common, t$stage), , drop = FALSE]; c <- c[match(common, c$stage), , drop = FALSE]
+    for (m in metrics) out[[length(out) + 1]] <- data.frame(
+      pair = p, type = t$type[1], stage = common, metric = m, T = t[[m]], C = c[[m]],
+      diff = pair_diff(t[[m]], c[[m]], all_kinds[[m]]), stringsAsFactors = FALSE)
+  }
+  do.call(rbind, out)
+}
+
+# The differences at the time points of 3.7: "last" (the last stage both
+# trials completed, per pair) and each milestone both completed ("M19", ...).
+point_diffs <- function(sd, points = milestones) {
+  last <- do.call(rbind, lapply(split(sd, sd$pair), function(s) s[s$stage == max(s$stage), , drop = FALSE]))
+  last$point <- "last"
+  at <- sd[sd$stage %in% points, , drop = FALSE]
+  at$point <- if (nrow(at) > 0) paste0("M", at$stage) else character(0)
+  rbind(last, at)
+}
+
+# The median of the differences and its pair bootstrap percentile interval.
+# NA differences are left out; n is the number of pairs used.
+median_interval <- function(x, B = 1000, level = 0.95) {
+  x <- x[!is.na(x)]
+  if (length(x) == 0) return(c(n = 0, median = NA, lo = NA, hi = NA))
+  boot <- vapply(seq_len(B), function(b) median(sample(x, length(x), replace = TRUE)), numeric(1))
+  q <- quantile(boot, c((1 - level) / 2, (1 + level) / 2), names = FALSE)
+  c(n = length(x), median = median(x), lo = q[1], hi = q[2])
+}
+
+# The table of 3.7: one row per metric and time point.
+design_summary <- function(pd, B = 1000, seed = 1) {
+  set.seed(seed)
+  keys <- unique(pd[, c("metric", "point")])
+  out <- do.call(rbind, lapply(seq_len(nrow(keys)), function(i) {
+    x <- pd$diff[pd$metric == keys$metric[i] & pd$point == keys$point[i]]
+    s <- median_interval(x, B)
+    data.frame(metric = keys$metric[i], kind = all_kinds[[keys$metric[i]]], point = keys$point[i],
+               n = s[["n"]], median = s[["median"]], lo = s[["lo"]], hi = s[["hi"]], stringsAsFactors = FALSE)
+  }))
+  out[order(match(out$metric, names(all_kinds)), out$point != "last", out$point), ]
+}
+
+# The figures of 3.7, one page per metric: every pair's difference at each
+# time point with the median and interval, and every pair's course over the
+# stages with the median of the stage.
+plot_design <- function(sd, pd, summary, file) {
+  pdf(file, width = 11, height = 4.5)
+  on.exit(dev.off())
+  for (m in intersect(names(all_kinds), unique(sd$metric))) {
+    par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+    label <- switch(all_kinds[[m]], ratio = "log(T / C)", count = "log((T + 1) / (C + 1))", diff = "T - C")
+    p <- pd[pd$metric == m, ]
+    pts <- unique(c("last", paste0("M", milestones)))
+    pts <- pts[pts %in% p$point]
+    if (length(pts) > 0 && any(!is.na(p$diff))) {
+      x <- match(p$point, pts)
+      plot(jitter(x, 0.3), p$diff, xaxt = "n", xlim = c(0.5, length(pts) + 0.5), xlab = "", ylab = label, main = m, pch = 16, col = "#2a78d680")
+      axis(1, seq_along(pts), pts)
+      abline(h = 0, col = "grey")
+      s <- summary[summary$metric == m, ]
+      for (j in seq_along(pts)) {
+        r <- s[s$point == pts[j], ]
+        if (nrow(r) == 1 && !is.na(r$median)) { segments(j, r$lo, j, r$hi, lwd = 2); points(j, r$median, pch = 18, cex = 2) }
+      }
+    } else plot.new()
+    q <- sd[sd$metric == m & !is.na(sd$diff), ]
+    if (nrow(q) > 0) {
+      plot(range(q$stage), range(q$diff), type = "n", xlab = "stage", ylab = label, main = paste(m, "by stage"))
+      abline(h = 0, col = "grey")
+      for (pr in unique(q$pair)) { s <- q[q$pair == pr, ]; lines(s$stage, s$diff, col = "#eb683460") }
+      med <- tapply(q$diff, q$stage, median)
+      lines(as.numeric(names(med)), med, lwd = 3)
+    } else plot.new()
+  }
+  invisible(file)
+}
+
+# ---- 2.8: does a metric predict the cost of the next five stages? ----
+
+# The metric's value as a predictor: log for ratio, log(x + 1) for count,
+# as is for diff (assumption G50).
+predictor_value <- function(x, kind) {
+  switch(kind, ratio = ifelse(x > 0, log(x), NA_real_), count = ifelse(x >= 0, log(x + 1), NA_real_), diff = x)
+}
+
+# Rows of 2.8 for one design metric and one cost metric: a row per trial and
+# stage k in first..(n - 5) where the metric is defined at the end of k;
+# y is the mean log per-stage cost of the observed stages among k+1..k+5 (a
+# truncated stage enters at its lower bound; assumption G50), complete is
+# TRUE when all five are observed and none is truncated, and now is the log
+# cost of stage k. x is standardized over the rows.
+prediction_data <- function(design, cost, metric, cost_metric, n = 43, first = 4, window = 5) {
+  cs <- cost[cost$metric == cost_metric, ]
+  key <- paste(cs$trial, cs$stage)
+  d <- design[!is.na(design[[metric]]) & design$stage >= first & design$stage <= n - window, ]
+  rows <- lapply(seq_len(nrow(d)), function(i) {
+    future <- match(paste(d$trial[i], d$stage[i] + seq_len(window)), key)
+    future <- future[!is.na(future)]
+    if (length(future) == 0) return(NULL)
+    now <- match(paste(d$trial[i], d$stage[i]), key)
+    data.frame(pair = d$pair[i], trial = d$trial[i], group = d$group[i], stage = d$stage[i],
+               x = predictor_value(d[[metric]][i], all_kinds[[metric]]),
+               y = mean(log(cs$cost[future])),
+               complete = length(future) == window && all(cs$cens[future] == 0),
+               now = if (is.na(now)) NA_real_ else log(cs$cost[now]), stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  if (is.null(out)) return(NULL)
+  out <- out[!is.na(out$x), ]
+  if (nrow(out) < 3 || sd(out$x) == 0) return(NULL)
+  out$x <- (out$x - mean(out$x)) / sd(out$x)
+  out
+}
+
+# The coefficient of x in y ~ x + stage (fixed) + group (fixed) + pair
+# (random), by nlme; adjust_now adds the cost of stage k (sensitivity).
+# Falls back to the same model without the pair effect when lme fails, and
+# returns NA when that fails too.
+prediction_coef <- function(d, adjust_now = FALSE) {
+  if (adjust_now) d <- d[!is.na(d$now), ]
+  f <- if (adjust_now) y ~ x + now + factor(stage) + group else y ~ x + factor(stage) + group
+  if (length(unique(d$stage)) < 2) f <- update(f, . ~ . - factor(stage))
+  if (length(unique(d$group)) < 2) f <- update(f, . ~ . - group)
+  fit <- tryCatch(nlme::lme(f, random = ~ 1 | pair, data = d, method = "ML"), error = function(e) NULL)
+  if (!is.null(fit)) return(nlme::fixef(fit)[["x"]])
+  fit <- tryCatch(lm(f, data = d), error = function(e) NULL)
+  if (is.null(fit) || is.na(coef(fit)[["x"]])) NA_real_ else coef(fit)[["x"]]
+}
+
+# Resamples pairs with replacement; a pair drawn twice gets distinct ids.
+resample_pair_rows <- function(d) {
+  pairs <- unique(d$pair)
+  drawn <- sample(pairs, length(pairs), replace = TRUE)
+  do.call(rbind, lapply(seq_along(drawn), function(i) { s <- d[d$pair == drawn[i], ]; s$pair <- paste0(s$pair, "#", i); s }))
+}
+
+# The estimate and its pair bootstrap percentile interval.
+prediction_estimate <- function(d, B = 1000, adjust_now = FALSE) {
+  est <- prediction_coef(d, adjust_now)
+  boot <- vapply(seq_len(B), function(b) prediction_coef(resample_pair_rows(d), adjust_now), numeric(1))
+  ok <- boot[!is.na(boot)]
+  q <- if (length(ok) > 0) quantile(ok, c(0.025, 0.975), names = FALSE) else c(NA, NA)
+  c(estimate = est, lo = q[1], hi = q[2], failed = sum(is.na(boot)), rows = nrow(d), pairs = length(unique(d$pair)))
+}
+
+# The table of 2.8: one row per design metric, cost metric and fit
+# (primary; complete windows only; adjusted for the cost of stage k),
+# ordered by the absolute primary estimate within each cost metric.
+prediction_table <- function(design, cost, metrics = intersect(names(all_kinds), names(design)), n = 43, B = 1000, seed = 1) {
+  set.seed(seed)
+  out <- list()
+  for (cm in c("tok", "time")) for (m in metrics) {
+    d <- prediction_data(design, cost, m, cm, n = n)
+    if (is.null(d)) next
+    fits <- list(primary = list(d, FALSE), complete = list(d[d$complete, ], FALSE), adjusted = list(d, TRUE))
+    for (f in names(fits)) {
+      dd <- fits[[f]][[1]]
+      e <- if (nrow(dd) >= 3) prediction_estimate(dd, B, fits[[f]][[2]]) else c(estimate = NA, lo = NA, hi = NA, failed = NA, rows = nrow(dd), pairs = length(unique(dd$pair)))
+      out[[length(out) + 1]] <- data.frame(cost = cm, metric = m, fit = f, t(e), stringsAsFactors = FALSE)
+    }
+  }
+  tab <- do.call(rbind, out)
+  if (is.null(tab)) return(NULL)
+  primary <- tab[tab$fit == "primary", c("cost", "metric", "estimate")]
+  tab$rank_key <- -abs(primary$estimate[match(paste(tab$cost, tab$metric), paste(primary$cost, primary$metric))])
+  tab <- tab[order(tab$cost, tab$rank_key, tab$metric, match(tab$fit, c("primary", "complete", "adjusted"))), ]
+  tab$rank_key <- NULL
+  rownames(tab) <- NULL
+  tab
 }
