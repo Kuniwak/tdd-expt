@@ -2,6 +2,7 @@ package sample_test
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,5 +86,58 @@ func TestDraw_shouldFailWhenNoValidInputExists(t *testing.T) {
 	// assert
 	if err == nil {
 		t.Error("want an error, got none")
+	}
+}
+
+func TestDraw_perTurnInputsShouldUseTheStagesElement(t *testing.T) {
+	// execute
+	cases, _, err := sample.Draw(rand.New(rand.NewPCG(2, 2)), 20, protocol.PerTurn, typoSensitive())
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if c.Tree != nil && !slices.Contains(c.Tree.Use(), requirement.Element(20)) {
+			t.Errorf("per-turn input %q lacks element 20", c.Input)
+		}
+	}
+}
+
+func TestDraw_modeCallsShouldFollowTheModesOracle(t *testing.T) {
+	// setup: the Closure oracle also rejects every union; the others accept
+	// every generated input.
+	asks := typoSensitive()
+	base := asks[stage.Closure]
+	asks[stage.Closure] = func(s string) (bool, error) {
+		ok, err := base(s)
+		return ok && !strings.Contains(s, "|"), err
+	}
+
+	// execute
+	cases, _, err := sample.Draw(rand.New(rand.NewPCG(3, 3)), stage.Mode, protocol.Milestone, asks)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejectedInClosure := 0
+	for _, c := range cases {
+		if c.Tree == nil {
+			continue
+		}
+		union := strings.Contains(c.Input, "|")
+		switch {
+		case c.Mode == requirement.ModeClosure && union:
+			if c.Want != requirement.Reject {
+				t.Errorf("%q in closure mode: want reject, got %v", c.Input, c.Want)
+			}
+			rejectedInClosure++
+		case c.Want != requirement.Accept:
+			t.Errorf("%q in mode %v: want accept, got %v", c.Input, c.Mode, c.Want)
+		}
+	}
+	if rejectedInClosure == 0 {
+		t.Error("want some generated unions rejected in closure mode")
 	}
 }
