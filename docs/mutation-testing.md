@@ -151,3 +151,16 @@ G45 で加えた `hostmon` と `cmd/hostmon-report` を、同じ方法（`gremli
 | `summary.go:93` の `x.RootFreeKB < s.RootFreeMinKB` を `<=` | 等しい値で置き換えても最小は変わらない |
 
 覆わない変異は、`hostmon` が定数の式（`RootFreeLimitKB`）、`cmd/hostmon-report` がファイルを開く部分である。
+
+### 印の条件を置き換えた後の測り直し（2026-11-23）
+
+G45 への再追記で印の条件を置き換えた後に、同じ方法（`HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2`）で測り直した。
+
+| パッケージ | 版 | 殺した | 生き残った | 覆わない | 強さ | A17 の閾値 |
+|---|---|---|---|---|---|---|
+| hostmon | 693f08f（測った後、7124e4d でテストを足した） | 77（初回 76） | 4（初回 5） | 0 | 95%（初回 94%） | 対象外 |
+| cmd/hostmon-report | 693f08f | 19 | 0 | 2 | 100% | 対象外 |
+
+初回の生き残り 5 件のうち 1 件（`summary.go:82` の `x.VMMemTotalMiB > 0` を `>= 0`）はテストが足りなかった。割り当てが 0 の行で、割合が無限大になり印が付く。割り当てが 0 の行が印にも割合にも使われないことのテストを足した（7124e4d）。
+残る 4 件は前の測定と同じ等価な変異で、行の番号が変わっただけである（`summary.go:67` の `length <= 0` と `b.Swapins < a.Swapins`、`:77` の `x.SwapUsedMB > s.SwapMaxMB`、`:89` の `x.RootFreeKB < s.RootFreeMinKB`）。`b.Swapins < a.Swapins` を `<=` にする変異は、続いた秒数を数えなくなったので、増えていない間隔の速さ 0 が最大の速さを変えないことだけで等価になる。
+`hostmon` の覆わない変異は、定数の式（`RootFreeLimitKB`）を消したのでなくなった。`cmd/hostmon-report` の覆わない 2 件は `main` の引数の数と `report` のエラーの扱いである。
