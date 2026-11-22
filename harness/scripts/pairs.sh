@@ -29,8 +29,14 @@ for pair in $(seq "$first" "$last"); do
       [ -f "$dir/$g/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$dir/$g/containers.json") >/dev/null 2>&1
     done
     t=$(go run ./cmd/classify "$dir/T"); c=$(go run ./cmd/classify "$dir/C")
-    log "pair $pair type $type attempt $attempt: T=[$t] C=[$c]"
-    if [ "${t%% *}" != harness ] && [ "${c%% *}" != harness ]; then
+    # A failed health check is a harness component anomaly, which redoes the
+    # pair like any harness-side fault (formal-plan.md 3.6).
+    health=ok
+    go run ./cmd/health "$dir/T" "$dir/C" > "$dir/health.txt" 2>&1 || health=fail
+    # The log shows only the fault classes, unordered and without the group
+    # labels or outcomes, so that the pilot stays blinded (formal-plan.md 3.1).
+    log "pair $pair attempt $attempt: faults=[$(printf '%s\n%s\n' "${t%% *}" "${c%% *}" | sort | tr '\n' ' ')] health=$health"
+    if [ "${t%% *}" != harness ] && [ "${c%% *}" != harness ] && [ "$health" = ok ]; then
       echo "$pair $type attempt$attempt" >> "$runs/done.txt"
       continue 2
     fi

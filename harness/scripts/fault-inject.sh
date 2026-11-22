@@ -48,7 +48,12 @@ cp -R "$d" "$runs/fault-disk-full" 2>/dev/null; hdiutil detach "$mnt" >/dev/null
 
 # Inode exhaustion in the workspace: the snapshot repository lives on a tmpfs
 # with few inodes, so the snapshot hook runs out of inodes during the trial.
-d=$runs/fault-inode; TDDEXPT_FAULT_AGENT_TMPFS="/home/dev/.harness:nr_inodes=200,uid=1000,gid=1000,mode=0755" start "$d"; expect inode "$d" harness
+# The trial itself may run to the end; the missing snapshots must fail the
+# health check, which pairs.sh treats as a harness-side fault.
+d=$runs/fault-inode; TDDEXPT_FAULT_AGENT_TMPFS="/home/dev/.harness:nr_inodes=200,uid=1000,gid=1000,mode=0755" start "$d"
+wait "$pid"
+if go run ./cmd/health "$d" | grep -q "without a snapshot"; then echo "PASS inode: health reports missing snapshots"; pass=$((pass+1)); else echo "FAIL inode: $(go run ./cmd/health "$d" | tail -3 | tr '\n' ' ')"; fail=$((fail+1)); fi
+docker rm -f "$(name "$d" agent)" "$(name "$d" proxy)" "$(name "$d" net)" >/dev/null 2>&1 || true
 
 # Power loss of the host: the harness itself is killed; no summary remains.
 d=$runs/fault-power-loss; start "$d" && kill -KILL "$pid"; wait "$pid"

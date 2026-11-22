@@ -97,7 +97,7 @@ func (s Snapshots) git(args ...string) (string, error) {
 
 // Commits maps tool call ids to their snapshot commits.
 func (s Snapshots) Commits() (map[string]string, error) {
-	out, err := s.git("log", "--format=%H %s")
+	out, err := s.git("log", "--all", "--format=%H %s") // --all: an empty repository has no HEAD
 	if err != nil {
 		return nil, err
 	}

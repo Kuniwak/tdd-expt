@@ -1,6 +1,10 @@
 package health_test
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/health"
@@ -13,5 +17,71 @@ func TestCheck_shouldFailAnEmptyRecord(t *testing.T) {
 	// assert
 	if len(got) == 0 {
 		t.Error("want failed checks, got none")
+	}
+}
+
+// record writes a minimal healthy trial record with the given turns.jsonl lines.
+func record(t *testing.T, turns ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"summary.json": `{"error":""}`, "probe.json": "{}", "network.log": "", "npm-proxy.log": "", "transcript.jsonl": "",
+		"usage.jsonl": "", "harness/hook-times.tsv": "", "turns.jsonl": strings.Join(turns, "\n") + "\n",
+	}
+	for name, content := range files {
+		_ = os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{"claude-home", "work"} {
+		_ = os.MkdirAll(filepath.Join(dir, d), 0o755)
+	}
+	if out, err := exec.Command("git", "init", "-q", "--bare", filepath.Join(dir, "harness", "snap.git")).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	return dir
+}
+
+const (
+	completedTurn = `{"Turn":{"SessionID":"s","Tokens":{"claude-opus-5-5":{}},"Wall":1000,"ReportedCost":0.5,"SessionTotal":0.5,"Completed":true},"Cost":{"Time":1000,"Tok":0.5}}`
+	// A turn that ended with an error and was sent again: its time is
+	// excluded from the time cost (DR-093), so the time cost is 0.
+	resentTurn = `{"Turn":{"SessionID":"s","Tokens":{"claude-opus-5-5":{}},"Wall":1000,"ReportedCost":0.25,"SessionTotal":0.75,"Completed":false,"Error":"api_error: x"},"Cost":{"Time":0,"Tok":0.25}}`
+)
+
+func TestCheck_shouldPassAHealthyRecordWithAResentTurn(t *testing.T) {
+	// execute
+	failed := health.Check(record(t, completedTurn, resentTurn))
+
+	// assert
+	if len(failed) != 0 {
+		t.Errorf("want no failures, got %v", failed)
+	}
+}
+
+func TestCheck_shouldFailACompletedTurnWithoutTimeCost(t *testing.T) {
+	// setup
+	zero := strings.Replace(completedTurn, `"Cost":{"Time":1000`, `"Cost":{"Time":0`, 1)
+
+	// execute
+	failed := health.Check(record(t, zero))
+
+	// assert
+	if len(failed) != 1 || !strings.Contains(failed[0], "time cost") {
+		t.Errorf("want one time-cost failure, got %v", failed)
+	}
+}
+
+func TestCheck_shouldFailWhenTheReportedCostsMissTheSessionTotal(t *testing.T) {
+	// setup: per-turn costs 0.5 + 0.25 but the session total says 1.0
+	resent := strings.Replace(resentTurn, `"SessionTotal":0.75`, `"SessionTotal":1.0`, 1)
+
+	// execute
+	failed := health.Check(record(t, completedTurn, resent))
+
+	// assert
+	if len(failed) != 1 || !strings.Contains(failed[0], "session total") {
+		t.Errorf("want one session-total failure, got %v", failed)
 	}
 }

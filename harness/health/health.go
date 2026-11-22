@@ -49,6 +49,11 @@ func Check(dir string) []string {
 				Wall         int64
 				ReportedCost float64
 				SessionTotal float64
+				Completed    bool
+				Interrupted  bool
+				Stopped      bool
+				TokenCapped  bool
+				LimitedUntil *string
 			}
 			Cost struct {
 				Time int64
@@ -64,7 +69,10 @@ func Check(dir string) []string {
 		if e.Turn.SessionTotal > 0 {
 			total = e.Turn.SessionTotal
 		}
-		if e.Turn.SessionID == "" || e.Turn.Wall <= 0 || e.Cost.Time <= 0 {
+		// A turn that ended with an error and was sent again has its time
+		// excluded from the time cost (DR-093).
+		resent := !e.Turn.Completed && !e.Turn.Interrupted && !e.Turn.Stopped && !e.Turn.TokenCapped && e.Turn.LimitedUntil == nil
+		if e.Turn.SessionID == "" || e.Turn.Wall <= 0 || e.Cost.Time <= 0 && !resent || e.Cost.Time < 0 {
 			fail("turn %d: missing session, wall time, or time cost", i)
 		}
 		for m := range e.Turn.Tokens {

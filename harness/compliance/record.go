@@ -94,7 +94,7 @@ type Snapshot struct {
 // turn whose tool call it follows. A commit whose tool call id is in no turn
 // keeps the turn of the snapshot before it.
 func (s Snapshots) Ordered(turns []Turn) ([]Snapshot, error) {
-	out, err := s.git("log", "--reverse", "--format=%H %s")
+	out, err := s.git("log", "--all", "--reverse", "--format=%H %s")
 	if err != nil {
 		return nil, err
 	}
