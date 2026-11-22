@@ -5,7 +5,7 @@
 
 ## 準備（1 回だけ）
 
-1. Docker Desktop のメモリの上限を、R13 で決めた値（4 GB 程度か、いまの約 7.9 GB）にし、Docker Desktop を再起動する。
+1. Docker Desktop のメモリの上限は、試運転と較正で確かめた約 7.9 GB のままにし（G44）、Docker Desktop を再起動する。値は `docker info --format '{{.MemTotal}}'` で確かめ、凍結の記録に残す。
 2. イメージを作る：`harness/env/build.sh`（エージェント）と `docker build -t tdd-expt-analysis:latest analysis/image`（解析）。
 3. オラクルを用意する：`harness/oracle/setup.sh`
 4. 単体テストと結合テストを通す：`cd harness && go test ./...`

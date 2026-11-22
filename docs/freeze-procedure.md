@@ -5,7 +5,7 @@
 
 ## 1. 仮定の確認
 
-利用者が、`harness-assumptions.md` の A1〜A20 と `assumptions-goal2.md` の G1〜G43 を一つずつ見て、次のどれかを決める。
+利用者が、`harness-assumptions.md` の A1〜A20 と `assumptions-goal2.md` の G1〜G44 を一つずつ見て、次のどれかを決める。
 - **確認**：そのまま採る。
 - **修正**：内容を変えて採る。
 - **却下**：採らない。代わりの規則を利用者が決める。
@@ -15,7 +15,7 @@
 - 本実験に進む確率は、真の Δ が 0 でも 0.35 前後ある（G36）。
 - 遵守の判定で、1 つの入力の時間切れや呼び出せない結果は、その入力だけを一致していないとし、スナップショット全体は外さない（G39）。計画 1.12 と DR-097 の文言を変える仮定なので、とくに確かめる。
 - 試行の中の採点で、答えた後に落ちるワーカーが次の入力を反例にしうること（G39 の再追記）、採点のワーカーのヒープを 512 MB に制限すること（G43 の追記）。
-- Docker Desktop のメモリの設定。runbook は 4 GB としているが、2026-11-23 の時点の設定は約 7.9 GB である。どちらで実行するかを決め、`freeze.md` に記録する。
+- Docker Desktop のメモリを、A20 の 4 GB に下げず、確かめた約 7.9 GB のまま動かすこと（G44）。
 - DR-091 の「上限（対応外のテストランナー 10%）を超えたら本実験の前に対応を足す」を、G38 は「凍結の後には足さず、利用者に諮る」に変えている。人間の DR を変える仮定なので、とくに確かめる。
 
 ## 2. DR と計画書への反映
@@ -66,6 +66,7 @@
 - 生成器の版（`generator.Version`）。
 - 前もって作った標本の一覧の sha256（`find runs/samples -type f | sort | xargs shasum -a 256 | shasum -a 256`）。
 - エージェントと解析のイメージの ID（`docker image inspect --format '{{.Id}}' tdd-expt-agent:latest tdd-expt-analysis:latest`）。凍結の後はイメージを作り直さない（`build.sh` は `apt-get update` を使うので、作り直すと中身が変わりうる）。
+- Docker の仮想マシンのメモリ（`docker info --format '{{.MemTotal}}'`、G44）。
 - オラクルが使うホストの Node、JDK、Ruby の版（`node --version; java -version; ruby --version`）。凍結の後は更新しない（G41）。
 
 凍結の後は、遵守の判定の規則（`compliance/`、`cmd/compliance/`、生成器、標本）、`oracle/`、イメージ、ホストのオラクルの実行環境を変えない。
