@@ -146,6 +146,10 @@ type Caps struct {
 	Tok   Extrapolation
 	Time  Extrapolation
 	Scale float64
+	// Stage1 is the pooled median of stage 1 in the pilot. Stage 1 is left
+	// out of the fit because it may include the environment's setup
+	// (formal-plan.md 1.11); its cap is five times this median (G34).
+	Stage1 Cost
 }
 
 func (c Caps) scale() float64 {
@@ -162,10 +166,18 @@ func (c Caps) Reached(k int, spent Cost) bool {
 }
 
 // TokCap returns B^tok_k in dollars, scaled.
-func (c Caps) TokCap(k int) float64 { return c.scale() * c.Tok.Cap(k) }
+func (c Caps) TokCap(k int) float64 {
+	if k == 1 {
+		return c.scale() * ordinaryMultiplier * c.Stage1.Tok
+	}
+	return c.scale() * c.Tok.Cap(k)
+}
 
 // TimeCap returns B^time_k, scaled.
 func (c Caps) TimeCap(k int) time.Duration {
+	if k == 1 {
+		return time.Duration(c.scale() * ordinaryMultiplier * float64(c.Stage1.Time))
+	}
 	return time.Duration(c.scale() * c.Time.Cap(k) * float64(time.Second))
 }
 
