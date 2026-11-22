@@ -132,6 +132,25 @@ var (
 // (DR-098). Subpaths such as "vitest/config" are not test frameworks.
 func ImportsFramework(source string) bool { return frameworkImport.MatchString(source) }
 
+// isCode reports whether a path is a code file outside node_modules.
+func isCode(path string) bool {
+	return codeFile.MatchString(path) && !strings.Contains(path, "node_modules/")
+}
+
+// IsTestFile reports whether a file is a test file in the sense of DR-098
+// and assumption G32: a code file outside node_modules that imports node:test
+// or vitest, or, when the vitest configuration turns on globals, one that
+// matches vitest's default include pattern.
+func IsTestFile(path, source string, globals bool) bool {
+	return isCode(path) && ((globals && vitestInclude.MatchString(path)) || ImportsFramework(source))
+}
+
+// GlobalsOn reports whether a file at the root of the subject is a vitest or
+// vite configuration that turns on globals (assumption G32).
+func GlobalsOn(name string, content []byte) bool {
+	return vitestConfig.MatchString(name) && globalsOn.Match(content)
+}
+
 // TestChange reports whether a snapshot commit added, changed, or deleted a
 // code file outside node_modules that imports node:test or vitest, before or
 // after the change (DR-098).
@@ -142,7 +161,7 @@ func (s Snapshots) TestChange(commit string) (bool, error) {
 	}
 	globals := s.vitestGlobals(commit)
 	for _, p := range paths {
-		if !codeFile.MatchString(p) || strings.Contains(p, "node_modules/") {
+		if !isCode(p) {
 			continue
 		}
 		if globals && vitestInclude.MatchString(p) {
@@ -171,7 +190,7 @@ func (s Snapshots) vitestGlobals(commit string) bool {
 			continue
 		}
 		b, err := exec.Command("git", "--git-dir", s.GitDir, "show", commit+":"+name).Output()
-		if err == nil && globalsOn.Match(b) {
+		if err == nil && GlobalsOn(name, b) {
 			return true
 		}
 	}

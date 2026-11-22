@@ -183,3 +183,30 @@ func TestSnapshots_TestChange_shouldNotCountSpecFilesWithoutVitestGlobals(t *tes
 		t.Errorf("want no test change, got %v (%v)", got, err)
 	}
 }
+
+func TestIsTestFile_shouldFollowTheImportAndTheGlobalsRules(t *testing.T) {
+	cases := []struct {
+		path, source  string
+		globals, want bool
+	}{
+		{"test/a.test.ts", "import { test } from 'node:test'", false, true},
+		{"src/a.ts", "import { it } from 'vitest'", false, true},
+		{"src/a.test.ts", "it('x', () => {})", false, false},
+		{"src/a.test.ts", "it('x', () => {})", true, true},
+		{"node_modules/x/a.test.ts", "import 'vitest'", true, false},
+		{"README.md", "import 'vitest'", false, false},
+	}
+	for _, c := range cases {
+		if got := compliance.IsTestFile(c.path, c.source, c.globals); got != c.want {
+			t.Errorf("%s globals=%v: want %v, got %v", c.path, c.globals, c.want, got)
+		}
+	}
+}
+
+func TestGlobalsOn_shouldNeedAConfigurationFileWithGlobals(t *testing.T) {
+	if !compliance.GlobalsOn("vitest.config.ts", []byte("test: { globals: true }")) ||
+		compliance.GlobalsOn("vitest.config.ts", []byte("test: {}")) ||
+		compliance.GlobalsOn("other.config.ts", []byte("globals: true")) {
+		t.Error("want only a vitest or vite configuration with globals: true")
+	}
+}
