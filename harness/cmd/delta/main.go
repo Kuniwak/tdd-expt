@@ -1,0 +1,59 @@
+// Command delta computes the pilot's TDD rates and deltas from the
+// compliance.json of every accepted pair (formal-plan.md 2.5, DR-097, DR-099)
+// and prints the decision. It reads only compliance, not costs.
+// Usage: delta [-extended] <runs dir>
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/Kuniwak/tdd-expt/harness/compliance"
+	"github.com/Kuniwak/tdd-expt/harness/dataset"
+)
+
+func main() {
+	extended := flag.Bool("extended", false, "pairs 6 to 10 have been added")
+	flag.Parse()
+	runs := flag.Arg(0)
+	f, err := os.Open(filepath.Join(runs, "done.txt"))
+	if err != nil {
+		fail(err)
+	}
+	accepted, err := dataset.ReadDone(f)
+	f.Close()
+	if err != nil {
+		fail(err)
+	}
+	var trials []compliance.TrialResult
+	for _, a := range accepted {
+		for _, g := range []string{"T", "C"} {
+			b, err := os.ReadFile(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "compliance.json"))
+			if err != nil {
+				fail(fmt.Errorf("run cmd/compliance first: %w", err))
+			}
+			var c struct {
+				Unjudgeable bool `json:"unjudgeable"`
+				Plus        bool `json:"did_tdd_plus"`
+				Minus       bool `json:"did_tdd_minus"`
+			}
+			if err := json.Unmarshal(b, &c); err != nil {
+				fail(err)
+			}
+			trials = append(trials, compliance.TrialResult{Group: g, Unjudgeable: c.Unjudgeable, DidTDDPlus: c.Plus, DidTDDMinus: c.Minus})
+		}
+	}
+	gate := compliance.ComputeGate(trials)
+	fmt.Printf("judged T %d, C %d; unjudgeable T %d, C %d\n", gate.Judged["T"], gate.Judged["C"], gate.Unjudgeable["T"], gate.Unjudgeable["C"])
+	fmt.Printf("rho+: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTPlus, gate.PhiCPlus, gate.DeltaPlus)
+	fmt.Printf("rho-: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTMinus, gate.PhiCMinus, gate.DeltaMinus)
+	fmt.Println("decision:", gate.Decide(*extended))
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(2)
+}

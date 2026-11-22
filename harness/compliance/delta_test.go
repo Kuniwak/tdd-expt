@@ -1,0 +1,54 @@
+package compliance_test
+
+import (
+	"math"
+	"testing"
+
+	"github.com/Kuniwak/tdd-expt/harness/compliance"
+)
+
+func TestComputeGate(t *testing.T) {
+	// setup: T: 3 of 4 judged did TDD (2 without deemed), one unjudgeable;
+	// C: 1 of 4 (1 without deemed).
+	tr := func(g string, plus, minus bool) compliance.TrialResult {
+		return compliance.TrialResult{Group: g, DidTDDPlus: plus, DidTDDMinus: minus}
+	}
+	trials := []compliance.TrialResult{
+		tr("T", true, true), tr("T", true, true), tr("T", true, false), tr("T", false, false), {Group: "T", Unjudgeable: true},
+		tr("C", true, true), tr("C", false, false), tr("C", false, false), tr("C", false, false),
+	}
+
+	// execute
+	g := compliance.ComputeGate(trials)
+
+	// assert
+	if math.Abs(g.DeltaPlus-0.5) > 1e-12 || math.Abs(g.DeltaMinus-0.25) > 1e-12 {
+		t.Errorf("want delta+ 0.5 and delta- 0.25, got %v and %v", g.DeltaPlus, g.DeltaMinus)
+	}
+	if g.Judged["T"] != 4 || g.Unjudgeable["T"] != 1 {
+		t.Errorf("want 4 judged and 1 unjudgeable in T, got %v %v", g.Judged, g.Unjudgeable)
+	}
+}
+
+func TestGate_Decide(t *testing.T) {
+	testCases := map[string]struct {
+		plus, minus float64
+		extended    bool
+		want        compliance.Decision
+	}{
+		"either above 0.4 after five":      {0.5, 0.1, false, compliance.Proceed},
+		"both below 0 after five":          {-0.1, -0.2, false, compliance.Stop},
+		"borderline after five":            {0.2, -0.2, false, compliance.Extend},
+		"either at 0.2 after ten":          {0.0, 0.2, true, compliance.Proceed},
+		"both below 0.2 after ten":         {0.1, 0.19, true, compliance.Stop},
+		"0.4 exactly is borderline (five)": {0.4, 0.4, false, compliance.Extend},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			g := compliance.Gate{DeltaPlus: tc.plus, DeltaMinus: tc.minus}
+			if got := g.Decide(tc.extended); got != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got)
+			}
+		})
+	}
+}
