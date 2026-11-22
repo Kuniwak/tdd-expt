@@ -293,10 +293,11 @@ $\rho_r \ge 0.5$ の試行を「TDD をした試行」とみなす。
 段階数の対数の端にある段階の準備費用が、傾きの推定を大きく動かす影響を避ける目的もある。
 立ち上げ期間のコストは捨てず、2.6 節の「立ち上げの費用」と「指示の初期費用」として報告し、4.2 節の投資の回収の判定（累積コスト）にも含める。
 
-$$\log c^m_r(k) = \beta^m_0 + \beta^m_1 \ell_k + \gamma^m g_r + \delta^m g_r \ell_k + \eta^m_{\tau_r} + v^m_{p(r)} + u^m_{0r} + u^m_{1r} \ell_k + \varepsilon^m_{r,k}$$
+$$\log c^m_r(k) = \beta^m_0 + \beta^m_1 \ell_k + \gamma^m g_r + \delta^m g_r \ell_k + \eta^m_{\tau_r} + \mu^m m_k + v^m_{p(r)} + u^m_{0r} + u^m_{1r} \ell_k + \varepsilon^m_{r,k}$$
 
 - $\ell_k = \log k - \overline{\log k}$（$\overline{\log k}$ は $k = 4, \dots, n$ にわたる $\log k$ の平均。$n = 43$ なら約 2.994）。
 - $g_r \in \{0, 1\}$ は試行 $r$ の群（T なら 1）。組で割り当てた群のまま扱う（ITT）。
+- $m_k$ は段階 $k$ が節目なら 1、そうでなければ 0。$\mu^m$ は両群に共通の節目の固定効果で、節目の重い採点による跳ね上がりを吸収する（DR-095）。跳ね上がり方の群間の違いは $\gamma^m$ と $\delta^m$ に残る。
 - $p(r)$ は試行 $r$ が属する組、$\tau_r$ は組 $p(r)$ の依頼文の型。$\eta^m_\tau$ は型の固定効果（$\eta^m_{\mathsf{a}} = 0$）。
 - $v^m_p$ は組の変量効果、$u^m_{0r}, u^m_{1r}$ は試行ごとの変量切片と変量傾き、$\varepsilon^m_{r,k}$ は AR(1) の誤差。
 - 打ち切られた段階の値は、1.11 節の下限として尤度に入れる。打ち切りより後の段階は欠測とする。

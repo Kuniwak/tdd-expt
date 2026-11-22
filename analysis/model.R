@@ -38,11 +38,16 @@ gl <- gauss_legendre(64)
 full_flags <- c(use_ar = 1, use_slope = 1, use_pair = 1, use_int = 1)
 drop_order <- c("use_ar", "use_slope", "use_pair", "use_int")
 
+# Milestone stages (formal-plan.md 1.2); a common fixed effect absorbs the
+# jump their heavier scoring causes in both groups (DR-095).
+milestones <- c(19, 28, 32, 41, 42, 43)
+
 design <- function(d) {
   l <- log(d$stage) - log_stage_mean
   X <- cbind(
     intercept = 1, l = l, group = d$group, group_l = d$group * l,
-    type_b = as.numeric(d$type == "b"), type_c = as.numeric(d$type == "c")
+    type_b = as.numeric(d$type == "b"), type_c = as.numeric(d$type == "c"),
+    milestone = as.numeric(d$stage %in% milestones)
   )
   list(X = X, l = l)
 }

@@ -9,7 +9,7 @@
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "model.R"))
 suppressPackageStartupMessages({ library(nlme); library(GLMMadaptive) })
 
-truth <- list(beta = c(intercept = 0, l = 0.8, group = -0.1, group_l = -0.05, type_b = 0.1, type_c = 0.2),
+truth <- list(beta = c(intercept = 0, l = 0.8, group = -0.1, group_l = -0.05, type_b = 0.1, type_c = 0.2, milestone = 0.5),
               sv = 0.3, su0 = 0.4, su1 = 0.2, rho = 0.3, se = 0.5, phi = 0.4)
 failures <- character()
 check <- function(ok, what) {
@@ -23,20 +23,21 @@ add_design <- function(d) {
   dm <- design(d)
   d$l <- dm$l; d$group_l <- d$group * d$l
   d$type_b <- as.numeric(d$type == "b"); d$type_c <- as.numeric(d$type == "c")
+  d$milestone <- as.numeric(d$stage %in% milestones)
   d
 }
 
 # 1. Against nlme, without censoring.
 d <- add_design(sim(20, Inf, 11))
 f <- fit_model(d)
-m <- lme(y ~ l + group + group_l + type_b + type_c, data = d,
+m <- lme(y ~ l + group + group_l + type_b + type_c + milestone, data = d,
          random = list(pair = ~1, trial = ~1 + l),
          correlation = corAR1(form = ~ stage | pair/trial), method = "ML",
          control = lmeControl(maxIter = 200, msMaxIter = 200, opt = "optim"))
 cat(sprintf("  loglik: TMB %.6f, nlme %.6f\n", f$loglik, as.numeric(logLik(m))))
 check(f$converged, "1. TMB full model converges without censoring")
 check(abs(f$loglik - as.numeric(logLik(m))) < 1e-3, "1. log-likelihood equals nlme's")
-check(max(abs(f$beta - fixef(m)[c("(Intercept)", "l", "group", "group_l", "type_b", "type_c")])) < 1e-3,
+check(max(abs(f$beta - fixef(m)[c("(Intercept)", "l", "group", "group_l", "type_b", "type_c", "milestone")])) < 1e-3,
       "1. fixed effects equal nlme's")
 
 # 2. Against GLMMadaptive, with censoring, random intercept only.
@@ -45,7 +46,7 @@ cat(sprintf("  censored trials: %d of %d\n", sum(d$cens), length(unique(d$trial)
 flags <- c(use_ar = 0, use_slope = 0, use_pair = 0, use_int = 1)
 f <- fit_model(d, flags)
 d$ind <- ifelse(d$cens == 1, 2L, 0L)
-g <- mixed_model(fixed = cbind(y, ind) ~ l + group + group_l + type_b + type_c, random = ~ 1 | trial,
+g <- mixed_model(fixed = cbind(y, ind) ~ l + group + group_l + type_b + type_c + milestone, random = ~ 1 | trial,
                  data = d, family = censored.normal(), nAGQ = 31)
 cat(sprintf("  loglik: TMB %.6f, GLMMadaptive %.6f\n", f$loglik, as.numeric(logLik(g))))
 check(sum(d$cens) > 0, "2. the data contain censored trials")
@@ -77,7 +78,7 @@ check(all(abs(bias) < 2 * sdv / sqrt(sum(conv))), "3. gamma and delta are unbias
 d4 <- data.frame(pair = 1, trial = c("1-1", "1-0"), group = c(1, 0), type = "a", stage = 10,
                  y = c(0.3, -0.2), cens = c(1L, 1L))
 p4 <- prepare(d4)
-beta4 <- c(0.1, 0.5, -0.2, 0.05, 0, 0)
+beta4 <- c(0.1, 0.5, -0.2, 0.05, 0, 0, 0)
 sv4 <- 0.6; su4 <- 0.4; se4 <- 0.5
 data4 <- list(y = p4$d$y, cens = p4$d$cens, X = p4$X, l = p4$l, stage = as.integer(p4$d$stage), trial = p4$trial,
               pair_start = p4$pair_start, pair_len = p4$pair_len, gl_x = gl$x, gl_w = gl$w,
