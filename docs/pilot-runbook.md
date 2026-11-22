@@ -36,7 +36,7 @@ caffeinate -dims scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファ
 どちらかの試行でハーネス側の故障が起きた組、または健全性チェックに落ちた組は、組ごとやり直す（3 回まで。4 回目は欠測で `missing.txt` に書く）。
 記録は `runs/pilot/pair<N>/attempt<M>/{T,C}/` に残る。受け入れた組は `done.txt` に書かれる。
 
-組が欠測になったら、次の番号の組を同じコマンドで動かし、受け入れた組が 5 組になるまで補う（G33）。
+組が欠測になったら、次の番号の組を動かし、受け入れた組が 5 組になるまで補う（G33）。たとえば組 3 が欠測なら `scripts/pairs.sh pilot 6 6 ../runs/pilot <トークンのファイル> ../runs/samples`。
 
 `pairs.sh` 自体が止まった場合（ホストの電源喪失など）は、同じコマンドをもう一度動かす。受け入れた組と欠測の組は飛ばし、依頼文の型は `types.txt` のものを使い、止まった組は残っている attempt の続きからやり直す（残った attempt はハーネス側の故障として数える）。
 
@@ -59,7 +59,8 @@ go run ./cmd/observe ../runs/pilot                   # 文脈の長さ、自動�
 ```
 
 判定の規則は `cmd/delta` が実装しており、その出力の「decision」に従う。規則は次のとおり（計画 2.5、DR-082、DR-097、G21、G33）。
-- **5 組の後**：Δ+ と Δ- のどちらかが 0.4 を超えれば本実験に進む。両方が 0.0 未満なら進まない。それ以外なら、組を足して受け入れた組を 10 組にし、10 組で判定する。
+- **5 組の後**：Δ+ と Δ- のどちらかが 0.4 を超えれば本実験に進む。両方が 0.0 未満なら進まない。それ以外なら、組を足して受け入れた組を 10 組にし、10 組で判定する。足すときは、まだ使っていない次の番号から `scripts/pairs.sh pilot <次の番号> <次の番号 + 不足の数 - 1> …` で動かす（欠測が出たら、さらに次の番号で補う）。
+- 一方の群のすべての試行が判定できないときは、`cmd/delta` は判定を出さない（undecidable）。利用者に諮る（G38）。
 - **10 組の後**：Δ+ と Δ- のどちらかが 0.2 以上なら本実験に進む。そうでなければ進まない。
 - Δ は、受け入れた組を番号の順に並べた最初の 5 組（10 組）で求める。判定できない試行（DR-099）は分母から除き、群別の件数を記録する。閾値は変えない。
 
@@ -68,14 +69,15 @@ go run ./cmd/observe ../runs/pilot                   # 文脈の長さ、自動�
 判定の後に、受け入れた試行で、両群をまとめて数える。
 
 ```sh
-cd ..   # リポジトリの根
+cd ..   # リポジトリの根で動かす
 dirs=$(bash harness/scripts/accepted.sh runs/pilot | sed 's|^runs/|/runs/|; s|$|/work|' | tr '\n' ' ')
 docker run --rm -v "$PWD/harness/scripts":/s:ro -v "$PWD/runs":/runs:ro --entrypoint sh tdd-expt-agent:latest \
   -c "node /s/framework-survey.mjs \$(npm root -g)/typescript $dirs"
 grep -rlE "import\.meta\.vitest|includeSource" $(bash harness/scripts/accepted.sh runs/pilot | sed 's|$|/work|') | grep -v node_modules | wc -l
+cd harness   # 以降は harness で動かす
 ```
 
-対応外のテストランナーを使う試行が 10% を超えたら、DR-091 の対応を利用者に諮る。
+対応外のテストランナーの割合は、`cmd/delta` が出す判定できない試行の件数の和を、判定に使った組の試行の数で割って求める。10% を超えても判定の規則は変えず、利用者に本実験に進むかを諮る（G38）。
 インソーステストや手書きのテストが見つかっても、遵守の判定の規則は変えない（G32）。DR-099 の定性的な分析で報告する。
 
 ## すべての試行の後の計測
@@ -99,7 +101,7 @@ go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration > ../run
 ```
 
 予備実験の段階 2〜4 の両群をまとめた中央値から上限を外挿し、段階 1 は段階 1 の中央値の 5 倍とする。
-較正用の試行に当てはめて打ち切りの割合を予測し、20% を超えれば倍率を 2 倍ずつ上げる（最大 8 倍）。較正用の試行が予備実験の止め方で止まった段階は、この予測から外す。
+較正用の試行に当てはめて打ち切りの割合を予測し、20% を超えれば倍率を 2 倍ずつ上げる（倍率は最大 8。ふつうの段階で 5ĉ の 8 倍の 40 倍、節目で 80 倍。G13）。較正用の試行が差し戻し 100 回か稼働時間の上限で止まった段階は、この予測から外す（G34）。
 標準エラー出力に倍率ごとの打ち切りの割合が出る（両群をまとめた値）。
 
 ## 本実験の組の数（計画 3.4、G26、G29、G35）
@@ -113,7 +115,17 @@ go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json 
 - 8 組以上 10 組未満：上位プランへの切り替えを利用者に尋ねる。切り替えたら u を見積もり直す。切り替えずに 10 組に届かなければ、計画 3.4 の順に段階を削る（その実装は G35）。
 - 8 組未満：上位プランか段階を削ることでも 8 組に届かなければ、本実験を行わない。
 
-`testability_every_stage_fits` が false なら、テストのしやすさは各流派の最後の段階の 4 時点で測る。
+`cuts` に、段階を削らない場合と、計画 3.4 の 2 通りの削り方の組の数が出る。選んだ削り方の `testability_every_stage` が false なら、テストのしやすさは各流派の最後の段階の 4 時点で測る（G38）。
+
+## MDE（計画 3.5、G23、G38）
+
+```sh
+go run ./cmd/dataset ../runs/calibration > ../runs/calibration/cost.tsv
+cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs:ro -e ANALYSIS_DIR=/analysis -w /analysis \
+  tdd-expt-analysis:latest Rscript run_mde.R /runs/pilot/cost.tsv /runs/calibration/cost.tsv <|P|> && cd harness
+```
+
+群を 0 にしてばらつきを推定するので、群の効果は出ない。
 
 ## 本実験の開始
 
