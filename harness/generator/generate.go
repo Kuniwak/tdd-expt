@@ -3,7 +3,6 @@ package generator
 import (
 	"fmt"
 	"math/rand/v2"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -273,8 +272,20 @@ func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
 	return n
 }
 
-// endsWithModulePath matches a string whose end could continue a module path.
-var endsWithModulePath = regexp.MustCompile(`module:[A-Za-z0-9_/]*$`)
+// endsWithModulePath reports whether the end of s could continue a module
+// path: whether s matches module:[A-Za-z0-9_/]*$. It looks only at the end
+// of s, since the recognizer asks it of many spans.
+func endsWithModulePath(s string) bool {
+	q := len(s)
+	for q > 0 && isPathChar(s[q-1]) {
+		q--
+	}
+	return strings.HasSuffix(s[:q], "module:")
+}
+
+func isPathChar(c byte) bool {
+	return 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '_' || c == '/'
+}
 
 // slashOperands returns the operands of a "/" union. The operands are drawn
 // again while one before a "/" ends with a module path, since "module:a/b"
@@ -286,7 +297,7 @@ func (g *generation) slashOperands(size, depth int) []*Node {
 		ok := true
 		for i, s := range g.split(size, m, 1) {
 			op := g.node(typeRole, s, depth, nil)
-			if i < m-1 && endsWithModulePath.MatchString(op.Print(Compact)) {
+			if i < m-1 && endsWithModulePath(op.Print(Compact)) {
 				ok = false
 			}
 			ops = append(ops, op)

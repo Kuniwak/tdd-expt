@@ -46,7 +46,7 @@ func wellFormed(n *Node, r role) bool {
 			return false
 		}
 		for _, op := range c[:len(c)-1] {
-			if endsWithModulePath.MatchString(op.Print(Compact)) {
+			if endsWithModulePath(op.Print(Compact)) {
 				return false
 			}
 		}
