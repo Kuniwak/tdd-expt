@@ -5,6 +5,7 @@ import { Worker } from 'node:worker_threads';
 
 const [dir, typescript, timeoutArg] = process.argv.slice(2);
 const timeout = Number(timeoutArg);
+const heapMb = 512;
 const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
 
 const text = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
@@ -22,7 +23,11 @@ let pending = null;
 // worker, or takes longer than the time limit makes parse uncallable.
 function start() {
   return new Promise((resolve) => {
-    const w = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: { dir, typescript }, stdout: true, stderr: true });
+    // The heap limit makes a call that keeps allocating uncallable instead
+    // of exhausting the container's memory (assumption G43).
+    const w = new Worker(new URL('./worker.mjs', import.meta.url), {
+      workerData: { dir, typescript }, stdout: true, stderr: true, resourceLimits: { maxOldGenerationSizeMb: heapMb },
+    });
     worker = w;
     w.stdout.resume();
     w.stderr.resume();
@@ -40,7 +45,13 @@ function start() {
       if (settle({ uncallable: error })) return;
       if (w === worker && pending) pending({ result: 'uncallable', error });
     };
-    w.on('message', (m) => { if (!settle(m) && w === worker && pending) pending(m); });
+    w.on('message', (m) => {
+      if (settle(m)) {
+        if (!m.ready) w.terminate(); // a worker that could not load is not kept
+        return;
+      }
+      if (w === worker && pending) pending(m);
+    });
     w.on('error', (e) => fail(text(e)));
     w.on('exit', (code) => fail(`parse ended the process with exit code ${code}`));
   });

@@ -3,6 +3,7 @@ package scorer_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -130,5 +131,40 @@ func TestProcess_Call_shouldGoOnAfterTheWorkerFailsBetweenCalls(t *testing.T) {
 				t.Errorf("want accepted, got (%+v, %v)", got, err)
 			}
 		})
+	}
+}
+
+func TestProcess_Call_shouldMakeAWorkerThatRunsOutOfMemoryUncallable(t *testing.T) {
+	// setup: without a heap limit for the worker, node grows to about 2 GB
+	// and four scoring containers can exhaust Docker's memory (final
+	// verification, finding 1).
+	p := startSubject(t, "grow", 60*time.Second)
+
+	// execute
+	start := time.Now()
+	got, err := p.Call("grow", requirement.ModeNone)
+	elapsed := time.Since(start)
+	next, nextErr := p.Call("a", requirement.ModeNone)
+
+	// assert
+	if err != nil || got.Outcome != scorer.Uncallable || elapsed > 30*time.Second {
+		t.Errorf("want uncallable well before the time limit, got (%+v, %v) after %v", got, err, elapsed)
+	}
+	if nextErr != nil || next.Outcome != scorer.Accepted {
+		t.Errorf("want the next call accepted, got (%+v, %v)", next, nextErr)
+	}
+}
+
+func TestProcess_Call_shouldLimitTheHeapOfTheWorker(t *testing.T) {
+	// setup
+	p := startSubject(t, "heap", 10*time.Second)
+
+	// execute
+	got, err := p.Call("a", requirement.ModeNone)
+
+	// assert
+	limit, convErr := strconv.Atoi(got.Value)
+	if err != nil || convErr != nil || limit > 700 {
+		t.Errorf("want a heap limit of at most 700 MB, got (%+v, %v)", got, err)
 	}
 }
