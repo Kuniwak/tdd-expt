@@ -91,3 +91,17 @@ func TestParsePairsLog_shouldReadTheEndOfEachAttemptWithoutTheRestOfTheLine(t *t
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestParseMem_shouldNameTheLineOfABrokenRow(t *testing.T) {
+	// setup: a good row on line 2 and a broken one on line 3.
+	good := "100\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\t\t\n"
+	in := memHeader + "\n" + good + "x" + good[3:]
+
+	// exercise
+	_, err := hostmon.ParseMem(strings.NewReader(in))
+
+	// verify
+	if err == nil || !strings.Contains(err.Error(), "line 3:") {
+		t.Errorf("err = %v, want one naming line 3", err)
+	}
+}

@@ -197,3 +197,55 @@ func TestExceeded_shouldNameEachCriterionTheSummaryCrosses(t *testing.T) {
 		})
 	}
 }
+
+func TestSummarize_shouldCountARowAtTheEndOfTheInterval(t *testing.T) {
+	// setup: the only row in the interval is at its end.
+	s := []hostmon.Sample{{Epoch: 0, SwapUsedMB: 1}, {Epoch: 10, SwapUsedMB: 7}}
+
+	// exercise
+	got := hostmon.Summarize(hostmon.Interval{Start: 5, End: 10}, s, nil)
+
+	// verify
+	if got.Samples != 1 || got.SwapMaxMB != 7 {
+		t.Errorf("Samples = %d, SwapMaxMB = %v; want 1 and 7", got.Samples, got.SwapMaxMB)
+	}
+}
+
+func TestSummarize_shouldNotCountRowsExactly30SecondsApartAsAGap(t *testing.T) {
+	// setup: rows 30 seconds apart at level 2.
+	s := []hostmon.Sample{{Epoch: 0, Pressure: 2}, {Epoch: 30, Pressure: 2}}
+
+	// exercise
+	got := hostmon.Summarize(hostmon.Interval{Start: 0, End: 30}, s, nil)
+
+	// verify
+	if got.GapSeconds != 0 || got.PressureSeconds != 30 {
+		t.Errorf("GapSeconds = %v, PressureSeconds = %v; want 0 and 30", got.GapSeconds, got.PressureSeconds)
+	}
+}
+
+func TestSummarize_shouldNotTakeASwapinRateOutsideTheInterval(t *testing.T) {
+	// setup: 50,000 pages from 0 to 10, before the interval.
+	s := samples([]int{1, 1, 1}, []int64{0, 50000, 50000})
+
+	// exercise
+	got := hostmon.Summarize(hostmon.Interval{Start: 10, End: 20}, s, nil)
+
+	// verify
+	if got.SwapinMaxRate != 0 {
+		t.Errorf("SwapinMaxRate = %v, want 0", got.SwapinMaxRate)
+	}
+}
+
+func TestSummarize_shouldCountARateOfExactly1000PagesPerSecondInTheRun(t *testing.T) {
+	// setup: 10,000 pages every 10 seconds.
+	s := samples([]int{1, 1, 1}, []int64{0, 10000, 20000})
+
+	// exercise
+	got := hostmon.Summarize(hostmon.Interval{Start: 0, End: 20}, s, nil)
+
+	// verify
+	if got.SwapinRunSeconds != 20 {
+		t.Errorf("SwapinRunSeconds = %v, want 20", got.SwapinRunSeconds)
+	}
+}
