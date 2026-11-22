@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/hostmon"
 )
 
 // memHeader is the header of mem.tsv that scripts/hostmon.sh writes.
@@ -115,6 +117,9 @@ func TestHostmonScript_shouldWriteTheRowsOfMemTSVAndStopOnSIGTERM(t *testing.T) 
 	}
 	if slow == 0 || slow == len(rows) {
 		t.Errorf("rows with the slow values = %d of %d, want some but not all", slow, len(rows))
+	}
+	if got, err := hostmon.ParseMem(strings.NewReader(string(b))); err != nil || len(got) != len(rows) {
+		t.Errorf("ParseMem read %d of %d rows: %v", len(got), len(rows), err)
 	}
 	ev, err := os.ReadFile(filepath.Join(out, "oom.tsv"))
 	if err != nil {
