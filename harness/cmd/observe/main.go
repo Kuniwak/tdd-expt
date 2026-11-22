@@ -1,7 +1,9 @@
 // Command observe prints, pooled over both groups, the pilot observations of
-// formal-plan.md 3.3 that come from the transcripts (assumptions-goal2.md
-// G25): context length per turn, automatic compactions, and mentions of the
-// recording machinery. It prints no group labels and no costs.
+// formal-plan.md 3.3 that come from the records (assumptions-goal2.md G25):
+// context length per turn, automatic compactions, mentions of the recording
+// machinery, denied npm fetches, snapshot hook times, interventions, usage
+// limits, the time of one call of parse, and the peak work directory. It
+// prints no group labels and no costs.
 // Usage: observe <runs dir>
 package main
 
@@ -11,8 +13,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 )
@@ -53,9 +57,13 @@ func main() {
 	var contexts []int64
 	compactions, mentions, trials := 0, 0, 0
 	var mentionTrials []string
+	var o others
 	for _, a := range accepted {
 		for _, g := range []string{"T", "C"} {
 			trials++
+			if err := o.add(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)); err != nil {
+				fail(err)
+			}
 			path := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "transcript.jsonl")
 			tf, err := os.Open(path)
 			if err != nil {
@@ -108,6 +116,81 @@ func main() {
 	fmt.Printf("largest input of one API call per turn (tokens): median %d, 90%% %d, max %d\n", q(0.5), q(0.9), q(1))
 	fmt.Printf("automatic compactions: %d\n", compactions)
 	fmt.Printf("trials mentioning the recording machinery: %d %v\n", mentions, mentionTrials)
+	o.print()
+}
+
+// others pools the observations that come from the records besides the
+// transcript.
+type others struct {
+	denied, interventions, limits int
+	hooks, parses                 []time.Duration
+	peakKB, peakInodes            int64
+}
+
+func (o *others) add(rec string) error {
+	read := func(name string, f func(*os.File) error) error {
+		file, err := os.Open(filepath.Join(rec, name))
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		return f(file)
+	}
+	if err := read("npm-proxy.log", func(f *os.File) error {
+		n, err := deniedFetches(f)
+		o.denied += n
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := read(filepath.Join("harness", "hook-times.tsv"), func(f *os.File) error {
+		d, err := hookDurations(f)
+		o.hooks = append(o.hooks, d...)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := read("turns.jsonl", func(f *os.File) error {
+		i, l, err := turnCounts(f)
+		o.interventions, o.limits = o.interventions+i, o.limits+l
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := read("usage.jsonl", func(f *os.File) error {
+		kb, n, err := peakUsage(f)
+		o.peakKB, o.peakInodes = max(o.peakKB, kb), max(o.peakInodes, n)
+		return err
+	}); err != nil {
+		return err
+	}
+	scores, _ := filepath.Glob(filepath.Join(rec, "scoring", "*", "score.json"))
+	for _, path := range scores {
+		if err := read(strings.TrimPrefix(path, rec+string(filepath.Separator)), func(f *os.File) error {
+			d, err := parseDurations(f)
+			o.parses = append(o.parses, d...)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (o *others) print() {
+	fmt.Printf("denied npm fetches: %d\n", o.denied)
+	fmt.Printf("snapshot hooks: %d, time median %v, 90%% %v, max %v\n", len(o.hooks), quantile(o.hooks, 0.5), quantile(o.hooks, 0.9), quantile(o.hooks, 1))
+	fmt.Printf("60-second interventions: %d, turns stopped by the usage limit: %d\n", o.interventions, o.limits)
+	fmt.Printf("calls of parse: %d, time median %v, 99%% %v, max %v\n", len(o.parses), quantile(o.parses, 0.5), quantile(o.parses, 0.99), quantile(o.parses, 1))
+	fmt.Printf("largest work directory: %d KB, %d inodes\n", o.peakKB, o.peakInodes)
+}
+
+func quantile(d []time.Duration, p float64) time.Duration {
+	if len(d) == 0 {
+		return 0
+	}
+	s := slices.Sorted(slices.Values(d))
+	return s[int(p*float64(len(s)-1))]
 }
 
 func fail(err error) {
