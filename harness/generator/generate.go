@@ -340,17 +340,9 @@ func leftOpen(n *Node) bool {
 //
 // The operand of a modifier is never the lone unknown type (formal-plan.md 1.5).
 func (g *generation) modified(k Kind, size, depth int) *Node {
-	excluded := []Kind{k}
-	if k != ArrayPostfix {
-		excluded = append(excluded, Unknown)
-	}
-	tok := modifierToken[k]
 	for {
-		c := g.node(typeRole, size, depth, excluded)
-		s := c.Print(Compact)
-		stacked := tok != "" && (isPrefix(k) && strings.HasPrefix(s, tok) || !isPrefix(k) && strings.HasSuffix(s, tok))
-		open := isPrefix(k) && leftOpen(c) || !isPrefix(k) && rightOpen(c)
-		if stacked || open {
+		c := g.node(typeRole, size, depth, nil)
+		if !modifierOperandOK(k, c) {
 			g.retry()
 			continue
 		}

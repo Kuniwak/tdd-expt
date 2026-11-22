@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Kuniwak/tdd-expt/harness/generator"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 )
@@ -39,9 +40,11 @@ func Seed(k Key) (uint64, uint64) {
 
 // Stored is a drawn sample with its report.
 type Stored struct {
-	Scope  protocol.Scope
-	Cases  []Case
-	Report Report
+	// Generator is the generator.Version the sample was drawn with.
+	Generator string
+	Scope     protocol.Scope
+	Cases     []Case
+	Report    Report
 }
 
 // Store keeps samples drawn in advance in a directory. Drawing is
@@ -65,6 +68,9 @@ func (s Store) Load(k Key) (Stored, bool, error) {
 	var st Stored
 	if err := json.Unmarshal(b, &st); err != nil {
 		return Stored{}, false, fmt.Errorf("sample: stored %s: %w", s.path(k), err)
+	}
+	if st.Generator != generator.Version {
+		return Stored{}, false, fmt.Errorf("sample: %s was drawn with generator %q, not %q; draw the samples again", s.path(k), st.Generator, generator.Version)
 	}
 	return st, true, nil
 }
@@ -95,5 +101,5 @@ func (s Store) Get(k Key, scope protocol.Scope, asks oracle.Asks) (Stored, error
 	if err != nil {
 		return Stored{}, err
 	}
-	return Stored{Scope: scope, Cases: cases, Report: rep}, nil
+	return Stored{Generator: generator.Version, Scope: scope, Cases: cases, Report: rep}, nil
 }

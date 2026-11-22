@@ -20,10 +20,10 @@ const (
 const FunctionNameStage = 35
 
 // reserved are identifiers the generator never produces: words that start
-// other syntax elements. "function" and "Function" are allowed only from
-// FunctionNameStage on, as catharsis reads them as function types
-// (formal-plan.md 1.5).
-var reserved = []string{"typeof", "import", "new", "this", "module", "external", "event"}
+// other syntax elements. The lowercase "function" is the bare function type
+// of FunctionNameStage; as an identifier it would give the string "function"
+// two derivations with incomparable use sets, {1} and {35} (DR-089).
+var reserved = []string{"typeof", "import", "new", "this", "module", "external", "event", "function"}
 
 func (g *generation) identifier() string {
 	if g.minimalTexts {
@@ -37,7 +37,7 @@ func (g *generation) identifier() string {
 			b.WriteByte(identRest[g.intN(len(identRest))])
 		}
 		s := b.String()
-		if slices.Contains(reserved, s) || (s == "function" || s == "Function") && g.stage < FunctionNameStage {
+		if slices.Contains(reserved, s) {
 			g.retry()
 			continue
 		}

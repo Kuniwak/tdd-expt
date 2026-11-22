@@ -54,13 +54,11 @@ func TestGenerate_shouldAvoidTheExcludedForms(t *testing.T) {
 		if strings.Contains(s, "*/") {
 			t.Fatalf("contains */: %q", s)
 		}
-		for _, bad := range []string{"......", "??", "!!", "==", "?=?"} {
-			if strings.Contains(s, bad) && !strings.Contains(s, `"`) {
-				t.Fatalf("stacked modifier %q in %q", bad, s)
-			}
-		}
 		if k < generator.FunctionNameStage && containsIdent(s, "function") && !strings.Contains(s, "function(") {
 			t.Fatalf("stage %d: bare function in %q", k, s)
+		}
+		if strings.Contains(s, "??") && !strings.Contains(s, `"`) {
+			t.Fatalf("nullable modifier on the unknown type in %q", s)
 		}
 	})
 }
@@ -96,4 +94,39 @@ func TestGenerate_shouldStayInTheLanguage(t *testing.T) {
 			t.Fatalf("not in the language: %q", tree.Print(generator.Compact))
 		}
 	})
+}
+
+func TestGenerate_shouldNeverUseFunctionAsAnIdentifier(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		// execute
+		_, _, _, tree := drawTree(t)
+
+		// assert
+		var walk func(n *generator.Node)
+		walk = func(n *generator.Node) {
+			if n.Kind == generator.Name && n.Text == "function" {
+				t.Fatalf("identifier function in %q", tree.Print(generator.Compact))
+			}
+			for _, c := range n.Children {
+				walk(c)
+			}
+		}
+		walk(tree)
+	})
+}
+
+func TestGenerate_shouldProduceNestedArrays(t *testing.T) {
+	// setup: nested arrays are realistic and unambiguous (DR-089).
+	rng := rand.New(rand.NewPCG(8, 8))
+	found := false
+
+	// execute
+	for i := 0; i < 20000 && !found; i++ {
+		found = strings.Contains(generator.Generate(rng, 6, 3, 3).Print(generator.Compact), "[][]")
+	}
+
+	// assert
+	if !found {
+		t.Error("want a nested array such as a[][] at stage 6")
+	}
 }

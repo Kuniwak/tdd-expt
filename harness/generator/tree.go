@@ -76,6 +76,11 @@ var element = [kindCount]requirement.Element{
 	ConstructSignature: 40, RestParam: 41, Param: 34,
 }
 
+// Version identifies the generator's grammar and the numbering of kinds.
+// Stored samples record it, and loading a sample of another version fails,
+// since the integer kinds in a stored tree would be read differently.
+const Version = "2026-11-22.1"
+
 // escapeElement is the element of backslash escapes inside a quoted member name.
 const escapeElement requirement.Element = 19
 

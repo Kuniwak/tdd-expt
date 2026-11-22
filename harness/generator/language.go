@@ -88,14 +88,30 @@ func wellFormed(n *Node, r role) bool {
 	return false
 }
 
-// modifierOperandOK reports whether c may be the operand of modifier k.
+// modifierOperandOK reports whether c may be the operand of modifier k (or of
+// the array postfix): the modifier must not be able to attach to a part of c
+// when printed without parentheses, which would make use(x) ambiguous
+// (formal-plan.md 1.5 requirement 6, DR-089).
+//
+// A nullable "?" (prefix or postfix) must not reach the lone unknown type "?"
+// through a chain of modifiers: "??" reads as either the prefix or the postfix
+// "?" on the unknown type, and so do "?!?" and "?...?" (DR-089). The other
+// modifiers may apply to the unknown type ("...?", "?=", "!?").
 func modifierOperandOK(k Kind, c *Node) bool {
-	if c.Kind == k || k != ArrayPostfix && c.Kind == Unknown {
-		return false
-	}
-	s, tok := c.Print(Compact), modifierToken[k]
-	if tok != "" && (isPrefix(k) && strings.HasPrefix(s, tok) || !isPrefix(k) && strings.HasSuffix(s, tok)) {
+	if (k == PrefixNullable || k == PostfixNullable) && innermost(c).Kind == Unknown {
 		return false
 	}
 	return !(isPrefix(k) && leftOpen(c) || !isPrefix(k) && rightOpen(c))
+}
+
+// innermost follows a chain of modifiers and array postfixes to its operand.
+func innermost(c *Node) *Node {
+	for {
+		switch c.Kind {
+		case PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional, PostfixNullable, PostfixNonNull, PostfixVariadic, ArrayPostfix:
+			c = c.Children[0]
+		default:
+			return c
+		}
+	}
 }
