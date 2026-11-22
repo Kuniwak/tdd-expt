@@ -174,9 +174,16 @@ func (t tool) evaluate(gitDir, commit string, inputs []input, scratch string) (c
 		return compliance.Evaluation{}, err
 	}
 	defer p.Close()
+	return agreement(p.Uncallable, p.Call, inputs)
+}
+
+// agreement calls parse on each input and keeps the inputs on which it agreed
+// with the requirement. loadError is the reason the module could not be
+// loaded, or "".
+func agreement(loadError string, call func(string, requirement.Mode) (scorer.Result, error), inputs []input) (compliance.Evaluation, error) {
 	ev := compliance.Evaluation{Callable: true, Agreed: map[string]bool{}}
 	for _, in := range inputs {
-		r, err := p.Call(in.in, in.mode)
+		r, err := call(in.in, in.mode)
 		if err != nil {
 			return compliance.Evaluation{}, err
 		}
