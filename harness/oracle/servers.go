@@ -65,8 +65,10 @@ func Specs(dir string, rt Runtime) [len(stage.Dialects)]Spec {
 		return Spec{Name: name, Args: args, Dir: servers, Env: rt.Env, Stderr: rt.Stderr, Timeout: rt.Timeout}
 	}
 	return [len(stage.Dialects)]Spec{
-		stage.JSDoc:      spec("node", "catharsis.cjs"),
-		stage.Closure:    spec("java", "-cp", filepath.Join(dir, closureJar)+":"+filepath.Join(dir, closureClasses), "Closure"),
+		stage.JSDoc: spec("node", "catharsis.cjs"),
+		// The judged inputs are small: cap the heap instead of the JVM's
+		// default of a quarter of physical memory.
+		stage.Closure:    spec("java", "-Xmx256m", "-XX:+UseSerialGC", "-cp", filepath.Join(dir, closureJar)+":"+filepath.Join(dir, closureClasses), "Closure"),
 		stage.JSDuck:     spec("ruby", "-E", "UTF-8:UTF-8", "--disable-gems", "jsduck.rb", filepath.Join(dir, jsduckParser)),
 		stage.TypeScript: spec("node", "typescript.cjs"),
 	}
