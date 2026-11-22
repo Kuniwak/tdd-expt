@@ -1,0 +1,95 @@
+# Inference for the primary hypotheses (formal-plan.md 2.3, 2.4, 4.1):
+# studentized permutation tests within pairs, pair bootstrap standard errors
+# and percentile intervals, and Holm's procedure.
+#
+# Input: the TSV of harness/cmd/dataset (pair, trial, group, type, stage,
+# metric, cost, cens).
+
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "model.R"))
+
+# Rows of one metric for the primary model: stages first_stage..n, log cost.
+primary_data <- function(tsv, metric, stages = first_stage:last_stage) {
+  d <- tsv[tsv$metric == metric & tsv$stage %in% stages, ]
+  data.frame(pair = as.character(d$pair), trial = as.character(d$trial), group = d$group, type = d$type,
+             stage = d$stage, y = log(d$cost), cens = d$cens)
+}
+
+# The estimates of gamma and delta, or NA when nothing converges (2.1).
+estimate <- function(d) {
+  f <- fit_simplified(d)
+  if (is.null(f)) return(c(group = NA, group_l = NA, se_group = NA, se_group_l = NA))
+  c(f$beta[c("group", "group_l")], se_group = f$se[["group"]], se_group_l = f$se[["group_l"]])
+}
+
+# Resamples pairs with replacement; a pair drawn twice gets distinct ids.
+resample_pairs <- function(d) {
+  pairs <- unique(d$pair)
+  drawn <- sample(pairs, length(pairs), replace = TRUE)
+  do.call(rbind, lapply(seq_along(drawn), function(i) {
+    s <- d[d$pair == drawn[i], ]
+    s$pair <- paste0(s$pair, "#", i)
+    s$trial <- paste0(s$trial, "#", i)
+    s
+  }))
+}
+
+# Pair bootstrap: the estimates of each replicate (rows), non-converged as NA.
+bootstrap <- function(d, B) {
+  t(vapply(seq_len(B), function(b) estimate(resample_pairs(d))[c("group", "group_l")], numeric(2)))
+}
+
+# The studentized statistics z = estimate / se for gamma and delta. se is the
+# bootstrap standard deviation (se = "boot") or the model's (se = "model",
+# the fallback of 2.3 when the computation would exceed 24 hours).
+statistics <- function(d, se = c("boot", "model"), B_boot = 200) {
+  se <- match.arg(se)
+  e <- estimate(d)
+  if (anyNA(e[c("group", "group_l")])) return(list(est = e, z = c(Inf, Inf), boot = NULL))
+  if (se == "boot") {
+    bs <- bootstrap(d, B_boot)
+    s <- apply(bs, 2, sd, na.rm = TRUE)
+    return(list(est = e, z = e[c("group", "group_l")] / s, se = s, boot = bs))
+  }
+  s <- e[c("se_group", "se_group_l")]
+  list(est = e, z = unname(e[c("group", "group_l")] / s), se = s, boot = NULL)
+}
+
+# Swaps the group labels of both trials of each pair with probability 1/2;
+# the request type stays (2.3, step 2).
+permute_groups <- function(d) {
+  pairs <- unique(d$pair)
+  flip <- pairs[runif(length(pairs)) < 0.5]
+  d$group <- ifelse(d$pair %in% flip, 1 - d$group, d$group)
+  d
+}
+
+# Studentized permutation test (2.3). Returns the observed statistics, the
+# p values for gamma and delta, and the elapsed seconds.
+permutation_test <- function(d, B_perm, se = "boot", B_boot = 200, seed = 1) {
+  set.seed(seed)
+  start <- proc.time()[["elapsed"]]
+  obs <- statistics(d, se, B_boot)
+  b <- c(0, 0)
+  for (i in seq_len(B_perm)) {
+    z <- statistics(permute_groups(d), se, B_boot)$z
+    z[is.na(z)] <- Inf # a non-converged permutation counts against the hypothesis
+    b <- b + (abs(z) >= abs(obs$z))
+  }
+  list(observed = obs, p = (b + 1) / (B_perm + 1), seconds = proc.time()[["elapsed"]] - start)
+}
+
+# Percentile interval of the bootstrap replicates (4.1).
+percentile_interval <- function(boot, level = 0.95) {
+  a <- (1 - level) / 2
+  apply(boot, 2, quantile, probs = c(a, 1 - a), na.rm = TRUE)
+}
+
+# Holm's procedure at level alpha (2.4): which hypotheses are rejected.
+holm <- function(p, alpha = 0.05) {
+  o <- order(p)
+  rejected <- logical(length(p))
+  for (i in seq_along(o)) {
+    if (p[o[i]] <= alpha / (length(p) - i + 1)) rejected[o[i]] <- TRUE else break
+  }
+  setNames(rejected, names(p))
+}
