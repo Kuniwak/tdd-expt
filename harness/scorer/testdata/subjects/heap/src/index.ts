@@ -1,4 +1,4 @@
-// parse returns the heap limit of the thread it runs in, in megabytes.
+// parse returns the heap limit of the process it runs in, in megabytes.
 import v8 from 'node:v8';
 
 export function parse(_input: string): number {

@@ -1,5 +1,5 @@
 // parse keeps adding keys to a Map on "grow" until the heap runs out, which
-// ends the whole process rather than raising an error in the thread.
+// ends the whole process rather than raising an error.
 export function parse(input: string): string {
   if (input === 'grow') {
     const seen = new Map<string, number>();
