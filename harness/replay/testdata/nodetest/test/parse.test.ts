@@ -10,3 +10,5 @@ describe('nested', () => {
 for (const name of ['x', 'y']) {
   test(`accepts ${name}`, () => assert.equal(parse(name), name));
 }
+test.skip('skipped on purpose', () => assert.equal(1, 2));
+test.todo('to do');

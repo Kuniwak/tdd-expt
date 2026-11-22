@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +64,47 @@ func TestReporters_shouldRecordKnownTests(t *testing.T) {
 			for k, v := range tc.want {
 				if got, ok := o.Tests[k]; !ok || got != v {
 					t.Errorf("test %q: want passed=%v, got %v (present %v); all: %v", k, v, got, ok, o.Tests)
+				}
+			}
+		})
+	}
+}
+
+func TestRun_shouldSelectTestCasesByName(t *testing.T) {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
+		t.Skip("starts containers")
+	}
+	// setup
+	tr, err := env.Up(env.LocalDocker, []string{"api.anthropic.com"}, []string{"registry.npmjs.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Down()
+	reporters, _ := filepath.Abs("reporters")
+	r := replay.Runner{Trial: tr, ReportersDir: reporters, Timeout: 120 * time.Second}
+	if err := r.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	testCases := map[string]struct {
+		fixture   string
+		framework replay.Framework
+	}{
+		"node:test": {fixture: "nodetest", framework: replay.NodeTest},
+		"vitest":    {fixture: "vitest", framework: replay.Vitest},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			if err := r.Load(filepath.Join("testdata", tc.fixture)); err != nil {
+				t.Fatal(err)
+			}
+			for _, leaf := range []string{"accepts x", "rejects bad"} {
+				// execute
+				events, ok := r.Run(tc.framework, replay.NameFilter(leaf), nil)
+
+				// assert
+				if !ok || len(events) != 1 || !strings.HasSuffix(events[0].Name, leaf) || !events[0].Passed {
+					t.Errorf("filter %q: want one passing event, got %+v (ok %v)", leaf, events, ok)
 				}
 			}
 		})

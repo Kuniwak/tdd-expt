@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -120,8 +121,8 @@ func (r Runner) Observe(tree string) (Observation, error) {
 	if err := r.Load(tree); err != nil {
 		return o, err
 	}
-	first, ok1 := r.run(o.Framework)
-	second, ok2 := r.run(o.Framework)
+	first, ok1 := r.Run(o.Framework, "", nil)
+	second, ok2 := r.Run(o.Framework, "", nil)
 	if !ok1 || !ok2 || !sameResults(first, second) {
 		o.Consistent = false
 	}
@@ -157,26 +158,38 @@ func (r Runner) Load(tree string) error {
 	return err
 }
 
-type event struct {
+// Event is one test case's result as a reporter wrote it.
+type Event struct {
 	File   string `json:"file"`
 	Name   string `json:"name"`
 	Passed bool   `json:"passed"`
 }
 
-// run runs the test script once with the framework's reporter and returns
-// the events, or ok false when the run timed out. CI=true keeps a bare
-// "vitest" script from starting watch mode.
-func (r Runner) run(f Framework) ([]event, bool) {
+// Run runs the test script of the loaded tree once with the framework's
+// reporter and returns the events, or ok false when the run timed out.
+// CI=true keeps a bare "vitest" script from starting watch mode. A non-empty
+// filter is a regular expression that selects test cases by name; env adds
+// environment variables.
+func (r Runner) Run(f Framework, filter string, env []string) ([]Event, bool) {
 	d, a := r.Trial.Docker, r.Trial.Agent
 	_, _ = d("exec", a, "rm", "-f", outFile)
 	secs := fmt.Sprint(int(r.Timeout.Seconds()))
-	var args []string
+	args := []string{"exec", "-w", replayDir, "-e", "CI=true"}
+	for _, kv := range env {
+		args = append(args, "-e", kv)
+	}
 	switch f {
 	case NodeTest:
-		args = []string{"exec", "-w", replayDir, "-e", "CI=true", "-e", "NODE_OPTIONS=--test-reporter=" + reporterDir + "/node-reporter.mjs --test-reporter-destination=" + outFile,
-			a, "timeout", secs, "npm", "test"}
+		opts := "--test-reporter=" + reporterDir + "/node-reporter.mjs --test-reporter-destination=" + outFile
+		if filter != "" {
+			opts += ` "--test-name-pattern=` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(filter) + `"`
+		}
+		args = append(args, "-e", "NODE_OPTIONS="+opts, a, "timeout", secs, "npm", "test")
 	case Vitest:
-		args = []string{"exec", "-w", replayDir, "-e", "CI=true", "-e", "REPLAY_OUT=" + outFile, a, "timeout", secs, "npm", "test", "--", "--reporter=" + reporterDir + "/vitest-reporter.mjs"}
+		args = append(args, "-e", "REPLAY_OUT="+outFile, a, "timeout", secs, "npm", "test", "--", "--reporter="+reporterDir+"/vitest-reporter.mjs")
+		if filter != "" {
+			args = append(args, "-t", filter)
+		}
 	}
 	start := time.Now()
 	_, _ = d(args...)
@@ -187,9 +200,9 @@ func (r Runner) run(f Framework) ([]event, bool) {
 	if err != nil {
 		return nil, true // no events: no test cases ran
 	}
-	var events []event
+	var events []Event
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		var e event
+		var e Event
 		if json.Unmarshal([]byte(line), &e) == nil && e.Name != "" {
 			events = append(events, e)
 		}
@@ -197,7 +210,7 @@ func (r Runner) run(f Framework) ([]event, bool) {
 	return events, true
 }
 
-func sameResults(a, b []event) bool {
+func sameResults(a, b []Event) bool {
 	m := map[string]bool{}
 	for _, e := range a {
 		m[e.File+"\x00"+e.Name] = e.Passed
@@ -255,4 +268,10 @@ func copyIn(container, src, dst string) error {
 		return fmt.Errorf("replay: copy into container: %w: %s", err, errb.String())
 	}
 	return nil
+}
+
+// NameFilter returns the filter that selects the test cases whose name (the
+// innermost name) is leaf.
+func NameFilter(leaf string) string {
+	return regexp.QuoteMeta(leaf) + "$"
 }
