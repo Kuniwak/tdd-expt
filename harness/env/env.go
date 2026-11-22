@@ -75,6 +75,12 @@ type Trial struct {
 // the agent's workspace with an empty working directory after git init, and
 // the snapshot repository outside it.
 func Up(d Docker, allowDomains, proxyDomains []string) (*Trial, error) {
+	return UpImage(d, AgentImage, allowDomains, proxyDomains)
+}
+
+// UpImage is Up with another workspace image, for measurements after the
+// trial that need tools the agent must not see (formal-plan.md 3.7, F5).
+func UpImage(d Docker, image string, allowDomains, proxyDomains []string) (*Trial, error) {
 	t := &Trial{Docker: d, Net: NewName(), Proxy: NewName(), Agent: NewName()}
 	if _, err := d("run", "-d", "--name", t.Net, "--hostname", "devbox", "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_RAW",
 		"-e", "ALLOW_DOMAINS="+strings.Join(allowDomains, " "), "-e", "PROXY_DOMAINS="+strings.Join(proxyDomains, " "), "-e", "PROXY_UID="+ProxyUID,
@@ -93,7 +99,7 @@ func Up(d Docker, allowDomains, proxyDomains []string) (*Trial, error) {
 	for _, kv := range AgentEnv {
 		args = append(args, "-e", kv)
 	}
-	if _, err := d(append(args, AgentImage, "sleep", "infinity")...); err != nil {
+	if _, err := d(append(args, image, "sleep", "infinity")...); err != nil {
 		return nil, errors.Join(err, t.Down())
 	}
 	setup := "git init -q " + WorkDir + " && mkdir -p " + HarnessDir + " && git init -q --bare " + HarnessDir + "/snap.git" +
