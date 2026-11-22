@@ -318,7 +318,7 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 	defer stderr.Close()
 	p, err := scorer.Start(scorer.Spec{
 		Command: "docker",
-		Args: append([]string{"run", "-i", "--rm", "--name", name, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		Args: append([]string{"run", "-i", "--rm", "--name", name, "--memory", scorer.ContainerMemory, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 			"-v", filepath.Join(dir, "subject") + ":/subject", "-v", filepath.Join(r.harness, "scorer", "server") + ":/server:ro", env.AgentImage, "node"},
 			scorer.ServerArgs("/server", "/subject", env.TypeScript, theta)...),
 		Kill:  func(pgid int) { _, _ = tr.Docker("kill", name); scorer.LocalKill(pgid) },
