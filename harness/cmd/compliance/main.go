@@ -124,17 +124,23 @@ func (t tool) eventInputs(pair uint64, e compliance.Event) ([]input, error) {
 	if err != nil {
 		return nil, err
 	}
+	return requestInputs(e.Stage, cases), nil
+}
+
+// requestInputs returns S of the request of stage k from the stage's sample
+// (assumption G17).
+func requestInputs(k int, cases []sample.Case) []input {
 	var out []input
 	for _, c := range cases {
 		switch {
-		case e.Stage == stage.Mode && c.Mode == requirement.ModeNone:
+		case k == stage.Mode && c.Mode == requirement.ModeNone:
 			continue // stage 42 newly defines the calls in a mode
-		case e.Stage == stage.Deletion && (c.Tree == nil || !requirement.Deleted(c.Tree.Use(), stage.Deletion)):
+		case k == stage.Deletion && (c.Tree == nil || !requirement.Deleted(c.Tree.Use(), stage.Deletion)):
 			continue // stage 43 newly rejects the deleted "/" union
 		}
 		out = append(out, input{c.Input, c.Mode, c.Want})
 	}
-	return out, nil
+	return out
 }
 
 // evaluate calls parse on the inputs at a snapshot in a scoring container.
