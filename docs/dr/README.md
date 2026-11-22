@@ -49,8 +49,8 @@ DR では議論の当時の記号のまま書いた。
 | [DR-033](033-npm-policy.md) | npm は既存の JSDoc パーサだけを拒否するプロキシを通して許可する | 採用 |
 | [DR-034](034-fixed-clause-no-existing-parser.md) | 最初の依頼に「既存の JSDoc パーサを使わずに一から」を固定文として含める | 採用 |
 | [DR-035](035-censoring-survival.md) | 打ち切られた試行は生存時間解析で扱う | 一部改訂（DR-039、DR-052 により） |
-| [DR-036](036-design-metrics-relative.md) | 設計の指標は組の中の相対比較で要約する | 採用 |
-| [DR-037](037-within-family-majority.md) | 指標の群の中の勝ち負けは多数決で決める | 採用 |
+| [DR-036](036-design-metrics-relative.md) | 設計の指標は組の中の相対比較で要約する | 一部取り下げ（DR-102 により） |
+| [DR-037](037-within-family-majority.md) | 指標の群の中の勝ち負けは多数決で決める | 取り下げ（DR-102 により） |
 | [DR-038](038-claim-alignment.md) | 主張と測定の対応の点検 | 採用 |
 | [DR-039](039-primary-statistic-v1.md) | 主要統計量は打ち切りのある対数線形モデルの傾きの群間差とする | 一部改訂（DR-044、DR-048、DR-050、DR-052、DR-053 により） |
 | [DR-040](040-per-turn-scoring-scope.md) | 毎ターンの採点はその段階の構文だけ、全範囲は節目で行う | 採用 |
@@ -115,6 +115,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-099](099-unjudgeable-trials.md) | 判定できない試行は、テストランナーの指定で見分け、TDD 実施率の分母から除く | 採用 |
 | [DR-100](100-gain-of-never-agreed-input.md) | 実装点の「一致が増えた」は、出来事の前から一度も一致したことのない入力の一致とする | 採用 |
 | [DR-101](101-model-capability-hypothesis.md) | モデルの性能が低いほど、TDD が有利な向きに差が大きくなる、という仮説を追加で登録する | 採用 |
+| [DR-102](102-design-metrics-as-values.md) | 設計の指標を勝ち負けにせず値で示し、指標を足し、後の段階のコストの予測を登録する | 採用 |
 
 ## 取り下げと改訂の関係
 

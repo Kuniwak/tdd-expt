@@ -124,7 +124,7 @@ cd harness   # 以降は harness で動かす
 
 ```sh
 recs=$(bash scripts/accepted.sh ../runs/pilot)
-go run ./cmd/metrics -harness . $recs                                       # 設計の指標 F1〜F4（design.tsv）
+go run ./cmd/metrics -harness . $recs                                       # 設計の指標 F1〜F4 と F6（design.tsv。DR-102）
 go run ./cmd/testability -token-file <トークンのファイル> $recs              # F5（testability.jsonl）。1 回あたりの費用と時間を測る
 go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ
 ```
