@@ -61,6 +61,8 @@ func TestProcess_Call(t *testing.T) {
 		"loading throws":                                  {subject: "throws", input: "a", want: scorer.Uncallable},
 		"syntax error in the source":                      {subject: "syntax", input: "a", want: scorer.Uncallable},
 		"no src/index.ts":                                 {subject: "missing", input: "a", want: scorer.Uncallable},
+		"parse calls process.exit":                        {subject: "exits", input: "exit", want: scorer.Uncallable},
+		"a subject that can exit, on another input":       {subject: "exits", input: "a", want: scorer.Accepted, value: "'a'"},
 	}
 
 	for name, tc := range testCases {

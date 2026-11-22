@@ -52,3 +52,20 @@ func TestGate_Decide(t *testing.T) {
 		})
 	}
 }
+
+func TestGate_shouldTreatADeltaOfExactlyPointTwoAsMeetingTheThreshold(t *testing.T) {
+	// setup: 6 of 10 against 4 of 10; 0.6 - 0.4 is 0.19999999999999996 in floating point
+	var trials []compliance.TrialResult
+	for i := 0; i < 10; i++ {
+		trials = append(trials, compliance.TrialResult{Group: "T", DidTDDPlus: i < 6, DidTDDMinus: i < 6})
+		trials = append(trials, compliance.TrialResult{Group: "C", DidTDDPlus: i < 4, DidTDDMinus: i < 4})
+	}
+
+	// execute
+	got := compliance.ComputeGate(trials).Decide(true)
+
+	// assert
+	if got != compliance.Proceed {
+		t.Errorf("want %v, got %v", compliance.Proceed, got)
+	}
+}

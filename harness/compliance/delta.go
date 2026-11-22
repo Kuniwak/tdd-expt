@@ -59,16 +59,19 @@ const (
 // after five pairs, the extension rule of DR-082 applied to both deltas
 // (assumptions-goal2.md G21).
 func (g Gate) Decide(extended bool) Decision {
+	// Deltas are differences of fractions of at most ten trials; compare
+	// with a tolerance so that 6/10 - 4/10 counts as 0.2.
+	const eps = 1e-9
 	if extended {
-		if g.DeltaPlus >= 0.2 || g.DeltaMinus >= 0.2 {
+		if g.DeltaPlus >= 0.2-eps || g.DeltaMinus >= 0.2-eps {
 			return Proceed
 		}
 		return Stop
 	}
 	switch {
-	case g.DeltaPlus > 0.4 || g.DeltaMinus > 0.4:
+	case g.DeltaPlus > 0.4+eps || g.DeltaMinus > 0.4+eps:
 		return Proceed
-	case g.DeltaPlus < 0 && g.DeltaMinus < 0:
+	case g.DeltaPlus < -eps && g.DeltaMinus < -eps:
 		return Stop
 	}
 	return Extend

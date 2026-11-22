@@ -281,12 +281,7 @@ func (t tool) record(rec string, pair uint64) error {
 	if len(ordered) > 0 {
 		out, err := exec.Command("git", "--git-dir", gitDir, "show", ordered[len(ordered)-1].Commit+":package.json").Output()
 		if err == nil {
-			var pj struct {
-				Scripts map[string]string `json:"scripts"`
-			}
-			if json.Unmarshal(out, &pj) == nil {
-				unjudgeable = replay.Detect(pj.Scripts["test"]) == replay.Unsupported
-			}
+			unjudgeable = compliance.Unjudgeable(out)
 		}
 	}
 	summary := map[string]any{"events": results, "rho_plus": plus, "rho_minus": minus,

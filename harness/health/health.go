@@ -97,6 +97,7 @@ func Check(dir string) []string {
 	scorings, _ := filepath.Glob(filepath.Join(dir, "scoring", "*", "score.json"))
 	for _, s := range scorings {
 		var sc struct {
+			Recheck bool `json:"recheck"`
 			Report  struct{ Attempts, Filled int }
 			Records []struct {
 				Result struct {
@@ -108,6 +109,9 @@ func Check(dir string) []string {
 		if err := readJSON(s, &sc); err != nil {
 			fail("%s: %v", s, err)
 			continue
+		}
+		if sc.Recheck {
+			continue // DR-096: the counterexample sent again, no sample scored
 		}
 		if len(sc.Records) == 0 || sc.Report.Attempts == 0 {
 			fail("%s: empty scoring", s)

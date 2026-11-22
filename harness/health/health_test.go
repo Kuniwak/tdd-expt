@@ -98,3 +98,20 @@ func TestCheck_shouldNotCompareCostsWhenATurnHasTokensFromTheStream(t *testing.T
 		t.Errorf("want no failures, got %v", failed)
 	}
 }
+
+func TestCheck_shouldAcceptARecheckScoringWithoutRecords(t *testing.T) {
+	// setup: DR-096 sends a counterexample again without scoring a sample
+	dir := record(t, completedTurn)
+	_ = os.MkdirAll(filepath.Join(dir, "scoring", "02-001"), 0o755)
+	if err := os.WriteFile(filepath.Join(dir, "scoring", "02-001", "score.json"), []byte(`{"recheck":true,"result":{"Counterexample":{"Outcome":0,"Input":"a"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	failed := health.Check(dir)
+
+	// assert
+	if len(failed) != 0 {
+		t.Errorf("want no failures, got %v", failed)
+	}
+}
