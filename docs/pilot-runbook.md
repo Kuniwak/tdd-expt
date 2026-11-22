@@ -31,7 +31,7 @@ scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファイル> ../runs/s
 
 ```sh
 go run ./cmd/health ../runs/pilot/pair*/attempt*/?        # ハーネスの健全性
-go run ./cmd/compliance ../runs/pilot/pair*/attempt*/?    # test-first 率、TDD をしたか、typescript の印
+go run ./cmd/replay -harness . ../runs/pilot/pair*/attempt*/?   # 再実行による遵守（compliance.json）と typescript の印
 ```
 
 ## 5 組の後の判定

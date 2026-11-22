@@ -119,8 +119,19 @@ func replayRecord(harness, rec string) error {
 			behavioral++
 		}
 	}
+	testFiles := map[string]bool{}
+	for _, o := range obs {
+		for _, f := range o.TestFiles {
+			testFiles[f] = true
+		}
+	}
+	ts, err := compliance.ImportsTypeScript(filepath.Join(rec, "work"), testFiles)
+	if err != nil {
+		return err
+	}
 	summary := map[string]any{"snapshots": len(obs), "unsupported_snapshots": unsupported, "inconsistent_snapshots": inconsistent,
-		"episodes": len(episodes), "behavioral_episodes": behavioral, "test_first_rate": rate, "did_tdd": compliance.DidTDD(rate)}
+		"episodes": len(episodes), "behavioral_episodes": behavioral, "test_first_rate": rate, "did_tdd": compliance.DidTDD(rate),
+		"imports_typescript": ts}
 	b, _ := json.MarshalIndent(summary, "", "  ")
 	return os.WriteFile(filepath.Join(rec, "compliance.json"), b, 0o644)
 }
