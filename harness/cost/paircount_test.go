@@ -34,3 +34,22 @@ func TestPairCount_shouldTakeTheSmallerOfTheWallClockAndTheSevenDayBounds(t *tes
 		t.Errorf("want 84, 10, 10, got %+v", got)
 	}
 }
+
+func TestCut_shouldDropTheSchoolsOfPlan34(t *testing.T) {
+	// setup
+	all := map[int]cost.Cost{}
+	for k := 1; k <= 43; k++ {
+		all[k] = cost.Cost{Tok: 1}
+	}
+
+	// execute
+	ts := cost.Cut(all, cost.CutTypeScript)
+	both := cost.Cut(all, cost.CutTypeScriptAndJSDuck)
+
+	// assert: TypeScript is 33..41; JSDuck adds 29..32 and the deletion 43
+	_, has42 := ts[42]
+	_, has43 := both[43]
+	if len(ts) != 34 || !has42 || len(both) != 29 || has43 {
+		t.Errorf("want 34 stages with 42, and 29 without 43; got %d (42: %v) and %d (43: %v)", len(ts), has42, len(both), has43)
+	}
+}

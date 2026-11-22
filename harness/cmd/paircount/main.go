@@ -49,40 +49,72 @@ func main() {
 
 	trials, hours, err := calibrationTrials(*calibration)
 	check(err)
-	calCost, capped, reached := 0.0, 0.0, 0.0
+	used, err := sevenDayUse(*calibration)
+	check(err)
+	calCost := 0.0
 	for _, t := range trials {
 		for _, c := range t {
 			calCost += c.Tok
 		}
-		capped += cost.CappedTrialCost(caps, t)
-		reached += float64(stagesUnderCaps(caps, t))
 	}
-	used, err := sevenDayUse(*calibration)
-	check(err)
 	perDollar := used / calCost
-	f5, err := meanTestabilityCost(*pilot)
+	f5, f5Hours, err := testabilityMeans(*pilot)
 	check(err)
-	u := perDollar * (capped + 2*measuredPoints*f5)
-	res := cost.PairCount(cost.PairCountInput{Days: days, PairHours: hours, PairUtilization: u})
-	uAll := perDollar * (capped + reached/float64(len(trials))*2*f5)
 
-	out := map[string]any{
-		"days_D": days, "pair_hours_W": hours,
-		"calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
-		"capped_pair_cost": capped, "testability_cost_per_measurement": f5,
-		"pair_utilization_u": u, "wall_clock_bound": res.WallClock, "window_bound": res.Window, "pairs": res.Pairs,
-		"testability_every_stage_fits": float64(res.Pairs)*uAll <= days/7,
+	var cuts []map[string]any
+	for _, cut := range []cost.StageCut{cost.CutNone, cost.CutTypeScript, cost.CutTypeScriptAndJSDuck} {
+		capped, reached, keptTime, allTime := 0.0, 0.0, 0.0, 0.0
+		for _, all := range trials {
+			t := cost.Cut(all, cut)
+			capped += cost.CappedTrialCost(caps, t)
+			reached += float64(stagesUnderCaps(caps, t))
+			for k, c := range all {
+				allTime += c.Time.Seconds()
+				if _, ok := t[k]; ok {
+					keptTime += c.Time.Seconds()
+				}
+			}
+		}
+		// W shrinks with the time cost of the stages the cut removes.
+		w := hours * keptTime / allTime
+		u := perDollar * (capped + 2*measuredPoints*f5)
+		res := cost.PairCount(cost.PairCountInput{Days: days, PairHours: w, PairUtilization: u})
+		// Testability at every stage (formal-plan.md 3.4, G26, G38): only if
+		// both its usage fits the window with the trials and its measuring
+		// time fits the F days.
+		stages := reached / float64(len(trials))
+		usageFits := float64(res.Pairs)*perDollar*(capped+2*stages*f5) <= days/7
+		timeFits := float64(res.Pairs)*2*stages*f5Hours <= *fDays*24
+		cuts = append(cuts, map[string]any{
+			"cut": cut.String(), "pair_hours_W": w, "capped_pair_cost": capped, "pair_utilization_u": u,
+			"wall_clock_bound": res.WallClock, "window_bound": res.Window, "pairs": res.Pairs,
+			"testability_every_stage": usageFits && timeFits,
+		})
 	}
-	switch {
-	case res.Pairs < 8:
-		out["decision"] = "fewer than 8 pairs: consider a plan upgrade, then cutting stages; without either, no main experiment (plan 3.4, G35)"
-	case res.Pairs < 10:
-		out["decision"] = "fewer than 10 trials per group: ask the owner about a plan upgrade before cutting stages (plan 3.4, G35)"
-	default:
-		out["decision"] = "run the main experiment with this many pairs"
+	out := map[string]any{
+		"days_D": days, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
+		"testability_cost_per_measurement": f5, "testability_hours_per_measurement": f5Hours,
+		"cuts": cuts, "decision": decide(cuts),
 	}
 	j, _ := json.MarshalIndent(out, "", "  ")
 	fmt.Println(string(j))
+}
+
+// decide applies formal-plan.md 3.4 and G35 to the pair counts of the cuts.
+func decide(cuts []map[string]any) string {
+	full := cuts[0]["pairs"].(int)
+	switch {
+	case full >= 10:
+		return "run every stage with this many pairs"
+	case full >= 8:
+		return "fewer than 10 trials per group: ask the owner about a plan upgrade; without one, take the first cut reaching 10 pairs, or every stage if none does (plan 3.4, G35)"
+	}
+	for _, c := range cuts[1:] {
+		if c["pairs"].(int) >= 8 {
+			return "fewer than 8 pairs with every stage: ask the owner about a plan upgrade; without one, take the first cut reaching 10 pairs, or else the first reaching 8 (plan 3.4, G35)"
+		}
+	}
+	return "fewer than 8 pairs with any cut: without a plan upgrade, no main experiment (plan 3.4)"
 }
 
 func check(err error) {
@@ -196,19 +228,20 @@ func sevenDayUse(runs string) (float64, error) {
 	return used, nil
 }
 
-// meanTestabilityCost returns the mean reported cost of one testability
-// measurement over the accepted pilot trials, pooled.
-func meanTestabilityCost(runs string) (float64, error) {
+// testabilityMeans returns the mean reported cost and the mean hours (the
+// fixed agent and the measuring) of one testability measurement over the
+// accepted pilot trials, pooled.
+func testabilityMeans(runs string) (float64, float64, error) {
 	f, err := os.Open(filepath.Join(runs, "done.txt"))
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer f.Close()
 	acc, err := dataset.ReadDone(f)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	sum, n := 0.0, 0
+	sum, secs, n := 0.0, 0.0, 0
 	for _, a := range acc {
 		for _, g := range []string{"T", "C"} {
 			tf, err := os.Open(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "testability.jsonl"))
@@ -218,10 +251,13 @@ func meanTestabilityCost(runs string) (float64, error) {
 			sc := bufio.NewScanner(tf)
 			for sc.Scan() {
 				var r struct {
-					Cost float64 `json:"reported_cost"`
+					Cost    float64 `json:"reported_cost"`
+					Agent   float64 `json:"agent_wall_s"`
+					Measure float64 `json:"measure_wall_s"`
 				}
 				if json.Unmarshal(sc.Bytes(), &r) == nil {
 					sum += r.Cost
+					secs += r.Agent + r.Measure
 					n++
 				}
 			}
@@ -229,7 +265,7 @@ func meanTestabilityCost(runs string) (float64, error) {
 		}
 	}
 	if n == 0 {
-		return 0, fmt.Errorf("no testability measurements in %s; run cmd/testability first", runs)
+		return 0, 0, fmt.Errorf("no testability measurements in %s; run cmd/testability first", runs)
 	}
-	return sum / float64(n), nil
+	return sum / float64(n), secs / float64(n) / 3600, nil
 }
