@@ -1,0 +1,67 @@
+// Command pregen draws the samples of pairs in advance (memoization of
+// sample.Draw, see sample.Store), so that scoring during the experiment asks
+// the oracles only while shrinking counterexamples.
+//
+// Usage: pregen -dir <store> -pairs 1-10 -stages 1-5 -scorings 10 -phase pilot
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/oracle"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/sample"
+)
+
+func main() {
+	dir := flag.String("dir", "", "sample store directory")
+	firstPair := flag.Uint64("first-pair", 1, "first pair")
+	lastPair := flag.Uint64("last-pair", 1, "last pair")
+	lastStage := flag.Int("last-stage", 5, "last stage")
+	scorings := flag.Int("scorings", 10, "scorings per stage to draw")
+	phase := flag.String("phase", "pilot", "pilot (stage 5 is a temporary milestone) or main")
+	harness := flag.String("harness", ".", "harness module directory")
+	flag.Parse()
+	if *dir == "" {
+		fmt.Fprintln(os.Stderr, "-dir is required")
+		os.Exit(1)
+	}
+	abs, err := filepath.Abs(filepath.Join(*harness, "oracle"))
+	if err != nil {
+		panic(err)
+	}
+	servers, err := oracle.StartAll(abs, oracle.Runtime{Env: []string{"PATH=" + os.Getenv("PATH")}, Stderr: os.Stderr, Timeout: 30 * time.Second})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	defer servers.Close()
+	store := sample.Store{Dir: *dir}
+	for p := *firstPair; p <= *lastPair; p++ {
+		for k := 1; k <= *lastStage; k++ {
+			scope := protocol.ScopeOf(k)
+			if *phase == "pilot" && k == 5 {
+				scope = protocol.Milestone
+			}
+			for n := 0; n < *scorings; n++ {
+				key := sample.Key{Pair: p, Stage: k, N: n}
+				if st, ok, err := store.Load(key); err == nil && ok && st.Scope == scope {
+					continue
+				}
+				st, err := store.Get(key, scope, servers.Asks())
+				if err == nil {
+					err = store.Save(key, st)
+				}
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(2)
+				}
+			}
+			fmt.Printf("pair %d stage %d: %d samples\n", p, k, *scorings)
+		}
+	}
+}
