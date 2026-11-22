@@ -3,7 +3,9 @@ package compliance
 // Evaluation is the result of calling parse on the inputs of a stage at one
 // snapshot.
 type Evaluation struct {
-	// Callable is false when parse could not be called or timed out.
+	// Callable is false when the module could not be loaded. A call that
+	// times out or ends the worker only leaves its input out of Agreed
+	// (assumption G39).
 	Callable bool
 	// Agreed holds the keys of the inputs on which parse agreed with the
 	// requirement.

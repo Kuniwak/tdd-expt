@@ -5,6 +5,7 @@ import (
 
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/sample"
+	"github.com/Kuniwak/tdd-expt/harness/scorer"
 )
 
 func TestRequestInputs_shouldKeepOnlyTheAcceptedInputsWhenThereAreAny(t *testing.T) {
@@ -53,5 +54,46 @@ func TestRequestInputs_shouldKeepTheInputsToRejectInAModeAtStage42(t *testing.T)
 	// assert
 	if len(got) != 2 {
 		t.Errorf("want both inputs, got %+v", got)
+	}
+}
+
+func fakeParse(outcomes map[string]scorer.Outcome) func(string, requirement.Mode) (scorer.Result, error) {
+	return func(in string, _ requirement.Mode) (scorer.Result, error) {
+		return scorer.Result{Outcome: outcomes[in]}, nil
+	}
+}
+
+func TestAgreement_shouldCountATimedOutInputAsNotAgreedAndGoOn(t *testing.T) {
+	// setup: one input of the stage loops forever before the fix (independent
+	// audit 4, finding 1; assumption G39). The other events' inputs still count.
+	inputs := []input{{in: "loop", want: requirement.Reject}, {in: "a", want: requirement.Accept}, {in: "b(", want: requirement.Reject}}
+	parse := fakeParse(map[string]scorer.Outcome{"loop": scorer.TimedOut, "a": scorer.Accepted, "b(": scorer.Uncallable})
+
+	// execute
+	got, err := agreement("", parse, inputs)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Callable || len(got.Agreed) != 1 || !got.Agreed[inputs[1].key()] {
+		t.Errorf("got %+v, want callable with only %q agreed", got, "a")
+	}
+}
+
+func TestAgreement_shouldLeaveOutASnapshotWhoseModuleDoesNotLoad(t *testing.T) {
+	// setup
+	inputs := []input{{in: "a", want: requirement.Accept}}
+	parse := fakeParse(map[string]scorer.Outcome{"a": scorer.Uncallable})
+
+	// execute
+	got, err := agreement("SyntaxError: x", parse, inputs)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Callable {
+		t.Errorf("got %+v, want not callable", got)
 	}
 }

@@ -181,15 +181,18 @@ func (t tool) evaluate(gitDir, commit string, inputs []input, scratch string) (c
 // with the requirement. loadError is the reason the module could not be
 // loaded, or "".
 func agreement(loadError string, call func(string, requirement.Mode) (scorer.Result, error), inputs []input) (compliance.Evaluation, error) {
+	if loadError != "" {
+		return compliance.Evaluation{}, nil // left out of the comparison (DR-097)
+	}
 	ev := compliance.Evaluation{Callable: true, Agreed: map[string]bool{}}
 	for _, in := range inputs {
 		r, err := call(in.in, in.mode)
 		if err != nil {
 			return compliance.Evaluation{}, err
 		}
+		// A call that times out or ends the worker does not agree; the
+		// server restarts the worker for the next input (assumption G39).
 		switch r.Outcome {
-		case scorer.Uncallable, scorer.TimedOut:
-			return compliance.Evaluation{}, nil // left out of the comparison (DR-097)
 		case scorer.Accepted:
 			ev.Agreed[in.key()] = in.want == requirement.Accept
 		case scorer.Rejected:
