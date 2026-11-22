@@ -163,3 +163,24 @@ func TestInspect_shouldNoteButNotFailFilledSlots(t *testing.T) {
 		t.Errorf("want one note and no failures, got failed %v, notes %v", failed, notes)
 	}
 }
+
+func TestCheck_shouldNotRequireASnapshotOfAToolCallRejectedByClaudeCode(t *testing.T) {
+	// setup: Claude Code refused a tool call (a permission check it could
+	// not ask about in print mode); the tool did not run, so no hook ran and
+	// no file changed (assumption G30).
+	dir := record(t, completedTurn)
+	transcript := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cat > /tmp/x"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed."}]}}
+`
+	if err := os.WriteFile(filepath.Join(dir, "transcript.jsonl"), []byte(transcript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	failed := health.Check(dir)
+
+	// assert
+	if len(failed) != 0 {
+		t.Errorf("want no failures, got %v", failed)
+	}
+}

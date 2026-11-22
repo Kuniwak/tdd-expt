@@ -159,6 +159,9 @@ func Inspect(dir string) (failed, notes []string) {
 		if c.IsError && strings.HasPrefix(c.Result, "<tool_use_error>") {
 			continue // rejected by validation before running: no hook runs and no file changes
 		}
+		if c.IsError && strings.HasPrefix(c.Result, "The user doesn't want to proceed with this tool use.") {
+			continue // refused by Claude Code's permission check: the tool did not run (G30)
+		}
 		if _, ok := commits[c.ID]; !ok && !strings.HasPrefix(c.Name, "mcp__") {
 			missing++
 		}
