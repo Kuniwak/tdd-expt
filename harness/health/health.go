@@ -92,6 +92,9 @@ func Check(dir string) []string {
 		if c.Result == "" && !c.IsError {
 			continue // a call cut by an interruption has no result and may have no snapshot
 		}
+		if c.IsError && strings.HasPrefix(c.Result, "<tool_use_error>") {
+			continue // rejected by validation before running: no hook runs and no file changes
+		}
 		if _, ok := commits[c.ID]; !ok && !strings.HasPrefix(c.Name, "mcp__") {
 			missing++
 		}
