@@ -214,3 +214,18 @@ DR-102 で変えた `metrics`、`compliance`（`IsTestFile` と `GlobalsOn` の�
 - compliance の 3 件は前の記録と同じ等価な変異（0.2 − ε の境界、フックが書かない件名）。抽出した `IsTestFile` と `GlobalsOn` の変異はすべて殺した。
 
 覆わない変異は、metrics が静的解析のコンテナと `git diff` とスナップショットの読み込み（`trial.go`）、compliance がスナップショットの読み出し、`cmd/style` がコンテナでの Claude Code の呼び出しとファイルの入出力、`cmd/metrics` が出力の書き出しである。`cmd/style` の `blind`、`code -dry-run`、`review`、`agree` は監査の 3 つの作りの記録で動かして確かめた。
+
+## 予備実験 b の出発点の機能（G54）の後の測定（2026-11-23）
+
+出発点と段階を与えて試行を始める機能で変えた trial、stage、cmd/runtrial を、同じ方法（`gremlins` v0.5.0、`HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2`、パッケージごとに 1 つずつ）で測った。版は 3fa149e で、trial はテストを足した後（53c0446。本番のコードは同じ）にもう一度測った。
+
+| パッケージ | 殺した | 生き残った | 覆わない | 強さ | A17 の閾値 |
+|---|---|---|---|---|---|
+| trial | 22（初回 21） | 1（初回 2） | 0 | 96%（初回 91%） | 対象外 |
+| stage | 29 | 0 | 1 | 100% | 合格 |
+| cmd/runtrial | 68 | 0 | 90 | 100% | 対象外 |
+
+trial の初回の生き残りのうち、`trial.go:115` の最初の段階の検査（`c.FirstStage > c.LastStage` を `>=`）はテストが足りなかった。最初の段階が最後の段階でもある試行のテストを足し（53c0446）、殺した。
+残る 1 件（`trial.go:185` の採点の回数の数え方）は、前の記録と同じく記録の番号にだけ使うもので、前の分類のとおりである。
+cmd/runtrial の覆わない 90 件は、コンテナと Claude Code の起動（`execute`、`probe`、`score`、`collect` など）で、前の記録と同じく試運転と故障注入テストで確かめる部分である。出発点を入れる処理（`seed`）は、docker と写しの関数を偽物に替えた単体テストで覆った。
+`scripts/pilot-b.sh` は gremlins の対象外で、偽の runtrial、classify、health を使う `cmd/runtrial/pilotb_script_test.go`（`HARNESS_UNIT_ONLY` では飛ばす）で確かめた。
