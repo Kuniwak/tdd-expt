@@ -284,3 +284,22 @@ func TestRun_shouldRefuseAFirstStageOutsideTheTrial(t *testing.T) {
 		})
 	}
 }
+
+func TestRun_shouldRunATrialOfOneStage(t *testing.T) {
+	// setup: the first stage is the last, as in a trial of the pilot b that
+	// asks for one change only.
+	f := &fake{}
+	cfg := f.config(never)
+	cfg.FirstStage, cfg.FirstMessage, cfg.LastStage = 12, "opening", 12
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.Completed || sum.Stage != 12 || len(f.messages) != 1 {
+		t.Errorf("want stage 12 completed after one message, got %+v after %d messages", sum, len(f.messages))
+	}
+}
