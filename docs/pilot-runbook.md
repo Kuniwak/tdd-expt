@@ -37,6 +37,8 @@ caffeinate -dims scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファ
 
 ```sh
 go run ./cmd/compliance -harness . ../runs/pilot     # 遵守（各記録の compliance.json）。ρ+ と ρ- の両方
+go run ./cmd/delta ../runs/pilot                     # φ と Δ（二通り）と判定。組 6〜10 を足した後は -extended
+go run ./cmd/observe ../runs/pilot                   # 文脈の長さ、自動要約、記録用の細工への言及（両群をまとめて）
 ```
 
 $\Delta$ は $\rho^{+}$ と $\rho^{-}$ のそれぞれで求め、どちらか一方でも 0.2 以上なら本実験に進む（DR-097）。判定できない試行（DR-099）は分母から除き、群別の件数を記録する。
