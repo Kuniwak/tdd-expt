@@ -1,0 +1,32 @@
+# The design metrics of the main experiment (formal-plan.md 3.7 and 2.8,
+# DR-102). Writes into <out dir>:
+#   design-pairs.tsv     every pair's T, C and difference per metric and stage
+#   design-summary.tsv   median and pair bootstrap interval per metric and time point
+#   design.pdf           the figures of 3.7
+#   design-prediction.tsv  the coefficients of 2.8 (unless <cost.tsv> is "-")
+#
+# Usage: Rscript run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B]
+# n is the last stage (43 unless stages were cut, 3.4); B the bootstrap
+# replicates (B_boot of assumption G24). The milestones are those of 1.2;
+# change `milestones` in design.R when stages are cut.
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "design.R"))
+
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) < 3) stop("usage: run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B]")
+n <- if (length(args) >= 4) as.integer(args[4]) else 43
+B <- if (length(args) >= 5) as.integer(args[5]) else 1000
+out <- args[3]
+dir.create(out, showWarnings = FALSE, recursive = TRUE)
+
+design <- read_design(args[1])
+sd <- stage_diffs(design)
+pd <- point_diffs(sd, milestones[milestones <= n])
+summary <- design_summary(pd, B = B)
+write.table(sd, file.path(out, "design-pairs.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
+write.table(summary, file.path(out, "design-summary.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
+plot_design(sd, pd, summary, file.path(out, "design.pdf"))
+if (args[2] != "-") {
+  cost <- read.delim(args[2], colClasses = c(pair = "character", trial = "character", type = "character", metric = "character"))
+  tab <- prediction_table(design, cost, n = n, B = B)
+  write.table(tab, file.path(out, "design-prediction.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
+}
