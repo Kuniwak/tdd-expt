@@ -187,9 +187,15 @@ func code(harness, out, tokenFile string, dry bool) error {
 			}
 			continue
 		}
-		a, err := ask(harness, token, filepath.Join(out, "transcripts", id), prompt)
+		text, err := ask(harness, token, filepath.Join(out, "transcripts", id), prompt)
 		if err != nil {
-			return fmt.Errorf("%s: %w", id, err)
+			return fmt.Errorf("%s: %w", id, err) // the coder did not run: run code again
+		}
+		a, err := style.ParseAnswer(text)
+		if err != nil {
+			// The coder answered outside the categories: recorded, not asked
+			// again (assumption G51).
+			a = style.Answer{Category: "unclassified", Reason: err.Error()}
 		}
 		f, err := os.OpenFile(codesPath, os.O_APPEND|os.O_WRONLY, 0o644)
 		if err != nil {
@@ -206,31 +212,31 @@ func code(harness, out, tokenFile string, dry bool) error {
 
 // ask runs the fixed coder in a fresh agent container with an empty working
 // directory, as the fixed agent of F5 is run (cmd/testability).
-func ask(harness, token, keep, prompt string) (style.Answer, error) {
+func ask(harness, token, keep, prompt string) (string, error) {
 	if err := os.MkdirAll(keep, 0o755); err != nil {
-		return style.Answer{}, err
+		return "", err
 	}
 	allow, err := domains(filepath.Join(harness, "env", "allow-domains.txt"))
 	if err != nil {
-		return style.Answer{}, err
+		return "", err
 	}
 	proxy, err := domains(filepath.Join(harness, "env", "proxy-domains.txt"))
 	if err != nil {
-		return style.Answer{}, err
+		return "", err
 	}
 	tr, err := env.Up(env.LocalDocker, allow, proxy)
 	if err != nil {
-		return style.Answer{}, err
+		return "", err
 	}
 	defer tr.Down()
 	transcript, err := os.Create(filepath.Join(keep, "transcript.jsonl"))
 	if err != nil {
-		return style.Answer{}, err
+		return "", err
 	}
 	defer transcript.Close()
 	stderr, err := os.Create(filepath.Join(keep, "stderr.log"))
 	if err != nil {
-		return style.Answer{}, err
+		return "", err
 	}
 	defer stderr.Close()
 	spec := session.Spec{
@@ -246,18 +252,14 @@ func ask(harness, token, keep, prompt string) (style.Answer, error) {
 		},
 	}
 	if _, err := spec.Run("", prompt, maxWall); err != nil {
-		return style.Answer{}, err
+		return "", err
 	}
 	r, err := os.Open(filepath.Join(keep, "transcript.jsonl"))
 	if err != nil {
-		return style.Answer{}, err
+		return "", err
 	}
 	defer r.Close()
-	text, err := style.ResultText(r)
-	if err != nil {
-		return style.Answer{}, err
-	}
-	return style.ParseAnswer(text)
+	return style.ResultText(r)
 }
 
 func domains(path string) ([]string, error) {
