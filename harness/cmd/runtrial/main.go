@@ -6,9 +6,12 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"os/exec"
@@ -41,16 +44,20 @@ func main() {
 	group := flag.String("group", "", "T or C")
 	typ := flag.String("type", "", "request type: a, b, or c")
 	pair := flag.Uint64("pair", 0, "pair number; seeds the samples of both trials of the pair")
-	phase := flag.String("phase", "", "survey, shakedown, pilot, calibration, or main")
+	phase := flag.String("phase", "", "survey, shakedown, pilot, pilot-b, calibration, or main")
 	record := flag.String("record", "", "directory to record the trial in (must not exist)")
 	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	harness := flag.String("harness", ".", "harness module directory")
 	capsFile := flag.String("caps", "", "caps.json from cmd/caps (required for -phase main)")
 	samples := flag.String("samples", "", "directory of samples drawn in advance (optional; missing samples are drawn)")
+	startDir := flag.String("start-dir", "", "initial contents of the work directory (-phase pilot-b only)")
+	firstStage := flag.Int("first-stage", 0, "first stage, after the stages the start has (-phase pilot-b only)")
+	lastStage := flag.Int("last-stage", 0, "last stage (-phase pilot-b only)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
-	r, err := newRun(options{group: *group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile})
+	r, err := newRun(options{group: *group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
+		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -94,6 +101,43 @@ type run struct {
 	samples  sample.Store
 	// exhausted is set when the work directory passed its quota.
 	exhausted bool
+	// start is where a trial of the pilot b begins; nil in other phases.
+	start *start
+}
+
+// start is the existing project a trial of the pilot b takes over
+// (docs/pilot-b-plan.md): the initial contents of the work directory and the
+// first stage to request.
+type start struct {
+	dir   string
+	first int
+}
+
+// newStart checks a start: a directory without a git repository of its own
+// (the trial commits it in the work directory's), and stages first..last
+// with first > 1 (stage 1 starts a new project).
+func newStart(dir string, first, last int) (*start, error) {
+	if dir == "" {
+		return nil, fmt.Errorf("-phase pilot-b needs -start-dir")
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("-start-dir %s is not a directory", dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		return nil, fmt.Errorf("-start-dir %s has a .git of its own", dir)
+	}
+	if first <= stage.FirstJSDoc || first > stage.Count || last < first || last > stage.Count {
+		return nil, fmt.Errorf("-phase pilot-b needs 1 < -first-stage <= -last-stage <= %d", stage.Count)
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &start{dir: abs, first: first}, nil
 }
 
 // The work directory's quota (formal-plan.md 3.6, assumption G30): a trial
@@ -124,6 +168,9 @@ type options struct {
 	group, typ                                  string
 	pair                                        uint64
 	phase, record, tokenFile, harness, capsFile string
+	// startDir, firstStage and lastStage are for the pilot b only.
+	startDir              string
+	firstStage, lastStage int
 }
 
 func newRun(o options) (*run, error) {
@@ -139,6 +186,9 @@ func newRun(o options) (*run, error) {
 		return nil, fmt.Errorf("-type must be a, b, or c")
 	}
 	r.typ = t
+	if o.phase != "pilot-b" && (o.startDir != "" || o.firstStage != 0 || o.lastStage != 0) {
+		return nil, fmt.Errorf("-start-dir, -first-stage and -last-stage are for -phase pilot-b only")
+	}
 	switch o.phase {
 	case "survey":
 		// The survey of test frameworks runs stage 1 only (DR-091).
@@ -150,6 +200,17 @@ func newRun(o options) (*run, error) {
 		r.lastStage = 3
 	case "pilot":
 		r.lastStage = 5
+	case "pilot-b":
+		// The pilot b takes over an existing project with no CLAUDE.md, as
+		// the C group (docs/pilot-b-plan.md).
+		if o.group != "C" {
+			return nil, fmt.Errorf("-phase pilot-b runs without CLAUDE.md: use -group C")
+		}
+		s, err := newStart(o.startDir, o.firstStage, o.lastStage)
+		if err != nil {
+			return nil, err
+		}
+		r.start, r.lastStage = s, o.lastStage
 	case "main":
 		if o.capsFile == "" {
 			return nil, fmt.Errorf("-phase main needs -caps")
@@ -167,7 +228,7 @@ func newRun(o options) (*run, error) {
 		}
 		r.caps, r.lastStage = &c, stage.Count
 	default:
-		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, calibration, or main")
+		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, pilot-b, calibration, or main")
 	}
 	if o.record == "" || o.tokenFile == "" {
 		return nil, fmt.Errorf("-record and -token-file are required")
@@ -261,6 +322,14 @@ func (r *run) execute() (trial.Summary, error) {
 	if err := r.probe(tr); err != nil {
 		return trial.Summary{}, err
 	}
+	// The start goes in after the probe, which compares the empty work
+	// directory with the group's baseline; start.json records it instead.
+	if r.start != nil {
+		if err := r.seed(tr.Docker, env.CopyIn, tr.Agent); err != nil {
+			return trial.Summary{}, fmt.Errorf("start: %w", err)
+		}
+	}
+	first, opening := r.opening()
 	hooks := hookClock{tr: tr}
 	cfg := trial.Config{
 		Type: r.typ, Prices: cost.Opus55,
@@ -275,8 +344,8 @@ func (r *run) execute() (trial.Summary, error) {
 		},
 		TimeLeft:     r.timeLeft,
 		TokLeft:      r.tokLeft,
-		FirstStage:   stage.FirstJSDoc,
-		FirstMessage: stage.Request(r.typ, stage.FirstJSDoc),
+		FirstStage:   first,
+		FirstMessage: opening,
 		LastStage:    r.lastStage,
 		Scope:        r.scope,
 		Log: func(e trial.Entry) error {
@@ -435,10 +504,56 @@ func (r *run) diskUsage(tr *env.Trial, k int) map[string]any {
 	return u
 }
 
+// opening returns the first stage and the first message: stage 1 and its
+// request, or in the pilot b the first stage of the start with the note on
+// the existing project (stage.Continuation) in a new session.
+func (r *run) opening() (int, string) {
+	if r.start != nil {
+		return r.start.first, stage.Continuation(r.typ, r.start.first)
+	}
+	return stage.FirstJSDoc, stage.Request(r.typ, stage.FirstJSDoc)
+}
+
+// startCommit is the message of the commit that holds the start.
+const startCommit = "Initial commit"
+
+// seed puts the start into the work directory as the agent's user and
+// commits it there, as the code of an existing project, and records the
+// start in start.json (docs/pilot-b-plan.md, assumptions-goal2.md G54).
+func (r *run) seed(d env.Docker, copyIn func(container, src, dst string) error, agent string) error {
+	files := map[string]string{}
+	err := filepath.WalkDir(r.start.dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(r.start.dir, path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		files[filepath.ToSlash(rel)] = hex.EncodeToString(sum[:])
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := copyIn(agent, r.start.dir, env.WorkDir); err != nil {
+		return err
+	}
+	if _, err := d("exec", agent, "sh", "-c", "git -C "+env.WorkDir+" add -A && git -C "+env.WorkDir+" commit -q -m '"+startCommit+"'"); err != nil {
+		return err
+	}
+	return r.writeJSON("start.json", map[string]any{"dir": r.start.dir, "first_stage": r.start.first, "last_stage": r.lastStage, "files": files, "commit": startCommit})
+}
+
 // scope picks the scored scope of stage k: stage 5 is a temporary milestone
-// in the pilot (formal-plan.md 3.1).
+// in the pilot (formal-plan.md 3.1), and so is the last stage in the pilot b.
 func (r *run) scope(k int) protocol.Scope {
-	if r.phase == "pilot" && k == 5 {
+	if r.phase == "pilot" && k == 5 || r.start != nil && k == r.lastStage {
 		return protocol.Milestone
 	}
 	return protocol.ScopeOf(k)
