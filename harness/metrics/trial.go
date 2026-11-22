@@ -202,6 +202,11 @@ func Trial(rec, image, script string) ([]Row, error) {
 			}
 			changes = append(changes, c)
 		}
+		units, err := CountTests(dirs[i])
+		if err != nil {
+			return nil, err
+		}
+		v.TestFiles, v.TestSuites, v.TestCases = float64(units.Files), float64(units.Suites), float64(units.Cases)
 		c := ChangeValues(prev, statics[i], oldLines, changes, history)
 		v.TouchedFiles, v.TouchedFunctions, v.Rework, v.CoChange = c.TouchedFiles, c.TouchedFunctions, c.Rework, c.CoChange
 		v.TouchedFunctionShare, v.NewFunctionLines = c.TouchedFunctionShare, c.NewFunctionLines
@@ -217,9 +222,17 @@ func Trial(rec, image, script string) ([]Row, error) {
 // (audit 2). An undefined McCabeMax (no functions) counts as 0. The plain
 // sum of the steps would only repeat McCabeMax, so the cumulative value sums
 // the rises: it keeps the growth of a function that was later split.
+//
+// It also sets the steps of the test units and of NamedFunctions (DR-102),
+// counted from nothing before the first row.
 func Growth(rows []Row) {
 	prev, rises := 0.0, 0.0
+	var before Values
 	for i := range rows {
+		v := &rows[i].Values
+		v.TestFilesGrowth, v.TestSuitesGrowth = v.TestFiles-before.TestFiles, v.TestSuites-before.TestSuites
+		v.TestCasesGrowth, v.NamedFunctionsGrowth = v.TestCases-before.TestCases, v.NamedFunctions-before.NamedFunctions
+		before = *v
 		m := rows[i].McCabeMax
 		if math.IsNaN(m) {
 			m = 0

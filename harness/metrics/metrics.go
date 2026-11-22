@@ -89,6 +89,11 @@ type Values struct {
 	MutualRecursionMax, SelfRecursion float64
 	// NewFunctionLines (audit 5) as ChangeMetrics has it.
 	NewFunctionLines float64
+	// Test units against named functions (DR-102): the test units at the
+	// stage end (TestUnits) and, set by Growth, their step from the previous
+	// stage end next to the step of NamedFunctions.
+	TestFiles, TestSuites, TestCases                                         float64
+	TestFilesGrowth, TestSuitesGrowth, TestCasesGrowth, NamedFunctionsGrowth float64
 }
 
 // StaticValues computes F1, F3, F4 and the propagation cost of F2.

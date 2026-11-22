@@ -175,3 +175,21 @@ func TestGrowth_shouldTakeTheStepOfTheLargestFunctionAndSumItsRises(t *testing.T
 		}
 	}
 }
+
+func TestGrowth_shouldPairTheGrowthOfTestUnitsWithThatOfNamedFunctions(t *testing.T) {
+	// setup
+	rows := []metrics.Row{{Stage: 1}, {Stage: 2}}
+	rows[0].TestFiles, rows[0].TestSuites, rows[0].TestCases, rows[0].NamedFunctions = 1, 1, 3, 2
+	rows[1].TestFiles, rows[1].TestSuites, rows[1].TestCases, rows[1].NamedFunctions = 1, 2, 7, 2
+
+	// execute
+	metrics.Growth(rows)
+
+	// assert
+	if g := rows[0]; g.TestFilesGrowth != 1 || g.TestSuitesGrowth != 1 || g.TestCasesGrowth != 3 || g.NamedFunctionsGrowth != 2 {
+		t.Errorf("stage 1: want the stocks as growth from nothing, got %+v", g.Values)
+	}
+	if g := rows[1]; g.TestFilesGrowth != 0 || g.TestSuitesGrowth != 1 || g.TestCasesGrowth != 4 || g.NamedFunctionsGrowth != 0 {
+		t.Errorf("stage 2: want 0, 1, 4 and 0, got %+v", g.Values)
+	}
+}
