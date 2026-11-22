@@ -223,7 +223,12 @@ func (r *run) execute() (trial.Summary, error) {
 			}
 			return protocol.ScopeOf(k)
 		},
-		Log: func(e trial.Entry) error { return r.appendJSON("turns.jsonl", e) },
+		Log: func(e trial.Entry) error {
+			if err := r.appendJSON("turns.jsonl", e); err != nil {
+				return err
+			}
+			return r.appendJSON("usage.jsonl", r.diskUsage(tr, e.Stage))
+		},
 	}
 	return cfg.Run()
 }
@@ -335,4 +340,21 @@ func (r *run) execArgs(tr *env.Trial) []string {
 		args = append(args, "-e", kv)
 	}
 	return append(args, tr.Agent, "claude", "--strict-mcp-config")
+}
+
+// diskUsage measures the disk and inode use of the working directory and of
+// the snapshot repository after a turn (formal-plan.md 3.3).
+func (r *run) diskUsage(tr *env.Trial, k int) map[string]any {
+	out, err := tr.Docker("exec", tr.Agent, "sh", "-c",
+		"du -sk "+env.WorkDir+" "+env.HarnessDir+" | cut -f1; find "+env.WorkDir+" | wc -l; find "+env.HarnessDir+" | wc -l")
+	u := map[string]any{"stage": k, "time": time.Now().UTC()}
+	if err != nil {
+		u["error"] = err.Error()
+		return u
+	}
+	f := strings.Fields(out)
+	if len(f) == 4 {
+		u["work_kb"], u["harness_kb"], u["work_inodes"], u["harness_inodes"] = f[0], f[1], f[2], f[3]
+	}
+	return u
 }
