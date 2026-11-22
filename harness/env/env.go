@@ -147,3 +147,28 @@ func (t *Trial) Down() error {
 	}
 	return errors.Join(errs...)
 }
+
+// CopyIn streams a host directory into a container as the container's user,
+// so the files are writable there (docker cp would make them root's, and the
+// container's root has no capabilities to change that).
+func CopyIn(container, src, dst string) error {
+	pack := exec.Command("tar", "-C", src, "-c", ".")
+	unpack := exec.Command("docker", "exec", "-i", container, "sh", "-c", "mkdir -p "+dst+" && tar -x -C "+dst)
+	unpack.Env = append(os.Environ(), "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH"))
+	var errb bytes.Buffer
+	pipe, err := pack.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	unpack.Stdin, pack.Stderr, unpack.Stderr = pipe, &errb, &errb
+	if err := unpack.Start(); err != nil {
+		return err
+	}
+	if err := pack.Run(); err != nil {
+		return fmt.Errorf("env: tar: %w: %s", err, errb.String())
+	}
+	if err := unpack.Wait(); err != nil {
+		return fmt.Errorf("env: copy into container: %w: %s", err, errb.String())
+	}
+	return nil
+}

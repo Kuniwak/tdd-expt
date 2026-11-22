@@ -149,7 +149,7 @@ func (r Runner) Load(tree string) error {
 	// Stream the tree as tar into the container as the agent's user, so the
 	// files are writable (docker cp would make them root's, and the
 	// container's root has no capabilities to change that).
-	if err := copyIn(a, tree, TreeDir); err != nil {
+	if err := env.CopyIn(a, tree, TreeDir); err != nil {
 		return err
 	}
 	restore := `cd ` + TreeDir + ` && if [ -f package-lock.json ]; then h=$(sha256sum package-lock.json | cut -c1-16); ` +
@@ -247,28 +247,6 @@ func Export(gitDir, commit, dst string) error {
 		return fmt.Errorf("replay: git archive %s: %w: %s", commit, err, errb.String())
 	}
 	return untar.Wait()
-}
-
-func copyIn(container, src, dst string) error {
-	pack := exec.Command("tar", "-C", src, "-c", ".")
-	unpack := exec.Command("docker", "exec", "-i", container, "sh", "-c", "mkdir -p "+dst+" && tar -x -C "+dst)
-	unpack.Env = append(os.Environ(), "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH"))
-	var errb bytes.Buffer
-	pipe, err := pack.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	unpack.Stdin, pack.Stderr, unpack.Stderr = pipe, &errb, &errb
-	if err := unpack.Start(); err != nil {
-		return err
-	}
-	if err := pack.Run(); err != nil {
-		return fmt.Errorf("replay: tar: %w: %s", err, errb.String())
-	}
-	if err := unpack.Wait(); err != nil {
-		return fmt.Errorf("replay: copy into container: %w: %s", err, errb.String())
-	}
-	return nil
 }
 
 // NameFilter returns the filter that selects the test cases whose name (the

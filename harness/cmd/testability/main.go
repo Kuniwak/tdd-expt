@@ -12,12 +12,10 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -173,7 +171,7 @@ func (t tool) write(prepared, written, keep string) (session.Turn, error) {
 		return session.Turn{}, err
 	}
 	defer tr.Down()
-	if err := copyIn(tr.Agent, prepared, env.WorkDir); err != nil {
+	if err := env.CopyIn(tr.Agent, prepared, env.WorkDir); err != nil {
 		return session.Turn{}, err
 	}
 	transcript, err := os.Create(filepath.Join(keep, "transcript.jsonl"))
@@ -258,29 +256,6 @@ func (t tool) measure(written string, body []string, next string, nextBody []str
 			return err
 		}
 		row["fragile_broken"], row["fragile_passing"] = broken, passing
-	}
-	return nil
-}
-
-// copyIn streams a host directory into the container as the agent's user.
-func copyIn(container, src, dst string) error {
-	pack := exec.Command("tar", "-C", src, "-c", ".")
-	unpack := exec.Command("docker", "exec", "-i", container, "sh", "-c", "mkdir -p "+dst+" && tar -x -C "+dst)
-	unpack.Env = append(os.Environ(), "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH"))
-	var errb bytes.Buffer
-	pipe, err := pack.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	unpack.Stdin, pack.Stderr, unpack.Stderr = pipe, &errb, &errb
-	if err := unpack.Start(); err != nil {
-		return err
-	}
-	if err := pack.Run(); err != nil {
-		return fmt.Errorf("tar: %w: %s", err, errb.String())
-	}
-	if err := unpack.Wait(); err != nil {
-		return fmt.Errorf("copy into container: %w: %s", err, errb.String())
 	}
 	return nil
 }
