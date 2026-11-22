@@ -188,7 +188,12 @@ func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
 			for _, b := range e.Message.Content {
 				if b.Type == "tool_use" {
 					t.ToolCalls = append(t.ToolCalls, ToolCall{ID: b.ID, Name: b.Name, Input: b.Input})
-					w.opened(b.ID)
+					// A subagent call stays open while the subagent works; the
+					// limit applies to the tool calls inside it, which the
+					// transcript also carries.
+					if !subagentTools[b.Name] {
+						w.opened(b.ID)
+					}
 				}
 			}
 		case "user":
@@ -219,6 +224,9 @@ func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
 	}
 	return t, sc.Err()
 }
+
+// subagentTools are the tools that start a subagent.
+var subagentTools = map[string]bool{"Agent": true, "Task": true}
 
 // watch interrupts the turn when a tool call stays open past the limit.
 type watch struct {

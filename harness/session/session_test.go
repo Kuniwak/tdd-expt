@@ -127,3 +127,20 @@ func TestRun_shouldNotCompleteATurnEndedByAnAPIError(t *testing.T) {
 		t.Errorf("want an incomplete turn with the API error, got %+v", got)
 	}
 }
+
+func TestRun_shouldNotInterruptASubagentCall(t *testing.T) {
+	// setup: a subagent call stays open longer than the tool limit; the
+	// limit applies to the tool calls inside it instead.
+	spec := stub(t, io.Discard)
+
+	// execute
+	got, err := spec.Run("", "subagent", time.Minute)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Interrupted || !got.Completed {
+		t.Errorf("want a completed turn without intervention, got %+v", got)
+	}
+}

@@ -167,3 +167,20 @@ func TestRun_shouldFailOnATurnThatEndsWithoutCompleting(t *testing.T) {
 		t.Errorf("want a harness fault before scoring, got %v after %d scorings", err, f.scorings)
 	}
 }
+
+func TestRun_shouldStopAtTheSendBackThatReachesTheLimit(t *testing.T) {
+	// setup: every scoring fails; the pilot stops at the second send-back.
+	f := &fake{failAt: map[int]bool{0: true, 1: true, 2: true, 3: true}}
+	truncated := func(_ int, _ cost.Cost, _ time.Duration, sendBacks int) bool { return sendBacks >= 2 }
+
+	// execute
+	sum, err := f.config(truncated).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || len(f.messages) != 2 || sum.SendBacks[1] != 2 {
+		t.Errorf("want truncation without sending the second send-back, got %+v after %d messages", sum, len(f.messages))
+	}
+}

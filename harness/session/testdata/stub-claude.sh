@@ -17,6 +17,12 @@ case "$msg" in
     sleep 30 &
     wait
     ;;
+  subagent)
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"a1\",\"name\":\"Agent\",\"input\":{}}]}}"
+    sleep 2
+    echo "{\"type\":\"user\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a1\"}]}}"
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"$sid\",\"model_usage_since_last_result\":{}}"
+    ;;
   apierror)
     echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"terminal_reason\":\"api_error\",\"api_error\":\"connection_failed\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
     ;;

@@ -149,6 +149,12 @@ func (c Config) Run() (Summary, error) {
 		}
 		if result.Counterexample != nil {
 			sum.SendBacks[k]++
+			// The pilot stops when the send-backs at a stage reach the
+			// limit, before sending the next one (formal-plan.md 1.11).
+			if c.Truncated(k, sum.PerStage[k], run, sum.SendBacks[k]) {
+				sum.Outcome, sum.Stage = TruncatedAt, k
+				return sum, nil
+			}
 		}
 		step := protocol.Next(c.Type, k, result)
 		if step.Done || result.Counterexample == nil && k == c.LastStage {

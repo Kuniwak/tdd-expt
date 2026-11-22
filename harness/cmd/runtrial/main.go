@@ -284,6 +284,9 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 		return protocol.Result{}, err
 	}
 	result, records, err := scorer.Score(stored.Cases, k, scope, p.Call, asks.Judge)
+	// Keep the subject's sources but not its dependencies, which would fill
+	// the disk over a main-experiment trial (risk audit R9).
+	defer os.RemoveAll(filepath.Join(dir, "subject", "node_modules"))
 	if werr := writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"report": stored.Report, "result": result, "records": records}); werr != nil && err == nil {
 		err = werr
 	}
