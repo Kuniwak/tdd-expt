@@ -95,8 +95,9 @@ while :; do
   row=$((row + 1))
   next=$((next + interval))
   wait_for=$((next - $(date +%s)))
-  # A slow row that took longer than the interval starts the next row at once.
-  if [ "$wait_for" -le 0 ]; then next=$(date +%s); continue; fi
+  # A slow row that took longer than the interval starts the next row a second
+  # later, so that no two rows share an epoch.
+  if [ "$wait_for" -le 0 ]; then next=$(($(date +%s) + 1)); wait_for=1; fi
   sleep "$wait_for" &
   sleep_pid=$!
   wait "$sleep_pid"

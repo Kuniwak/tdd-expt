@@ -209,3 +209,41 @@ func TestPairsScript_shouldRunTheMonitorAndStopItAtTheEnd(t *testing.T) {
 		t.Errorf("hostmon.sh left running: %s", out)
 	}
 }
+
+func TestHostmonScript_shouldNotRepeatAnEpochAfterARowSlowerThanTheInterval(t *testing.T) {
+	// setup: a docker whose stats take longer than the 1-second interval, and
+	// the slow values on every row, so that every row overruns the interval.
+	skipUnlessIntegration(t)
+	bin := t.TempDir()
+	stub := "#!/bin/sh\ncase \"$1\" in stats) sleep 2 ;; events) exec sleep 600 ;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "hostmon")
+	cmd := startMonitor(t, out, "PATH="+bin+":"+os.Getenv("PATH"), "HOSTMON_INTERVAL=1", "HOSTMON_SLOW_EVERY=1")
+
+	// exercise
+	time.Sleep(9 * time.Second)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	waitExit(t, cmd, 5*time.Second)
+
+	// verify
+	b, err := os.ReadFile(filepath.Join(out, "mem.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")[1:]
+	if len(rows) < 3 {
+		t.Fatalf("got %d rows, want at least 3:\n%s", len(rows), b)
+	}
+	prev := int64(0)
+	for _, r := range rows {
+		epoch, _ := strconv.ParseInt(strings.SplitN(r, "\t", 2)[0], 10, 64)
+		if epoch <= prev {
+			t.Errorf("epoch %d does not increase:\n%s", epoch, b)
+		}
+		prev = epoch
+	}
+}
