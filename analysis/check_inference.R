@@ -34,6 +34,11 @@ cat(sprintf("  large effect p: %.3f %.3f; no effect p: %.3f %.3f; seconds %.0f +
 check(all(big$p < null$p) && big$p[1] <= 0.05, "a large effect gives smaller p values than no effect")
 check(all(null$p >= 1 / (B + 1) & null$p <= 1), "p values lie in [1/(B+1), 1]")
 
+# With few pairs every relabeling is enumerated once: 4 pairs, 16 relabelings.
+small <- permutation_test(sim(-1.0, -0.5, 4, 7), 100, se = "model")
+check(isTRUE(small$exact) && all(small$p >= 1 / 16) && all(abs(small$p * 16 - round(small$p * 16)) < 1e-9),
+      "with 2^|P| <= B_perm the test enumerates every relabeling (p in multiples of 1/16)")
+
 # Bootstrap standard errors are close to the model's on uncensored data.
 set.seed(5)
 dd <- sim(-0.2, -0.1, 20, 5)

@@ -61,7 +61,10 @@ prepare <- function(d) {
   starts <- which(!duplicated(pair_id)) - 1L
   lens <- as.integer(table(factor(pair_id, levels = unique(pair_id))))
   dm <- design(d)
-  list(d = d, X = dm$X, l = dm$l, trial = as.integer(factor(d$trial, levels = unique(d$trial))) - 1L,
+  # Columns that are zero in every row (no trial of a request type, or the
+  # group columns of pooled data without group terms) cannot be estimated.
+  X <- dm$X[, colnames(dm$X) == "intercept" | colSums(dm$X != 0) > 0, drop = FALSE]
+  list(d = d, X = X, l = dm$l, trial = as.integer(factor(d$trial, levels = unique(d$trial))) - 1L,
        pair_start = as.integer(starts), pair_len = lens)
 }
 

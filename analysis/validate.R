@@ -78,7 +78,7 @@ check(all(abs(bias) < 2 * sdv / sqrt(sum(conv))), "3. gamma and delta are unbias
 d4 <- data.frame(pair = 1, trial = c("1-1", "1-0"), group = c(1, 0), type = "a", stage = 10,
                  y = c(0.3, -0.2), cens = c(1L, 1L))
 p4 <- prepare(d4)
-beta4 <- c(0.1, 0.5, -0.2, 0.05, 0, 0, 0)
+beta4 <- c(0.1, 0.5, -0.2, 0.05)[seq_len(ncol(p4$X))] # intercept, l, group, group_l: the all-zero columns are dropped
 sv4 <- 0.6; su4 <- 0.4; se4 <- 0.5
 data4 <- list(y = p4$d$y, cens = p4$d$cens, X = p4$X, l = p4$l, stage = as.integer(p4$d$stage), trial = p4$trial,
               pair_start = p4$pair_start, pair_len = p4$pair_len, gl_x = gl$x, gl_w = gl$w,

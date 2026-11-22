@@ -63,19 +63,34 @@ permute_groups <- function(d) {
   d
 }
 
-# Studentized permutation test (2.3). Returns the observed statistics, the
-# p values for gamma and delta, and the elapsed seconds.
+# Swaps the group labels of the pairs flagged in flip.
+flip_groups <- function(d, flip) {
+  d$group <- ifelse(d$pair %in% flip, 1 - d$group, d$group)
+  d
+}
+
+# Studentized permutation test (2.3). With at most B_perm distinct
+# relabelings (2^|P| <= B_perm), every relabeling is used once and the p
+# value is exact (assumptions-goal2.md G24); otherwise B_perm random
+# relabelings and p = (b + 1) / (B_perm + 1). Returns the observed
+# statistics, the p values for gamma and delta, and the elapsed seconds.
 permutation_test <- function(d, B_perm, se = "boot", B_boot = 200, seed = 1) {
   set.seed(seed)
   start <- proc.time()[["elapsed"]]
   obs <- statistics(d, se, B_boot)
-  b <- c(0, 0)
-  for (i in seq_len(B_perm)) {
-    z <- statistics(permute_groups(d), se, B_boot)$z
-    z[is.na(z)] <- Inf # a non-converged permutation counts against the hypothesis
-    b <- b + (abs(z) >= abs(obs$z))
+  pairs <- unique(d$pair)
+  count <- function(z) { z[is.na(z)] <- Inf; abs(z) >= abs(obs$z) } # a non-converged fit counts against the hypothesis
+  if (2^length(pairs) <= B_perm) {
+    b <- c(0, 0)
+    for (m in 0:(2^length(pairs) - 1)) {
+      flip <- pairs[bitwAnd(m, bitwShiftL(1L, seq_along(pairs) - 1L)) != 0]
+      b <- b + count(statistics(flip_groups(d, flip), se, B_boot)$z)
+    }
+    return(list(observed = obs, p = b / 2^length(pairs), exact = TRUE, seconds = proc.time()[["elapsed"]] - start))
   }
-  list(observed = obs, p = (b + 1) / (B_perm + 1), seconds = proc.time()[["elapsed"]] - start)
+  b <- c(0, 0)
+  for (i in seq_len(B_perm)) b <- b + count(statistics(permute_groups(d), se, B_boot)$z)
+  list(observed = obs, p = (b + 1) / (B_perm + 1), exact = FALSE, seconds = proc.time()[["elapsed"]] - start)
 }
 
 # Percentile interval of the bootstrap replicates (4.1).
