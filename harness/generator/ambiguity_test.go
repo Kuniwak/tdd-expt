@@ -2,6 +2,7 @@ package generator_test
 
 import (
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/generator"
@@ -15,6 +16,11 @@ func TestGenerator_shouldDefineUseUniquely(t *testing.T) {
 	maxSize := 5
 	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
 		maxSize = 4
+	}
+	// HARNESS_ENUM_SIZE runs the slow enumeration of a larger size once
+	// (assumption A7: size 6).
+	if n, err := strconv.Atoi(os.Getenv("HARNESS_ENUM_SIZE")); err == nil {
+		maxSize = n
 	}
 
 	// execute: stage 42 allows every element, including the "/" union.
