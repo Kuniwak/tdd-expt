@@ -1,0 +1,99 @@
+package sample
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+
+	"github.com/Kuniwak/tdd-expt/harness/oracle"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+)
+
+// Key identifies a sample: the pair, the stage, and the count of scorings at
+// that stage so far (formal-plan.md 1.5, seeds).
+type Key struct {
+	Pair  uint64
+	Stage int
+	N     int
+}
+
+// Rand returns the random source of the sample, the same for both trials of
+// the pair.
+func (k Key) Rand() *rand.Rand {
+	return rand.New(rand.NewPCG(Seed(k)))
+}
+
+// Seed derives the seed of the sample from its key.
+func Seed(k Key) (uint64, uint64) {
+	h := uint64(14695981039346656037) // FNV-1a over the decimal key
+	for _, b := range []byte(fmt.Sprintf("%d/%d/%d", k.Pair, k.Stage, k.N)) {
+		h ^= uint64(b)
+		h *= 1099511628211
+	}
+	return h, k.Pair
+}
+
+// Stored is a drawn sample with its report.
+type Stored struct {
+	Scope  protocol.Scope
+	Cases  []Case
+	Report Report
+}
+
+// Store keeps samples drawn in advance in a directory. Drawing is
+// deterministic given the key and the oracles, so a stored sample is the
+// sample Draw would return; the store only saves the work (memoization).
+type Store struct{ Dir string }
+
+func (s Store) path(k Key) string {
+	return filepath.Join(s.Dir, fmt.Sprintf("pair%d", k.Pair), fmt.Sprintf("%02d-%03d.json", k.Stage, k.N))
+}
+
+// Load returns the stored sample of the key, or ok false if none is stored.
+func (s Store) Load(k Key) (Stored, bool, error) {
+	b, err := os.ReadFile(s.path(k))
+	if errors.Is(err, fs.ErrNotExist) {
+		return Stored{}, false, nil
+	}
+	if err != nil {
+		return Stored{}, false, err
+	}
+	var st Stored
+	if err := json.Unmarshal(b, &st); err != nil {
+		return Stored{}, false, fmt.Errorf("sample: stored %s: %w", s.path(k), err)
+	}
+	return st, true, nil
+}
+
+// Save stores a sample.
+func (s Store) Save(k Key, st Stored) error {
+	b, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path(k)), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(s.path(k), b, 0o644)
+}
+
+// Get returns the stored sample of the key for the scope, drawing it if it is
+// not stored (or stored for another scope).
+func (s Store) Get(k Key, scope protocol.Scope, asks oracle.Asks) (Stored, error) {
+	st, ok, err := s.Load(k)
+	if err != nil {
+		return Stored{}, err
+	}
+	if ok && st.Scope == scope {
+		return st, nil
+	}
+	cases, rep, err := Draw(k.Rand(), k.Stage, scope, asks)
+	if err != nil {
+		return Stored{}, err
+	}
+	return Stored{Scope: scope, Cases: cases, Report: rep}, nil
+}

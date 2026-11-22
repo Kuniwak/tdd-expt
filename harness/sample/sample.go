@@ -23,6 +23,9 @@ type Case struct {
 	// inputs of stage 43, printed in Style; it is nil for mutations.
 	Tree  *generator.Node
 	Style generator.Style
+	// Verdicts are the oracles' verdicts on Input, kept so that a stored
+	// sample also fills the verdict cache.
+	Verdicts requirement.Verdicts
 }
 
 // Size is the number of valid and invalid inputs of a sample (formal-plan.md
@@ -150,6 +153,7 @@ func (s *sampler) valid() (Case, bool, error) {
 	if err != nil {
 		return Case{}, false, err
 	}
+	c.Verdicts = v
 	c.Want = requirement.Decide(requirement.Input{Stage: s.k, Mode: c.Mode, Generated: true, Use: t.Use(), Verdicts: v})
 	keep := c.Want == requirement.Accept ||
 		c.Mode != requirement.ModeNone && c.Want == requirement.Reject && requirement.AllIntroduced(t.Use(), s.k) ||
@@ -170,6 +174,7 @@ func (s *sampler) invalid() (Case, bool, error) {
 	if err != nil {
 		return Case{}, false, err
 	}
+	c.Verdicts = v
 	return c, v.RejectedByAll() && s.fresh(c), nil
 }
 
