@@ -26,7 +26,7 @@ type Attempt struct {
 func Attempts(starts map[Key]int64, logged []Logged, recordEnd int64) []Attempt {
 	ends := map[Key]int64{}
 	for _, l := range logged {
-		ends[Key{Pair: l.Pair, Attempt: l.Attempt}] = l.End
+		ends[l.Key] = l.End
 	}
 	out := make([]Attempt, 0, len(starts))
 	for k, s := range starts {

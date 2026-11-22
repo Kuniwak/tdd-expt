@@ -86,7 +86,7 @@ func TestParsePairsLog_shouldReadTheEndOfEachAttemptWithoutTheRestOfTheLine(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []hostmon.Logged{{Pair: 1, Attempt: 1, End: 1795347759}, {Pair: 2, Attempt: 4, End: 1795348073}, {Pair: 3, Attempt: 1, End: 1795310690}}
+	want := []hostmon.Logged{{Key: hostmon.Key{Pair: 1, Attempt: 1}, End: 1795347759}, {Key: hostmon.Key{Pair: 2, Attempt: 4}, End: 1795348073}, {Key: hostmon.Key{Pair: 3, Attempt: 1}, End: 1795310690}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}

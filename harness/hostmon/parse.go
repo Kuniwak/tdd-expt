@@ -34,8 +34,8 @@ type Event struct {
 
 // Logged is the end of an attempt: the time of its line in pairs.log.
 type Logged struct {
-	Pair, Attempt int
-	End           int64
+	Key
+	End int64
 }
 
 // readTSV calls row with the fields of each row after the header, by the
@@ -128,7 +128,7 @@ func ParsePairsLog(r io.Reader) ([]Logged, error) {
 		}
 		p, _ := strconv.Atoi(m[2])
 		a, _ := strconv.Atoi(m[3])
-		out = append(out, Logged{Pair: p, Attempt: a, End: t.Unix()})
+		out = append(out, Logged{Key: Key{Pair: p, Attempt: a}, End: t.Unix()})
 	}
 	return out, s.Err()
 }
