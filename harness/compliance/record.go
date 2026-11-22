@@ -120,7 +120,11 @@ func (s Snapshots) Ordered(turns []Turn) ([]Snapshot, error) {
 }
 
 var (
-	codeFile        = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
+	codeFile = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
+	// vitestInclude is vitest's default include pattern for test files.
+	vitestInclude   = regexp.MustCompile(`\.(test|spec)\.[cm]?[jt]sx?$`)
+	vitestConfig    = regexp.MustCompile(`^vite(st)?\.config\.[cm]?[jt]s$`)
+	globalsOn       = regexp.MustCompile(`globals\s*:\s*true`)
 	frameworkImport = regexp.MustCompile(`(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s+)['"](?:node:test|vitest)['"]`)
 )
 
@@ -136,9 +140,13 @@ func (s Snapshots) TestChange(commit string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	globals := s.vitestGlobals(commit)
 	for _, p := range paths {
 		if !codeFile.MatchString(p) || strings.Contains(p, "node_modules/") {
 			continue
+		}
+		if globals && vitestInclude.MatchString(p) {
+			return true, nil
 		}
 		for _, rev := range []string{commit, commit + "^"} {
 			out, err := exec.Command("git", "--git-dir", s.GitDir, "show", rev+":"+p).Output()
@@ -148,4 +156,24 @@ func (s Snapshots) TestChange(commit string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// vitestGlobals reports whether a vitest or vite configuration at the root of
+// the commit turns on globals, which lets test files use the test functions
+// without importing vitest (assumption G32).
+func (s Snapshots) vitestGlobals(commit string) bool {
+	out, err := s.git("ls-tree", "--name-only", commit)
+	if err != nil {
+		return false
+	}
+	for _, name := range strings.Fields(out) {
+		if !vitestConfig.MatchString(name) {
+			continue
+		}
+		b, err := exec.Command("git", "--git-dir", s.GitDir, "show", commit+":"+name).Output()
+		if err == nil && globalsOn.Match(b) {
+			return true
+		}
+	}
+	return false
 }

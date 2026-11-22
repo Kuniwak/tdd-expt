@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
@@ -100,5 +102,84 @@ func TestSnapshots_TestChange(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("snapshot %d: want %v, got %v (%v)", i, want, got, err)
 		}
+	}
+}
+
+func TestSnapshots_TestChange_shouldCountTestFilesWithVitestGlobals(t *testing.T) {
+	// setup: vitest with globals: true lets tests use describe/it without
+	// importing vitest; such files are named by vitest's default include
+	// pattern (assumption G32).
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write := func(p, s string) {
+		t.Helper()
+		_ = os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	write("vitest.config.ts", "import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { globals: true } });\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "t1 Write")
+	write("src/parse.spec.ts", "describe('parse', () => { it('reads a name', () => {}); });\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "t2 Write")
+	write("src/helper.ts", "export const x = 1;\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "t3 Write")
+	s := compliance.Snapshots{GitDir: filepath.Join(dir, ".git")}
+	head := func(n int) string {
+		out, err := exec.Command("git", "--git-dir", s.GitDir, "rev-parse", "HEAD~"+strconv.Itoa(n)).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	// execute
+	spec, err1 := s.TestChange(head(1))
+	helper, err2 := s.TestChange(head(0))
+
+	// assert
+	if err1 != nil || err2 != nil || !spec || helper {
+		t.Errorf("want the spec file a test change and the helper not, got %v %v (%v %v)", spec, helper, err1, err2)
+	}
+}
+
+func TestSnapshots_TestChange_shouldNotCountSpecFilesWithoutVitestGlobals(t *testing.T) {
+	// setup
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	_ = os.MkdirAll(filepath.Join(dir, "src"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "src", "parse.spec.ts"), []byte("export const notATest = 1;\n"), 0o644)
+	run("init", "-q")
+	run("add", "-A")
+	run("commit", "-q", "-m", "t1 Write")
+	s := compliance.Snapshots{GitDir: filepath.Join(dir, ".git")}
+	out, _ := exec.Command("git", "--git-dir", s.GitDir, "rev-parse", "HEAD").Output()
+
+	// execute
+	got, err := s.TestChange(strings.TrimSpace(string(out)))
+
+	// assert
+	if err != nil || got {
+		t.Errorf("want no test change, got %v (%v)", got, err)
 	}
 }
