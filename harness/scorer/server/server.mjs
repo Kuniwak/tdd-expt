@@ -7,14 +7,42 @@ const [dir, typescript, timeoutArg] = process.argv.slice(2);
 const timeout = Number(timeoutArg);
 const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
 
+const text = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+
+// worker is the current worker, alive whether it can take the next call, and
+// pending the resolver of the call in progress, if any. Every worker keeps
+// its error and exit listeners for its whole life, so a worker that fails
+// between calls (a timer that throws or exits after parse answered) is
+// restarted before the next call instead of breaking the server.
 let worker;
+let alive = false;
+let pending = null;
+
+// start loads the subject in a new worker. Loading that fails, ends the
+// worker, or takes longer than the time limit makes parse uncallable.
 function start() {
   return new Promise((resolve) => {
-    worker = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: { dir, typescript }, stdout: true, stderr: true });
-    worker.stdout.resume();
-    worker.stderr.resume();
-    worker.once('message', resolve);
-    worker.once('error', (e) => resolve({ uncallable: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }));
+    const w = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: { dir, typescript }, stdout: true, stderr: true });
+    worker = w;
+    w.stdout.resume();
+    w.stderr.resume();
+    let loaded = false;
+    const settle = (status) => {
+      if (loaded) return false;
+      loaded = true;
+      clearTimeout(timer);
+      resolve(status);
+      return true;
+    };
+    const timer = setTimeout(() => { settle({ uncallable: `loading src/index.ts took longer than ${timeout} ms` }); w.terminate(); }, timeout);
+    const fail = (error) => {
+      if (w === worker) alive = false;
+      if (settle({ uncallable: error })) return;
+      if (w === worker && pending) pending({ result: 'uncallable', error });
+    };
+    w.on('message', (m) => { if (!settle(m) && w === worker && pending) pending(m); });
+    w.on('error', (e) => fail(text(e)));
+    w.on('exit', (code) => fail(`parse ended the process with exit code ${code}`));
   });
 }
 
@@ -25,22 +53,18 @@ function call(input, mode) {
   return new Promise((resolve) => {
     const done = (res) => {
       clearTimeout(timer);
-      worker.removeAllListeners('message');
-      worker.removeAllListeners('error');
-      worker.removeAllListeners('exit');
+      pending = null;
       resolve(res);
     };
-    const timer = setTimeout(() => { done({ result: 'timeout' }); worker.terminate(); }, timeout);
-    worker.once('message', done);
-    worker.once('error', (e) => done({ result: 'uncallable', error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }));
-    worker.once('exit', (code) => done({ result: 'uncallable', error: `parse ended the process with exit code ${code}` }));
+    const timer = setTimeout(() => { done({ result: 'timeout' }); alive = false; worker.terminate(); }, timeout);
+    pending = done;
     worker.postMessage({ input, mode });
   });
 }
 
 const status = await start();
 out(status);
-let alive = Boolean(status.ready);
+alive = Boolean(status.ready);
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 const queue = [];
 let busy = false;
@@ -53,7 +77,7 @@ async function pump() {
   while (queue.length > 0) {
     const { input, mode } = queue.shift();
     if (!alive) {
-      // The worker was terminated after a timeout; restart it for the next call.
+      // The worker was terminated after a timeout or failed; restart it.
       const s = await start();
       alive = Boolean(s.ready);
       if (!alive) { out({ input, result: 'uncallable', error: s.uncallable }); continue; }

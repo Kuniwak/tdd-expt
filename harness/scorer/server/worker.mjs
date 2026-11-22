@@ -4,6 +4,10 @@ import { parentPort, workerData } from 'node:worker_threads';
 import util from 'node:util';
 import { load } from './load.mjs';
 
+// A Promise that parse returns is not awaited (formal-plan.md 1.4), so its
+// rejection is not an error of the call.
+process.on('unhandledRejection', () => {});
+
 let parse;
 try {
   parse = await load(workerData.dir, workerData.typescript);

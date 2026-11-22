@@ -63,6 +63,9 @@ func TestProcess_Call(t *testing.T) {
 		"no src/index.ts":                                 {subject: "missing", input: "a", want: scorer.Uncallable},
 		"parse calls process.exit":                        {subject: "exits", input: "exit", want: scorer.Uncallable},
 		"a subject that can exit, on another input":       {subject: "exits", input: "a", want: scorer.Accepted, value: "'a'"},
+		"a Promise that rejects is not awaited":           {subject: "async", input: "bad", want: scorer.Accepted},
+		"loading never ends":                              {subject: "hang", input: "a", want: scorer.Uncallable},
+		"loading awaits forever":                          {subject: "tla", input: "a", want: scorer.Uncallable},
 	}
 
 	for name, tc := range testCases {
@@ -103,5 +106,29 @@ func TestProcess_Call_shouldRecoverAfterATimeout(t *testing.T) {
 	// assert
 	if err != nil || got.Outcome != scorer.Accepted {
 		t.Errorf("want accepted after reload, got (%+v, %v)", got, err)
+	}
+}
+
+func TestProcess_Call_shouldGoOnAfterTheWorkerFailsBetweenCalls(t *testing.T) {
+	// The worker can fail after it answered: a Promise that rejects with
+	// nobody awaiting it, a timer that throws, or a timer that exits
+	// (verification after the fourth audit, finding A).
+	for _, first := range []struct{ subject, input string }{{"async", "bad"}, {"late", "throw"}, {"late", "exit"}} {
+		t.Run(first.subject+" "+first.input, func(t *testing.T) {
+			// setup
+			p := startSubject(t, first.subject, 2*time.Second)
+			if r, err := p.Call(first.input, requirement.ModeNone); err != nil || r.Outcome != scorer.Accepted {
+				t.Fatalf("want the first call accepted, got (%+v, %v)", r, err)
+			}
+			time.Sleep(200 * time.Millisecond)
+
+			// execute
+			got, err := p.Call("a", requirement.ModeNone)
+
+			// assert
+			if err != nil || got.Outcome != scorer.Accepted {
+				t.Errorf("want accepted, got (%+v, %v)", got, err)
+			}
+		})
 	}
 }
