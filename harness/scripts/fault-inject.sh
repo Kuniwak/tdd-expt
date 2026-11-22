@@ -32,7 +32,7 @@ expect() { # expect <scenario> <record dir> <wanted class>
 }
 
 d=$runs/fault-container-kill; start "$d" && docker kill "$(name "$d" agent)" >/dev/null; expect container-kill "$d" harness
-d=$runs/fault-oracle-crash; start "$d" && pkill -KILL -f "oracle/vendor/closure-compiler.*Closure.java"; expect oracle-crash "$d" harness
+d=$runs/fault-oracle-crash; start "$d" && pkill -KILL -P "$pid" -f "Closure.java"; expect oracle-crash "$d" harness
 d=$runs/fault-network-cut; start "$d" && docker kill "$(name "$d" net)" >/dev/null; expect network-cut "$d" harness
 d=$runs/fault-log-write; start "$d" && { while [ ! -f "$d/turns.jsonl" ]; do sleep 1; done; chmod 444 "$d/turns.jsonl"; }; expect log-write "$d" harness
 
@@ -46,7 +46,10 @@ cp -R "$d" "$runs/fault-disk-full" 2>/dev/null; hdiutil detach "$mnt" >/dev/null
 d=$runs/fault-power-loss; start "$d" && kill -KILL "$pid"; wait "$pid"
 got=$(classify "$d"); if [ "${got%% *}" = harness ]; then echo "PASS power-loss: $got"; pass=$((pass+1)); else echo "FAIL power-loss: $got"; fail=$((fail+1)); fi
 docker rm -f "$(name "$d" agent)" "$(name "$d" proxy)" "$(name "$d" net)" >/dev/null 2>&1 || true
-pkill -f "oracle/vendor/closure-compiler.*Closure.java" 2>/dev/null
+# Servers of the killed harness exit when their input closes; list any left.
+sleep 5
+left=$(pgrep -f "oracle/servers/.*(catharsis|typescript|jsduck)|Closure.java" | while read -r p; do ps -o ppid= -p "$p" | grep -qw 1 && echo "$p"; done)
+if [ -z "$left" ]; then echo "PASS no orphaned oracle servers"; pass=$((pass+1)); else echo "FAIL orphaned oracle servers: $left"; fail=$((fail+1)); fi
 
 echo "fault injection: $pass passed, $fail failed"
 [ "$fail" = 0 ]
