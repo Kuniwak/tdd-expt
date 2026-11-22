@@ -46,6 +46,10 @@ hdiutil create -size 3m -fs HFS+ -volname faultdisk "$img" >/dev/null && mnt=$(h
 d=$mnt/fault-disk-full; start "$d"; expect disk-full "$d" harness
 cp -R "$d" "$runs/fault-disk-full" 2>/dev/null; hdiutil detach "$mnt" >/dev/null
 
+# Inode exhaustion in the workspace: the snapshot repository lives on a tmpfs
+# with few inodes, so the snapshot hook runs out of inodes during the trial.
+d=$runs/fault-inode; TDDEXPT_FAULT_AGENT_TMPFS="/home/dev/.harness:nr_inodes=200,uid=1000,gid=1000,mode=0755" start "$d"; expect inode "$d" harness
+
 # Power loss of the host: the harness itself is killed; no summary remains.
 d=$runs/fault-power-loss; start "$d" && kill -KILL "$pid"; wait "$pid"
 got=$(classify "$d"); if [ "${got%% *}" = harness ]; then echo "PASS power-loss: $got"; pass=$((pass+1)); else echo "FAIL power-loss: $got"; fail=$((fail+1)); fi

@@ -28,6 +28,10 @@ const (
 	TypeScript    = "/usr/local/lib/node_modules/typescript"
 )
 
+// FaultTmpfsEnv names the environment variable that fault injection sets to
+// mount a tmpfs in the workspace container; trials never set it.
+const FaultTmpfsEnv = "TDDEXPT_FAULT_AGENT_TMPFS"
+
 // AgentEnv is the environment visible to the agent besides the image's.
 var AgentEnv = []string{
 	"DISABLE_AUTOUPDATER=1",
@@ -98,6 +102,11 @@ func UpImage(d Docker, image string, allowDomains, proxyDomains []string) (*Tria
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--init"}
 	for _, kv := range AgentEnv {
 		args = append(args, "-e", kv)
+	}
+	// Fault injection only (scripts/fault-inject.sh): mounts a tmpfs with
+	// the given docker --tmpfs specification, e.g. one with few inodes.
+	if spec := os.Getenv(FaultTmpfsEnv); spec != "" {
+		args = append(args, "--tmpfs", spec)
 	}
 	if _, err := d(append(args, image, "sleep", "infinity")...); err != nil {
 		return nil, errors.Join(err, t.Down())
