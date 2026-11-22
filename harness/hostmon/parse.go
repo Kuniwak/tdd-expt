@@ -24,6 +24,14 @@ type Sample struct {
 	RootFreeKB int64
 	// HasRootFree is false on the rows without the 60-second values.
 	HasRootFree bool
+	// DockerMemMiB is the memory of the running containers; HasDockerMem is
+	// false when docker stats could not be read.
+	DockerMemMiB float64
+	HasDockerMem bool
+	// VMMemTotalMiB is the memory of Docker's virtual machine (docker info's
+	// MemTotal); HasVMMemTotal is false when it could not be read.
+	VMMemTotalMiB float64
+	HasVMMemTotal bool
 }
 
 // Event is a row of oom.tsv.
@@ -88,10 +96,26 @@ func ParseMem(r io.Reader) ([]Sample, error) {
 			}
 			s.HasRootFree = true
 		}
+		if s.DockerMemMiB, s.HasDockerMem, err = optionalFloat(f["docker_mem_mib"]); err != nil {
+			return err
+		}
+		if s.VMMemTotalMiB, s.HasVMMemTotal, err = optionalFloat(f["vm_mem_total_mib"]); err != nil {
+			return err
+		}
 		out = append(out, s)
 		return nil
 	})
 	return out, err
+}
+
+// optionalFloat parses a value that may be empty (or absent from an older
+// header); ok is false then.
+func optionalFloat(v string) (x float64, ok bool, err error) {
+	if v == "" {
+		return 0, false, nil
+	}
+	x, err = strconv.ParseFloat(v, 64)
+	return x, err == nil, err
 }
 
 // ParseEvents reads oom.tsv.

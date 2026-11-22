@@ -1,7 +1,9 @@
 package hostmon_test
 
 import (
+	"math"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/hostmon"
@@ -89,16 +91,16 @@ func TestSummarize_shouldTakeTheMaximumSwapAndTheMinimumFreeSpaceOfTheRowsInTheI
 	}
 }
 
-func TestSummarize_shouldTakeTheFastestSwapinsAndTheLongestRunAt1000PagesPerSecond(t *testing.T) {
+func TestSummarize_shouldTakeTheFastestSwapinsInTheInterval(t *testing.T) {
 	// setup: 2000, 2000, 500 and 2000 pages per second.
 	s := samples([]int{1, 1, 1, 1, 1}, []int64{0, 20000, 40000, 45000, 65000})
 	cases := map[string]struct {
-		iv  hostmon.Interval
-		run float64
+		iv   hostmon.Interval
+		rate float64
 	}{
-		"the whole":         {hostmon.Interval{Start: 0, End: 40}, 20},
-		"cutting the first": {hostmon.Interval{Start: 15, End: 40}, 10},
-		"cutting both ends": {hostmon.Interval{Start: 15, End: 35}, 5},
+		"the whole":          {hostmon.Interval{Start: 0, End: 40}, 2000},
+		"only the slow part": {hostmon.Interval{Start: 22, End: 28}, 500},
+		"cutting both ends":  {hostmon.Interval{Start: 15, End: 35}, 2000},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -106,8 +108,8 @@ func TestSummarize_shouldTakeTheFastestSwapinsAndTheLongestRunAt1000PagesPerSeco
 			got := hostmon.Summarize(c.iv, s, nil)
 
 			// verify
-			if got.SwapinMaxRate != 2000 || got.SwapinRunSeconds != c.run {
-				t.Errorf("SwapinMaxRate = %v, SwapinRunSeconds = %v, want 2000 and %v", got.SwapinMaxRate, got.SwapinRunSeconds, c.run)
+			if got.SwapinMaxRate != c.rate {
+				t.Errorf("SwapinMaxRate = %v, want %v", got.SwapinMaxRate, c.rate)
 			}
 		})
 	}
@@ -122,8 +124,8 @@ func TestSummarize_shouldNotTakeASwapinRateOverAGapOrAReset(t *testing.T) {
 	got := hostmon.Summarize(hostmon.Interval{Start: 0, End: 70}, s, nil)
 
 	// verify
-	if got.SwapinMaxRate != 1 || got.SwapinRunSeconds != 0 {
-		t.Errorf("SwapinMaxRate = %v, SwapinRunSeconds = %v, want 1 and 0", got.SwapinMaxRate, got.SwapinRunSeconds)
+	if got.SwapinMaxRate != 1 {
+		t.Errorf("SwapinMaxRate = %v, want 1", got.SwapinMaxRate)
 	}
 }
 
@@ -170,20 +172,19 @@ func TestSummarize_shouldTellAChangeOfTheVirtualMachineAfterItFirstRuns(t *testi
 	}
 }
 
-func TestExceeded_shouldNameEachCriterionTheSummaryCrosses(t *testing.T) {
+func TestExceeded_shouldNameEachConditionThatHappened(t *testing.T) {
 	// setup
 	cases := map[string]struct {
 		s    hostmon.Summary
 		want []string
 	}{
-		"none at the bounds": {hostmon.Summary{PressureSeconds: 60, SwapinRunSeconds: 59, RootFreeMinKB: 19531250, HasRootFree: true}, nil},
-		"pressure":           {hostmon.Summary{PressureSeconds: 61}, []string{"pressure"}},
-		"swapins":            {hostmon.Summary{SwapinRunSeconds: 60}, []string{"swapins"}},
-		"vm":                 {hostmon.Summary{VMPIDChanged: true}, []string{"vm-pid"}},
-		"oom":                {hostmon.Summary{OOM: 1, Die: 3}, []string{"oom"}},
-		"disk":               {hostmon.Summary{RootFreeMinKB: 19531249, HasRootFree: true}, []string{"disk"}},
-		"all": {hostmon.Summary{PressureSeconds: 100, SwapinRunSeconds: 100, VMPIDChanged: true, OOM: 2, RootFreeMinKB: 1, HasRootFree: true},
-			[]string{"pressure", "swapins", "vm-pid", "oom", "disk"}},
+		"none":     {hostmon.Summary{PressureMax: 1, PressureSeconds: 1000, SwapinMaxRate: 1e6, RootFreeMinKB: 1, HasRootFree: true, Die: 3, VMMemMaxPct: 89.9, HasVMMem: true}, nil},
+		"vm-mem":   {hostmon.Summary{VMMemReached: true}, []string{"vm-mem"}},
+		"pressure": {hostmon.Summary{PressureMax: 2}, []string{"pressure"}},
+		"oom":      {hostmon.Summary{OOM: 1}, []string{"oom"}},
+		"vm-pid":   {hostmon.Summary{VMPIDChanged: true}, []string{"vm-pid"}},
+		"all": {hostmon.Summary{VMMemReached: true, PressureMax: 4, OOM: 2, VMPIDChanged: true},
+			[]string{"vm-mem", "pressure", "oom", "vm-pid"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -193,6 +194,74 @@ func TestExceeded_shouldNameEachCriterionTheSummaryCrosses(t *testing.T) {
 			// verify
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestSummarize_shouldMarkARowInTheIntervalThatReaches90PercentOfTheAllocation(t *testing.T) {
+	// setup: a row before the interval at 100%, and the row of the case at
+	// 10 in the interval.
+	before := hostmon.Sample{Epoch: 0, DockerMemMiB: 1000, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true}
+	cases := map[string]struct {
+		row     hostmon.Sample
+		reached bool
+		has     bool
+		pct     float64
+	}{
+		"exactly 90%":   {hostmon.Sample{Epoch: 10, DockerMemMiB: 900, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true}, true, true, 90},
+		"short of 90%":  {hostmon.Sample{Epoch: 10, DockerMemMiB: 899.9, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true}, false, true, 89.99},
+		"no allocation": {hostmon.Sample{Epoch: 10, DockerMemMiB: 5000, HasDockerMem: true}, false, false, 0},
+		"no docker sum": {hostmon.Sample{Epoch: 10, VMMemTotalMiB: 1000, HasVMMemTotal: true}, false, false, 0},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// exercise
+			got := hostmon.Summarize(hostmon.Interval{Start: 5, End: 15}, []hostmon.Sample{before, c.row}, nil)
+
+			// verify
+			if got.VMMemReached != c.reached || got.HasVMMem != c.has || math.Abs(got.VMMemMaxPct-c.pct) > 1e-9 {
+				t.Errorf("VMMemReached = %v, HasVMMem = %v, VMMemMaxPct = %v; want %v, %v, %v", got.VMMemReached, got.HasVMMem, got.VMMemMaxPct, c.reached, c.has, c.pct)
+			}
+		})
+	}
+}
+
+func TestSummarize_shouldTakeTheLargestShareOfTheAllocationInTheInterval(t *testing.T) {
+	// setup
+	s := []hostmon.Sample{
+		{Epoch: 10, DockerMemMiB: 500, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true},
+		{Epoch: 20, DockerMemMiB: 700, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true},
+		{Epoch: 30, DockerMemMiB: 600, HasDockerMem: true, VMMemTotalMiB: 1000, HasVMMemTotal: true},
+	}
+
+	// exercise
+	got := hostmon.Summarize(hostmon.Interval{Start: 0, End: 40}, s, nil)
+
+	// verify
+	if got.VMMemMaxPct != 70 || got.VMMemReached {
+		t.Errorf("VMMemMaxPct = %v, VMMemReached = %v; want 70 and false", got.VMMemMaxPct, got.VMMemReached)
+	}
+}
+
+func TestSummarize_shouldTakeTheHighestPressureLevelOfTheRowsInTheInterval(t *testing.T) {
+	// setup: a single row at level 2 in the interval; level 4 before it.
+	cases := map[string]struct {
+		pressure []int
+		max      int
+		marked   bool
+	}{
+		"a single row at level 2": {[]int{4, 1, 2, 1}, 2, true},
+		"only level 1":            {[]int{4, 1, 1, 1}, 1, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// exercise
+			got := hostmon.Summarize(hostmon.Interval{Start: 10, End: 30}, samples(c.pressure, nil), nil)
+
+			// verify
+			if got.PressureMax != c.max || slices.Contains(got.Exceeded(), "pressure") != c.marked {
+				t.Errorf("PressureMax = %d, Exceeded = %v; want %d and marked %v", got.PressureMax, got.Exceeded(), c.max, c.marked)
 			}
 		})
 	}
@@ -234,18 +303,5 @@ func TestSummarize_shouldNotTakeASwapinRateOutsideTheInterval(t *testing.T) {
 	// verify
 	if got.SwapinMaxRate != 0 {
 		t.Errorf("SwapinMaxRate = %v, want 0", got.SwapinMaxRate)
-	}
-}
-
-func TestSummarize_shouldCountARateOfExactly1000PagesPerSecondInTheRun(t *testing.T) {
-	// setup: 10,000 pages every 10 seconds.
-	s := samples([]int{1, 1, 1}, []int64{0, 10000, 20000})
-
-	// exercise
-	got := hostmon.Summarize(hostmon.Interval{Start: 0, End: 20}, s, nil)
-
-	// verify
-	if got.SwapinRunSeconds != 20 {
-		t.Errorf("SwapinRunSeconds = %v, want 20", got.SwapinRunSeconds)
 	}
 }

@@ -23,7 +23,8 @@ func TestParseMem_shouldReadTheColumnsTheReportUsesAndLeaveEmptyValuesAbsent(t *
 	}
 	want := []hostmon.Sample{
 		{Epoch: 100, Pressure: 1, SwapUsedMB: 1640.81, Swapins: 500},
-		{Epoch: 110, Pressure: 2, SwapUsedMB: 2048, Swapins: 900, VMPID: "64498", RootFreeKB: 151443072, HasRootFree: true},
+		{Epoch: 110, Pressure: 2, SwapUsedMB: 2048, Swapins: 900, VMPID: "64498", RootFreeKB: 151443072, HasRootFree: true,
+			DockerMemMiB: 3.2, HasDockerMem: true, VMMemTotalMiB: 7934.3, HasVMMemTotal: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -37,9 +38,11 @@ func TestParseMem_shouldSkipARowCutByAStopAndRejectABrokenRow(t *testing.T) {
 		rows int
 		err  bool
 	}{
-		"a row cut by a stop": {memHeader + "\n100\t1\t73\n", 0, false},
-		"a non-number epoch":  {memHeader + "\nx\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\t\t\t\n", 0, true},
-		"no header":           {"100\t1\n", 0, true},
+		"a row cut by a stop":     {memHeader + "\n100\t1\t73\n", 0, false},
+		"a non-number epoch":      {memHeader + "\nx\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\t\t\t\n", 0, true},
+		"no header":               {"100\t1\n", 0, true},
+		"a non-number allocation": {memHeader + "\n100\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\t\t\tx\n", 0, true},
+		"a non-number docker sum": {memHeader + "\n100\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\tx\t\t\n", 0, true},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

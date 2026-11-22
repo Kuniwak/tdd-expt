@@ -3,8 +3,8 @@
 // An attempt runs from the creation of runs/pair<N>/attempt<M> to its line in
 // pairs.log. It reads no group label: only mem.tsv, oom.tsv, the start of the
 // lines of pairs.log, and the attempt directories' times (not their
-// contents). It prints the values and the criteria each attempt crosses; it
-// does not decide how such a pair is treated.
+// contents). It prints the values and the conditions of G45 that happened in
+// each attempt; a pair so marked is not run again.
 //
 // Usage: hostmon-report <runs dir>
 package main
@@ -24,7 +24,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/hostmon"
 )
 
-const header = "pair\tattempt\tstart\tend\tlogged\tsamples\tpressure2_s\tswap_max_mb\tswapin_max_rate\tswapin_run_s\toom\tdie\tvm_pid_changed\troot_free_min_kb\tgap_s\texceeded"
+const header = "pair\tattempt\tstart\tend\tlogged\tsamples\tpressure_max\tpressure2_s\tvm_mem_max_pct\tswap_max_mb\tswapin_max_rate\toom\tdie\tvm_pid_changed\troot_free_min_kb\tgap_s\texceeded"
 
 func main() {
 	if len(os.Args) != 2 {
@@ -130,9 +130,13 @@ func attemptStarts(runs string) (map[hostmon.Key]int64, error) {
 // row formats an attempt's summary. A value no row of the interval has is
 // left empty.
 func row(a hostmon.Attempt, s hostmon.Summary) string {
-	swap, free := "", ""
+	pressure, vmMem, swap, free := "", "", "", ""
 	if s.Samples > 0 {
+		pressure = strconv.Itoa(s.PressureMax)
 		swap = strconv.FormatFloat(s.SwapMaxMB, 'f', 1, 64)
+	}
+	if s.HasVMMem {
+		vmMem = strconv.FormatFloat(s.VMMemMaxPct, 'f', 1, 64)
 	}
 	if s.HasRootFree {
 		free = strconv.FormatInt(s.RootFreeMinKB, 10)
@@ -143,7 +147,7 @@ func row(a hostmon.Attempt, s hostmon.Summary) string {
 	}
 	return strings.Join([]string{
 		strconv.Itoa(a.Pair), strconv.Itoa(a.Attempt), utc(a.Start), utc(a.End), yesNo(a.Logged),
-		strconv.Itoa(s.Samples), seconds(s.PressureSeconds), swap, seconds(s.SwapinMaxRate), seconds(s.SwapinRunSeconds),
+		strconv.Itoa(s.Samples), pressure, seconds(s.PressureSeconds), vmMem, swap, seconds(s.SwapinMaxRate),
 		strconv.Itoa(s.OOM), strconv.Itoa(s.Die), yesNo(s.VMPIDChanged), free, seconds(s.GapSeconds), exceeded,
 	}, "\t")
 }
