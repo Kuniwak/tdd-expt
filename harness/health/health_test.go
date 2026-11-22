@@ -115,3 +115,18 @@ func TestCheck_shouldAcceptARecheckScoringWithoutRecords(t *testing.T) {
 		t.Errorf("want no failures, got %v", failed)
 	}
 }
+
+func TestCheck_shouldCompareTheCostsOfTheOtherTurnsWhenATurnHasTokensFromTheStream(t *testing.T) {
+	// setup: the completed turn's price-table cost 0.9 misses its reported
+	// 0.5; the killed turn is left out of the comparison.
+	wrong := strings.Replace(completedTurn, `"Tok":0.5`, `"Tok":0.9`, 1)
+	killed := `{"Turn":{"SessionID":"s","Tokens":{"claude-opus-5-5":{}},"Wall":1000,"ReportedCost":0,"SessionTotal":0,"Stopped":true,"TokensFromStream":true},"Cost":{"Time":1000,"Tok":0.3}}`
+
+	// execute
+	failed := health.Check(record(t, wrong, killed))
+
+	// assert
+	if len(failed) != 1 || !strings.Contains(failed[0], "price table") {
+		t.Errorf("want one price-table failure, got %v", failed)
+	}
+}

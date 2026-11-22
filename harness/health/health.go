@@ -41,7 +41,6 @@ func Check(dir string) []string {
 		fail("no turns")
 	}
 	var reported, computed, total float64
-	fromStream := false
 	for i, line := range turns {
 		var e struct {
 			Turn struct {
@@ -66,9 +65,10 @@ func Check(dir string) []string {
 			fail("turn %d: %v", i, err)
 			continue
 		}
-		fromStream = fromStream || e.Turn.TokensFromStream
 		reported += e.Turn.ReportedCost
-		computed += e.Cost.Tok
+		if !e.Turn.TokensFromStream {
+			computed += e.Cost.Tok
+		}
 		if e.Turn.SessionTotal > 0 {
 			total = e.Turn.SessionTotal
 		}
@@ -86,12 +86,13 @@ func Check(dir string) []string {
 	}
 	// Token costs are per turn: their sum equals the session's cumulative
 	// cost, and the cost computed from the price table equals the reported one.
-	// A turn killed before its result event has no reported cost; its tokens
-	// come from the stream, so the two sums cannot be compared.
-	if !fromStream && math.Abs(reported-total) > 1e-6*max(1, total) {
+	// A turn killed before its result event has no reported cost and is not
+	// in the session total (checked on the real agent image); its tokens come
+	// from the stream and are left out of the price-table sum.
+	if math.Abs(reported-total) > 1e-6*max(1, total) {
 		fail("per-turn reported costs sum to %.6f, but the session total is %.6f", reported, total)
 	}
-	if !fromStream && math.Abs(computed-reported) > 1e-6*max(1, reported) {
+	if math.Abs(computed-reported) > 1e-6*max(1, reported) {
 		fail("token costs from the price table sum to %.6f, but Claude Code reported %.6f", computed, reported)
 	}
 	scorings, _ := filepath.Glob(filepath.Join(dir, "scoring", "*", "score.json"))
