@@ -63,19 +63,19 @@ func TestFit_Cap(t *testing.T) {
 		want    float64
 	}{
 		"ordinary stage caps at five times the extrapolation": {
-			medians: map[int]float64{2: 4, 3: 6, 4: 8, 5: 10},
+			medians: map[int]float64{2: 4, 3: 6, 4: 8},
 			k:       10,
 			want:    5 * 20,
 		},
 		"milestone caps at ten times the extrapolation": {
-			medians: map[int]float64{2: 4, 3: 6, 4: 8, 5: 10},
+			medians: map[int]float64{2: 4, 3: 6, 4: 8},
 			k:       19,
 			want:    10 * 38,
 		},
 		"negative slope is replaced by zero": {
-			medians: map[int]float64{2: 8, 3: 4, 4: 2, 5: 1},
+			medians: map[int]float64{2: 8, 3: 4, 4: 2},
 			k:       10,
-			want:    5 * math.Sqrt(8),
+			want:    5 * 4, // the geometric mean of 8, 4, 2
 		},
 	}
 
@@ -144,7 +144,7 @@ func TestPilotStopped(t *testing.T) {
 
 func TestFitTime_shouldFitInSeconds(t *testing.T) {
 	// setup
-	medians := map[int]time.Duration{2: 2 * time.Second, 3: 3 * time.Second, 4: 4 * time.Second, 5: 5 * time.Second}
+	medians := map[int]time.Duration{2: 2 * time.Second, 3: 3 * time.Second, 4: 4 * time.Second}
 
 	// execute
 	got := cost.FitTime(medians).Cap(10)

@@ -6,10 +6,10 @@ import (
 )
 
 // PilotCaps computes the main experiment's caps from the pilot trials'
-// per-stage costs (formal-plan.md 1.11): the pooled medians of stages 2..5,
+// per-stage costs (formal-plan.md 1.11): the pooled medians of stages 2..4 (G22),
 // both groups together, fitted and extrapolated. A truncated stage's cost
 // enters as recorded (assumptions-goal2.md G14). It panics when a stage of
-// 2..5 has no cost.
+// 2..4 has no cost.
 func PilotCaps(trials []map[int]Cost) Caps {
 	tok := map[int]float64{}
 	tim := map[int]time.Duration{}
@@ -23,7 +23,7 @@ func PilotCaps(trials []map[int]Cost) Caps {
 			}
 		}
 		if len(ts) == 0 {
-			panic("cost: PilotCaps needs costs at each of stages 2..5")
+			panic("cost: PilotCaps needs costs at each of stages 2..4 (G22)")
 		}
 		tok[j] = median(ts)
 		tim[j] = time.Duration(median(durations(ds)))

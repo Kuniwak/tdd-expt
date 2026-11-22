@@ -9,7 +9,7 @@ import (
 )
 
 func TestPilotCaps_shouldFitThePooledMedians(t *testing.T) {
-	// setup: three trials; medians are 2 dollars and 2 seconds at every stage 2..5
+	// setup: three trials; medians are 2 dollars and 2 seconds at every stage 2..5 (stage 5 is ignored, G22)
 	var trials []map[int]cost.Cost
 	for _, v := range []float64{1, 2, 9} {
 		m := map[int]cost.Cost{1: {Tok: 100, Time: 100 * time.Second}}

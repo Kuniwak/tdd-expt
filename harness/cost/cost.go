@@ -86,7 +86,11 @@ func PerStage(turns []Turn) map[int]Cost {
 }
 
 // Stages of the pilot whose medians determine the caps (formal-plan.md 1.11).
-var pilotStages = [...]int{2, 3, 4, 5}
+// pilotStages are the stages whose pooled pilot medians are fitted:
+// formal-plan.md 1.11 names 2..5, but the pilot scores stage 5 as a
+// temporary milestone (DR-058), whose heavier scoring would steepen the fit;
+// it is left out (assumptions-goal2.md G22).
+var pilotStages = [...]int{2, 3, 4}
 
 // Multipliers of the extrapolated per-stage cost (formal-plan.md 1.11).
 const (
@@ -100,17 +104,17 @@ type Extrapolation struct {
 	Slope     float64
 }
 
-// Fit regresses the logs of the pilot medians c~_j (j = 2..5) on log j by
+// Fit regresses the logs of the pilot medians c~_j (j = 2..4, G22) on log j by
 // least squares, replacing a negative slope by zero (formal-plan.md 1.11).
 func Fit(medians map[int]float64) Extrapolation {
 	if len(medians) != len(pilotStages) {
-		panic("cost: Fit needs the medians of exactly stages 2..5")
+		panic("cost: Fit needs the medians of exactly stages 2..4")
 	}
 	var xs, ys []float64
 	for _, j := range pilotStages {
 		c, ok := medians[j]
 		if !ok || c <= 0 {
-			panic("cost: Fit needs a positive median for each of stages 2..5")
+			panic("cost: Fit needs a positive median for each of stages 2..4")
 		}
 		xs = append(xs, math.Log(float64(j)))
 		ys = append(ys, math.Log(c))
