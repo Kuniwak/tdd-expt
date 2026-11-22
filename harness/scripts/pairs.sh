@@ -1,14 +1,16 @@
 #!/bin/bash
-# Runs pairs for the shakedown or the pilot (formal-plan.md 1.7, 1.8, 3.1, 3.6).
+# Runs pairs for the shakedown, the pilot or the main phase (formal-plan.md 1.7, 1.8, 3.1, 3.6).
 # Both trials of a pair start at the same time. The request type of a pair is
 # drawn with probabilities a 0.50, b 0.26, c 0.24. A pair with a harness-side
 # fault in either trial is redone (attempt directories keep every record), at
 # most 3 times; a pair failing a fourth time is recorded as missing. The
 # decision is mechanical and made before any outcome is computed.
-# Usage: pairs.sh <phase> <first pair> <last pair> <runs dir> <token file> [samples dir]
+# Usage: pairs.sh <phase> <first pair> <last pair> <runs dir> <token file> [samples dir] [caps file]
+# The main phase needs the caps file of cmd/caps.
 set -u
 cd "$(dirname "$0")/.."
-phase=$1 first=$2 last=$3 runs=$4 token=$5 samples=${6:-}
+phase=$1 first=$2 last=$3 runs=$4 token=$5 samples=${6:-} caps=${7:-}
+if [ "$phase" = main ] && [ -z "$caps" ]; then echo "pairs.sh: the main phase needs a caps file" >&2; exit 2; fi
 export PATH="$HOME/.docker/bin:$PATH"
 bin=$(mktemp -d)/runtrial
 go build -o "$bin" ./cmd/runtrial || exit 1
@@ -21,7 +23,7 @@ for pair in $(seq "$first" "$last"); do
     dir="$runs/pair$pair/attempt$attempt"
     mkdir -p "$dir"
     for g in T C; do
-      "$bin" -group "$g" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$g" -token-file "$token" -harness . ${samples:+-samples "$samples"} > "$dir/$g.out" 2>&1 &
+      "$bin" -group "$g" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$g" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} > "$dir/$g.out" 2>&1 &
     done
     wait
     # Remove containers a crashed run may have left behind.
