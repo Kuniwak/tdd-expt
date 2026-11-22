@@ -9,8 +9,17 @@
 2. イメージを作る：`harness/env/build.sh`
 3. オラクルを用意する：`harness/oracle/setup.sh`
 4. 単体テストと結合テストを通す：`cd harness && go test ./...`
-5. 標本を前もって作る（組 1〜10、段階 1〜5、各段階 10 回分）：
-   `go run ./cmd/pregen -dir ../runs/samples -first-pair 1 -last-pair 10 -last-stage 5 -scorings 10 -phase pilot`
+5. 標本を前もって作る（組 1〜14、段階 1〜5、各段階 10 回分。組 11〜14 は欠測を補う組の分、G33）：
+   `go run ./cmd/pregen -dir ../runs/samples -first-pair 1 -last-pair 14 -last-stage 5 -scorings 10 -phase pilot`
+
+## 盲検の規則（計画 3.1）
+
+予備実験では、群ごとの結果（コスト、遵守、設計の指標、テストのしやすさ）を見ない。見てよいのは、`cmd/delta` の Δ と判定、両群をまとめた量、ハーネスの健全さに関わる量だけである。
+これまでの破れ（`docs/blinding-log.md`）から、次を守る。
+- 試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数（`-group`）を表示しない。
+- 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
+- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`summary.json`、`compliance.json`）を開かない。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`framework-survey.mjs`）を使う。
+破れたら `docs/blinding-log.md` に記録する。
 
 ## 実行
 
@@ -23,53 +32,96 @@ caffeinate -dims scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファ
 
 `caffeinate` は、試行の間に Mac がスリープしないようにする。
 
-`pairs.sh` は、組ごとに依頼文の型を抽選し、T 群と C 群を同時に始める。
-どちらかの試行でハーネス側の故障が起きた組は、組ごとやり直す（3 回まで。4 回目は欠測）。
-記録は `runs/pilot/pair<N>/attempt<M>/{T,C}/` に残る。
+`pairs.sh` は、組ごとに依頼文の型を抽選して `types.txt` に残し、T 群と C 群を同時に始める。
+どちらかの試行でハーネス側の故障が起きた組、または健全性チェックに落ちた組は、組ごとやり直す（3 回まで。4 回目は欠測で `missing.txt` に書く）。
+記録は `runs/pilot/pair<N>/attempt<M>/{T,C}/` に残る。受け入れた組は `done.txt` に書かれる。
 
-試行の間は、ホストで重い処理を動かさない。
+組が欠測になったら、次の番号の組を同じコマンドで動かし、受け入れた組が 5 組になるまで補う（G33）。
+
+`pairs.sh` 自体が止まった場合（ホストの電源喪失など）は、同じコマンドをもう一度動かす。受け入れた組と欠測の組は飛ばし、依頼文の型は `types.txt` のものを使い、止まった組は残っている attempt の続きからやり直す（残った attempt はハーネス側の故障として数える）。
+
+試行の間は、ホストで重い処理を動かさない（A20）。
 
 ## 各組の後
 
-`pairs.sh` が、組ごとに故障の分類と健全性チェックを行い、どちらかでハーネス側の故障があればその組をやり直す。ログには、故障の分類を群のラベルなしで出す。試行の合間に重い処理（再実行、遵守の判定）は動かさない（A20）。
+`pairs.sh` が、組ごとに故障の分類と健全性チェックを行い、どちらかでハーネス側の故障があればその組をやり直す。
+健全性チェックの注記（NOTE 行：Opus 以外のモデルのトークン、正しい入力での補充）はやり直しにならない（G30）。
+ログには、故障の分類を群のラベルなしで出す。
 
-## 組 5 の後と組 10 の後（試行が動いていないとき）
+## 受け入れた組が 5 組（と 10 組）になった後の判定
+
+試行が動いていないときに、次を動かす。
 
 ```sh
 go run ./cmd/compliance -harness . ../runs/pilot     # 遵守（各記録の compliance.json）。ρ+ と ρ- の両方
-go run ./cmd/delta ../runs/pilot                     # φ と Δ（二通り）と判定。組 6〜10 を足した後は -extended
+go run ./cmd/delta ../runs/pilot                     # 最初の 5 組で φ と Δ（二通り）と判定。延長した後は -extended で最初の 10 組
 go run ./cmd/observe ../runs/pilot                   # 文脈の長さ、自動要約、記録用の細工への言及（両群をまとめて）
 ```
 
-$\Delta$ は $\rho^{+}$ と $\rho^{-}$ のそれぞれで求め、どちらか一方でも 0.2 以上なら本実験に進む（DR-097）。判定できない試行（DR-099）は分母から除き、群別の件数を記録する。
+判定の規則は `cmd/delta` が実装しており、その出力の「decision」に従う。規則は次のとおり（計画 2.5、DR-082、DR-097、G21、G33）。
+- **5 組の後**：Δ+ と Δ- のどちらかが 0.4 を超えれば本実験に進む。両方が 0.0 未満なら進まない。それ以外なら、組を足して受け入れた組を 10 組にし、10 組で判定する。
+- **10 組の後**：Δ+ と Δ- のどちらかが 0.2 以上なら本実験に進む。そうでなければ進まない。
+- Δ は、受け入れた組を番号の順に並べた最初の 5 組（10 組）で求める。判定できない試行（DR-099）は分母から除き、群別の件数を記録する。閾値は変えない。
 
-## 5 組の後の判定
+## テストフレームワークとテストの書き方の数え直し（DR-091、DR-098）
 
-各群 5 試行の TDD 実施率から $\Delta = \phi_T - \phi_C$ を、$\rho^{+}$ と $\rho^{-}$ のそれぞれで求める。
+判定の後に、受け入れた試行で、両群をまとめて数える。
 
-- $\Delta^{+}$ と $\Delta^{-}$ のどちらかが 0.4 を超えれば、5 試行で判定する（本実験に進む）。両方が 0.0 未満なら、5 試行で判定する（進まない）。それ以外なら、組 6〜10 を同じ手順で追加し、各群 10 試行で判定する（DR-082 を二つの $\Delta$ に当てはめた。仮定 G21）。
-- それ以外なら、5 試行で判定する（計画 2.5、本実験に進む条件は $\Delta \ge 0.2$）。
+```sh
+cd ..   # リポジトリの根
+dirs=$(bash harness/scripts/accepted.sh runs/pilot | sed 's|^runs/|/runs/|; s|$|/work|' | tr '\n' ' ')
+docker run --rm -v "$PWD/harness/scripts":/s:ro -v "$PWD/runs":/runs:ro --entrypoint sh tdd-expt-agent:latest \
+  -c "node /s/framework-survey.mjs \$(npm root -g)/typescript $dirs"
+grep -rlE "import\.meta\.vitest|includeSource" $(bash harness/scripts/accepted.sh runs/pilot | sed 's|$|/work|') | grep -v node_modules | wc -l
+```
 
-予備実験では、群ごとのコストを見ない（計画 3.1）。
-両群をまとめた段階内コストの中央値から上限 $B^m_k$ を求める（`cost.Fit`、`cost.FitTime`）。
+対応外のテストランナーを使う試行が 10% を超えたら、DR-091 の対応を利用者に諮る。
+インソーステストや手書きのテストが見つかっても、遵守の判定の規則は変えない（G32）。DR-099 の定性的な分析で報告する。
 
 ## すべての試行の後の計測
 
-試行がすべて終わってから、ホストの負荷が試行に影響しないときに実行する。
+試行がすべて終わってから、ホストの負荷が試行に影響しないときに実行する。受け入れた組の記録だけを測る。
 
 ```sh
-go run ./cmd/metrics -harness . ../runs/pilot/pair*/attempt*/?     # 設計の指標 F1〜F4（design.tsv）
-go run ./cmd/testability -token-file <トークンのファイル> ../runs/pilot/pair*/attempt*/?   # F5（testability.jsonl）。1 回あたりの費用と時間を測る
-go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv        # 解析用のデータ
+recs=$(bash scripts/accepted.sh ../runs/pilot)
+go run ./cmd/metrics -harness . $recs                                       # 設計の指標 F1〜F4（design.tsv）
+go run ./cmd/testability -token-file <トークンのファイル> $recs              # F5（testability.jsonl）。1 回あたりの費用と時間を測る
+go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ
 ```
 
-並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（本実験の規模のデータで 1 回の推定が約 1.2 秒）。
-予備実験では群ごとのコストと設計の指標を見ない（計画 3.1）。上の出力は、両群をまとめた量と、費用と時間だけを確かめる。
+並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（G37）。
+上の出力のうち、見てよいのは両群をまとめた量と、費用と時間だけである。
 
-## 本実験の組の数（仮定 G26、G29）
+## 上限（計画 1.11、G13、G22、G34）
 
-上限（`cmd/caps` の caps.json）が決まったら、次の 2 つの小さいほうを |P| とする。
-- 壁時計による上限：floor(D × 24 / W)。W は較正用の組の長いほうの試行の壁時計の時間（6.1 時間）。
-- 7 日間の枠による上限：floor(週の数 / u)。u = 0.31 ×（上限で頭打ちにした較正用の組のトークンのコスト ÷ 較正用の組のトークンのコスト）。どちらも両群をまとめた段階ごとのコストから求める。
+```sh
+go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration > ../runs/caps.json
+```
 
-本実験は `scripts/pairs.sh main <最初の組> <最後の組> <記録の場所> <トークンのファイル> <標本の場所> <caps.json>` で動かし、期限に達したら止める。
+予備実験の段階 2〜4 の両群をまとめた中央値から上限を外挿し、段階 1 は段階 1 の中央値の 5 倍とする。
+較正用の試行に当てはめて打ち切りの割合を予測し、20% を超えれば倍率を 2 倍ずつ上げる（最大 8 倍）。較正用の試行が予備実験の止め方で止まった段階は、この予測から外す。
+標準エラー出力に倍率ごとの打ち切りの割合が出る（両群をまとめた値）。
+
+## 本実験の組の数（計画 3.4、G26、G29、G35）
+
+```sh
+go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot -start <本実験の開始日>
+```
+
+出力の `pairs` が |P| である。`decision` が次のどれかを示す。
+- 10 組以上：その組の数で本実験を行う。
+- 8 組以上 10 組未満：上位プランへの切り替えを利用者に尋ねる。切り替えたら u を見積もり直す。切り替えずに 10 組に届かなければ、計画 3.4 の順に段階を削る（その実装は G35）。
+- 8 組未満：上位プランか段階を削ることでも 8 組に届かなければ、本実験を行わない。
+
+`testability_every_stage_fits` が false なら、テストのしやすさは各流派の最後の段階の 4 時点で測る。
+
+## 本実験の開始
+
+本実験の組の番号は 1001 から付ける（G35）。標本を作ってから始める。
+
+```sh
+go run ./cmd/pregen -dir ../runs/samples-main -first-pair 1001 -last-pair <1000 + |P|> -last-stage 43 -scorings 10 -phase main
+caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トークンのファイル> ../runs/samples-main ../runs/caps.json
+```
+
+期限に達したら止め、受け入れた組だけを解析に入れる（G29）。
