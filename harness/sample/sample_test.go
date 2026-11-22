@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
@@ -139,5 +140,129 @@ func TestDraw_modeCallsShouldFollowTheModesOracle(t *testing.T) {
 	}
 	if rejectedInClosure == 0 {
 		t.Error("want some generated unions rejected in closure mode")
+	}
+}
+
+func TestDraw_shouldStopAfterTwiceNMaxAttemptsWhenNoInputIsKept(t *testing.T) {
+	// setup
+	asks := oracle.Fixed(requirement.Verdicts{})
+
+	// execute
+	_, rep, err := sample.Draw(rand.New(rand.NewPCG(1, 1)), 5, protocol.PerTurn, asks)
+
+	// assert: N_max = 100 * 100 attempts, then N_max more to fill
+	if err == nil || rep.Attempts != 2*100*100 {
+		t.Errorf("want an error after 20000 attempts, got %v after %d", err, rep.Attempts)
+	}
+}
+
+// phased returns oracles that reject every input for the first n judgments
+// and then follow next, given the 1-based index of the judgment.
+func phased(n int, next func(i int, s string) bool) oracle.Asks {
+	i := 0
+	var last bool
+	var asks oracle.Asks
+	for _, d := range stage.Dialects {
+		asks[d] = func(s string) (bool, error) {
+			if d == stage.Dialects[0] {
+				i++
+				last = i > n && next(i, s)
+			}
+			return last, nil
+		}
+	}
+	return asks
+}
+
+func TestDraw_shouldDrawNoInvalidInputAfterNMaxAttempts(t *testing.T) {
+	// setup: nothing is kept in the first N_max = 10000 attempts (one
+	// judgment each). Afterwards every other judgment accepts a typo-free
+	// input, so a mutation of an accepted base is rejected by all.
+	asks := phased(10000, func(i int, s string) bool {
+		ok, _ := typoSensitive()[0](s)
+		return i%2 == 1 && ok
+	})
+
+	// execute
+	cases, rep, err := sample.Draw(rand.New(rand.NewPCG(1, 1)), 5, protocol.PerTurn, asks)
+
+	// assert: the 25 invalid slots are filled with valid inputs
+	if err != nil {
+		t.Fatal(err)
+	}
+	reject := 0
+	for _, c := range cases {
+		if c.Want == requirement.Reject {
+			reject++
+		}
+	}
+	if len(cases) != 100 || reject != 0 || rep.Filled != 25 {
+		t.Errorf("want 100 valid cases with 25 filled, got %d cases with %d invalid and %d filled", len(cases), reject, rep.Filled)
+	}
+}
+
+func TestDraw_shouldFailWhenTheSampleFallsShort(t *testing.T) {
+	// setup: only the first 120 judgments accept, so fewer than 100 but more
+	// than 50 inputs are drawn (66 with this seed).
+	i := 0
+	ask := func(string) (bool, error) { i++; return i <= 4*120, nil }
+
+	// execute
+	_, _, err := sample.Draw(rand.New(rand.NewPCG(1, 1)), 5, protocol.PerTurn, oracle.Asks{ask, ask, ask, ask})
+
+	// assert
+	if err == nil {
+		t.Error("want an error, got none")
+	}
+}
+
+func TestDraw_perTurnInputsOfTheLastSyntaxStageShouldUseItsElement(t *testing.T) {
+	// execute
+	cases, _, err := sample.Draw(rand.New(rand.NewPCG(2, 2)), stage.LastSyntax, protocol.PerTurn, typoSensitive())
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if c.Tree != nil && !slices.Contains(c.Tree.Use(), requirement.Element(stage.LastSyntax)) {
+			t.Errorf("per-turn input %q lacks element %d", c.Input, stage.LastSyntax)
+		}
+	}
+}
+
+func TestDraw_shouldMutateOneCharacterInputs(t *testing.T) {
+	// setup: for the first 9000 judgments only one-letter names are valid,
+	// so every invalid input is a mutation of a one-character input; then
+	// every input is accepted and no mutation is invalid.
+	i := 0
+	var last bool
+	var asks oracle.Asks
+	for _, d := range stage.Dialects {
+		asks[d] = func(s string) (bool, error) {
+			if d == stage.Dialects[0] {
+				i++
+				rs := []rune(s)
+				last = i > 9000 || len(rs) == 1 && unicode.IsLetter(rs[0])
+			}
+			return last, nil
+		}
+	}
+
+	// execute
+	cases, rep, err := sample.Draw(rand.New(rand.NewPCG(1, 1)), 1, protocol.PerTurn, asks)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	reject := 0
+	for _, c := range cases {
+		if c.Want == requirement.Reject {
+			reject++
+		}
+	}
+	if reject != 25 || rep.Filled != 0 {
+		t.Errorf("want 25 invalid inputs and none filled, got %d and %d filled", reject, rep.Filled)
 	}
 }

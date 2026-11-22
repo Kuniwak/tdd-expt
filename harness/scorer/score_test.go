@@ -1,7 +1,9 @@
 package scorer_test
 
 import (
+	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,5 +110,56 @@ func TestScore_shouldStopAtTheFirstTimeout(t *testing.T) {
 	want := protocol.Counterexample{Outcome: protocol.Timeout, Input: slow}
 	if got.Counterexample == nil || *got.Counterexample != want || len(records) != 3 {
 		t.Errorf("want %+v after 3 calls, got %+v after %d", want, got.Counterexample, len(records))
+	}
+}
+
+func TestScore_shouldShrinkTheShortestWrongInput(t *testing.T) {
+	// setup: two wrong mutations; the longer comes first and is
+	// lexicographically first. The judge rejects only these two inputs, so
+	// shrinking keeps the chosen one.
+	cases := []sample.Case{{Input: "a;;;", Want: requirement.Reject}, {Input: "zz;", Want: requirement.Reject}}
+	judge := func(s string) (requirement.Verdicts, error) {
+		ok := s != "a;;;" && s != "zz;"
+		return requirement.Verdicts{stage.JSDoc: ok, stage.Closure: ok, stage.JSDuck: ok, stage.TypeScript: ok}, nil
+	}
+	acceptAll := impl(func(string) scorer.Outcome { return scorer.Accepted })
+
+	// execute
+	got, _, err := scorer.Score(cases, 3, protocol.PerTurn, acceptAll, judge)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := protocol.Counterexample{Outcome: protocol.RejectAccepted, Input: "zz;"}
+	if got.Counterexample == nil || *got.Counterexample != want {
+		t.Errorf("want %+v, got %+v", want, got.Counterexample)
+	}
+}
+
+func TestScore_perTurnShrinkingShouldKeepTheStagesElement(t *testing.T) {
+	for _, k := range []int{3, stage.LastSyntax} {
+		t.Run(fmt.Sprintf("stage %d", k), func(t *testing.T) {
+			// setup: an implementation rejecting everything, so shrinking
+			// alone decides which element the counterexample keeps.
+			tree := generator.GenerateContaining(rand.New(rand.NewPCG(5, 5)), k, generator.AppendixC, requirement.Element(k))
+			cases := []sample.Case{{Input: tree.Print(generator.Compact), Want: requirement.Accept, Tree: tree, Style: generator.Compact}}
+			rejectAll := impl(func(string) scorer.Outcome { return scorer.Rejected })
+
+			// execute
+			got, _, err := scorer.Score(cases, k, protocol.PerTurn, rejectAll, rejectsSemicolons)
+
+			// assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Counterexample == nil {
+				t.Fatal("want a counterexample, got none")
+			}
+			use, ok := generator.Recognize(got.Counterexample.Input)
+			if !ok || !slices.Contains(use, requirement.Element(k)) {
+				t.Errorf("counterexample %q lacks element %d (use %v)", got.Counterexample.Input, k, use)
+			}
+		})
 	}
 }

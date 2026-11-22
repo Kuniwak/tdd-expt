@@ -52,3 +52,53 @@ func TestStore_shouldRefuseASampleOfAnotherGenerator(t *testing.T) {
 		t.Error("want an error, got none")
 	}
 }
+
+func TestStore_Get_shouldRefuseASampleOfAnotherGenerator(t *testing.T) {
+	// setup
+	store := sample.Store{Dir: t.TempDir()}
+	key := sample.Key{Pair: 1, Stage: 5, N: 0}
+	if err := store.Save(key, sample.Stored{Generator: "old", Scope: protocol.PerTurn}); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	_, err := store.Get(key, protocol.PerTurn, typoSensitive())
+
+	// assert
+	if err == nil {
+		t.Error("want an error, got none")
+	}
+}
+
+func TestStore_Get_shouldUseTheStoredSampleOfTheScope(t *testing.T) {
+	testCases := map[string]struct {
+		scope protocol.Scope
+		want  int
+	}{
+		"stored scope is returned without drawing": {scope: protocol.PerTurn, want: 1},
+		"another scope is drawn":                   {scope: protocol.Milestone, want: 400},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// setup: a stored per-turn sample that drawing would not give
+			store := sample.Store{Dir: t.TempDir()}
+			key := sample.Key{Pair: 1, Stage: 5, N: 0}
+			stored := sample.Stored{Generator: generator.Version, Scope: protocol.PerTurn, Cases: []sample.Case{{Input: "stored"}}}
+			if err := store.Save(key, stored); err != nil {
+				t.Fatal(err)
+			}
+
+			// execute
+			got, err := store.Get(key, tc.scope, typoSensitive())
+
+			// assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Cases) != tc.want || got.Scope != tc.scope {
+				t.Errorf("want %d cases of scope %v, got %d of %v", tc.want, tc.scope, len(got.Cases), got.Scope)
+			}
+		})
+	}
+}

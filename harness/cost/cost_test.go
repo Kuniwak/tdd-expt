@@ -22,6 +22,19 @@ func TestTokens_Cost(t *testing.T) {
 	}
 }
 
+func TestTokens_Cost_shouldPriceEveryKindOfToken(t *testing.T) {
+	// setup: a million tokens of each kind
+	tokens := cost.Tokens{Input: 1e6, Output: 1e6, CacheRead: 1e6, CacheWrite5m: 1e6, CacheWrite1h: 1e6}
+
+	// execute
+	got := tokens.Cost(cost.Opus55)
+
+	// assert: 4 + 20 + 0.2 + 5 + 8 dollars
+	if want := 37.2; math.Abs(got-want) > 1e-9 {
+		t.Errorf("want %v, got %v", want, got)
+	}
+}
+
 func TestTurnTime_Cost(t *testing.T) {
 	// setup
 	turn := cost.TurnTime{Wall: 10 * time.Minute, UsageLimitWait: 3 * time.Minute, Hooks: 30 * time.Second}
@@ -90,6 +103,19 @@ func TestFit_Cap(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFit_shouldRejectAZeroMedian(t *testing.T) {
+	// setup
+	defer func() {
+		// assert: log 0 is not a cost, so the fit refuses it
+		if recover() == nil {
+			t.Error("want a panic, got none")
+		}
+	}()
+
+	// execute
+	cost.Fit(map[int]float64{2: 4, 3: 0, 4: 8})
 }
 
 func TestCaps_Reached(t *testing.T) {

@@ -2,6 +2,7 @@ package oracle_test
 
 import (
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +98,25 @@ func TestProcess_Ask_shouldFailWhenTheServerFails(t *testing.T) {
 			_ = p.Close()
 		})
 	}
+}
+
+func TestProcess_Ask_shouldReportATimeoutAsSuch(t *testing.T) {
+	// setup
+	p, err := oracle.Start(shell("read l; sleep 100"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	_, err = p.Ask("yes")
+
+	// assert
+	if err == nil || !strings.Contains(err.Error(), "no answer within 500ms") {
+		t.Errorf("want a timeout error, got %v", err)
+	}
+
+	// teardown
+	_ = p.Close()
 }
 
 func TestStart_shouldRejectAnIncompleteSpec(t *testing.T) {
