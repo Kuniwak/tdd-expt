@@ -127,11 +127,12 @@ func (r Runner) Observe(tree string) (Observation, error) {
 	}
 	files := map[string]bool{}
 	for _, e := range first {
-		o.Tests[e.File+"\x00"+e.Name] = e.Passed
-		files[e.File] = true
+		file := strings.TrimPrefix(e.File, replayDir+"/")
+		o.Tests[file+"\x00"+e.Name] = e.Passed
+		files[file] = true
 	}
 	for f := range files {
-		o.TestFiles = append(o.TestFiles, strings.TrimPrefix(f, replayDir+"/"))
+		o.TestFiles = append(o.TestFiles, f)
 	}
 	return o, nil
 }
