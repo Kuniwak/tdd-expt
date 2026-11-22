@@ -9,6 +9,7 @@
 
 - **要求**：`{"input": <入力>, "mode": null | "jsdoc" | "closure" | "typescript"}`
 - **応答**：`{"input": <入力>, "result": "accept" | "reject" | "timeout" | "uncallable", ...}`
+  - `accept` と `reject` のとき `nanos` に `parse` の 1 回の実行時間（ナノ秒）。
   - `accept` のとき `value` に返り値を `util.inspect` で文字列にしたもの（記録用。採点には使わない。DR-069）。
   - `timeout` は 1 回の呼び出しが制限時間（θ = 60 秒）を超えたこと。次の要求の前に読み込み直す。
   - `uncallable` は読み込み直しに失敗したこと。`error` に理由。

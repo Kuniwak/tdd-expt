@@ -14,11 +14,13 @@ try {
 
 parentPort.on('message', ({ input, mode }) => {
   let res;
+  const start = process.hrtime.bigint();
   try {
     const value = mode === null ? parse(input) : parse(input, mode);
-    res = { result: 'accept', value: util.inspect(value, { depth: 4, breakLength: Infinity }) };
+    const nanos = Number(process.hrtime.bigint() - start);
+    res = { result: 'accept', nanos, value: util.inspect(value, { depth: 4, breakLength: Infinity }) };
   } catch (e) {
-    res = { result: 'reject' };
+    res = { result: 'reject', nanos: Number(process.hrtime.bigint() - start) };
   }
   parentPort.postMessage(res);
 });

@@ -32,6 +32,8 @@ type Result struct {
 	Outcome Outcome
 	Value   string
 	Error   string
+	// Duration is the time of the call of parse, measured in the server.
+	Duration time.Duration
 }
 
 // Call calls the subject's parse on the input in the mode. An error means the
@@ -77,6 +79,7 @@ type response struct {
 	Result string  `json:"result"`
 	Value  string  `json:"value"`
 	Error  string  `json:"error"`
+	Nanos  int64   `json:"nanos"`
 }
 
 // Start starts the scoring server and waits until it has loaded the subject.
@@ -176,9 +179,9 @@ func (p *Process) call(input string, mode requirement.Mode) (Result, error) {
 	}
 	switch res.Result {
 	case "accept":
-		return Result{Outcome: Accepted, Value: res.Value}, nil
+		return Result{Outcome: Accepted, Value: res.Value, Duration: time.Duration(res.Nanos)}, nil
 	case "reject":
-		return Result{Outcome: Rejected}, nil
+		return Result{Outcome: Rejected, Duration: time.Duration(res.Nanos)}, nil
 	case "timeout":
 		return Result{Outcome: TimedOut}, nil
 	case "uncallable":

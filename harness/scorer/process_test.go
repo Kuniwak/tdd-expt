@@ -78,6 +78,9 @@ func TestProcess_Call(t *testing.T) {
 			if got.Outcome != tc.want || tc.value != "" && got.Value != tc.value {
 				t.Errorf("want (%v, %q), got %+v", tc.want, tc.value, got)
 			}
+			if (got.Outcome == scorer.Accepted || got.Outcome == scorer.Rejected) && got.Duration <= 0 {
+				t.Errorf("want the duration of parse, got %v", got.Duration)
+			}
 			if got.Outcome == scorer.Uncallable && (got.Error == "" || strings.Contains(strings.SplitN(got.Error, "\n", 2)[0], "file://")) {
 				t.Errorf("uncallable error should start with the error itself, got %q", got.Error)
 			}
