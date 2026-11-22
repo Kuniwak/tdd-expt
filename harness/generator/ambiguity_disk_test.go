@@ -63,3 +63,16 @@ func TestFindAmbiguitiesOnDisk_shouldMatchTheInMemorySearchOfTheGenerator(t *tes
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestDerivations_shouldVisitEveryTreeUpToTheSizeInBothStyles(t *testing.T) {
+	// setup: 21 trees of size 1 and 384 of size 2 at stage 42 (measured).
+	n := 0
+
+	// execute
+	derivations(42, 2)(func(string, []requirement.Element) { n++ })
+
+	// assert
+	if want := 2 * (21 + 384); n != want {
+		t.Errorf("visited %d derivations, want %d", n, want)
+	}
+}
