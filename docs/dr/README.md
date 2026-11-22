@@ -112,6 +112,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-096](096-recheck-counterexample.md) | 採点では、直前に返した反例が直ったかを先に確かめる | 採用 |
 | [DR-097](097-test-first-by-implementation-point.md) | test-first を、ハーネスの出来事ごとに、実装点より前のテストの変化で判定する | 採用 |
 | [DR-098](098-test-change-by-import.md) | テストの変化は、テストフレームワークを import するファイルの変更で判定する | 採用 |
+| [DR-099](099-unjudgeable-trials.md) | 判定できない試行は、テストランナーの指定で見分け、TDD 実施率の分母から除く | 採用 |
 
 ## 取り下げと改訂の関係
 
