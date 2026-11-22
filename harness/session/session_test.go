@@ -3,8 +3,8 @@ package session_test
 import (
 	"bytes"
 	"io"
-	"strings"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 

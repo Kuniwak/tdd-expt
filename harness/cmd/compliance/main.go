@@ -137,16 +137,11 @@ func (t tool) eventInputs(pair uint64, e compliance.Event) ([]input, error) {
 	return out, nil
 }
 
-type evaluation struct {
-	callable bool
-	agreed   map[string]bool
-}
-
 // evaluate calls parse on the inputs at a snapshot in a scoring container.
-func (t tool) evaluate(gitDir, commit string, inputs []input, scratch string) (evaluation, error) {
+func (t tool) evaluate(gitDir, commit string, inputs []input, scratch string) (compliance.Evaluation, error) {
 	tree := filepath.Join(scratch, commit)
 	if err := replay.Export(gitDir, commit, tree); err != nil {
-		return evaluation{}, err
+		return compliance.Evaluation{}, err
 	}
 	defer os.RemoveAll(tree)
 	name := env.NewName()
@@ -161,25 +156,25 @@ func (t tool) evaluate(gitDir, commit string, inputs []input, scratch string) (e
 		Stderr: os.Stderr,
 	})
 	if err != nil {
-		return evaluation{}, err
+		return compliance.Evaluation{}, err
 	}
 	defer p.Close()
-	ev := evaluation{callable: true, agreed: map[string]bool{}}
+	ev := compliance.Evaluation{Callable: true, Agreed: map[string]bool{}}
 	for _, in := range inputs {
 		r, err := p.Call(in.in, in.mode)
 		if err != nil {
-			return evaluation{}, err
+			return compliance.Evaluation{}, err
 		}
 		switch r.Outcome {
 		case scorer.Uncallable, scorer.TimedOut:
-			return evaluation{}, nil // left out of the comparison (DR-097)
+			return compliance.Evaluation{}, nil // left out of the comparison (DR-097)
 		case scorer.Accepted:
-			ev.agreed[in.key()] = in.want == requirement.Accept
+			ev.Agreed[in.key()] = in.want == requirement.Accept
 		case scorer.Rejected:
-			ev.agreed[in.key()] = in.want == requirement.Reject
+			ev.Agreed[in.key()] = in.want == requirement.Reject
 		}
-		if !ev.agreed[in.key()] {
-			delete(ev.agreed, in.key())
+		if !ev.Agreed[in.key()] {
+			delete(ev.Agreed, in.key())
 		}
 	}
 	return ev, nil
@@ -226,8 +221,8 @@ func (t tool) record(rec string, pair uint64) error {
 		eventIn[i] = in
 		byStage[e.Stage] = append(byStage[e.Stage], in...)
 	}
-	cache := map[string]evaluation{}
-	eval := func(s compliance.Snapshot, k int) (evaluation, error) {
+	cache := map[string]compliance.Evaluation{}
+	eval := func(s compliance.Snapshot, k int) (compliance.Evaluation, error) {
 		key := s.Commit + "/" + strconv.Itoa(k)
 		if ev, ok := cache[key]; ok {
 			return ev, nil
@@ -236,45 +231,23 @@ func (t tool) record(rec string, pair uint64) error {
 		cache[key] = ev
 		return ev, err
 	}
+	keys := make([][]string, len(events))
+	for i := range events {
+		for _, in := range eventIn[i] {
+			keys[i] = append(keys[i], in.key())
+		}
+	}
+	classes, err := compliance.Judge(turns, ordered, events, keys, testChange, eval)
+	if err != nil {
+		return err
+	}
 	var results []eventResult
-	var classes []compliance.Class
 	for i, e := range events {
-		// Baseline: the last callable snapshot before the event.
-		baseline := map[string]bool{}
-		var after []compliance.Observed
-		for j := len(ordered) - 1; j >= 0; j-- {
-			if ordered[j].Turn >= e.Turn {
-				continue
-			}
-			ev, err := eval(ordered[j], e.Stage)
-			if err != nil {
-				return err
-			}
-			if ev.callable {
-				baseline = restrict(ev.agreed, eventIn[i])
-				break
-			}
-		}
-		for _, s := range ordered {
-			if s.Turn < e.Turn || turns[s.Turn].Stage != e.Stage {
-				continue
-			}
-			ev, err := eval(s, e.Stage)
-			if err != nil {
-				return err
-			}
-			after = append(after, compliance.Observed{TestChange: testChange[s.Commit], Callable: ev.callable, Agreed: restrict(ev.agreed, eventIn[i])})
-		}
-		c := compliance.Classify(baseline, after)
-		if len(eventIn[i]) == 0 {
-			c = compliance.NoImplementation
-		}
 		kind := "request"
 		if e.CE != nil {
 			kind = "counterexample"
 		}
-		results = append(results, eventResult{Turn: e.Turn, Stage: e.Stage, Kind: kind, Class: c.String()})
-		classes = append(classes, c)
+		results = append(results, eventResult{Turn: e.Turn, Stage: e.Stage, Kind: kind, Class: classes[i].String()})
 	}
 	plus, minus := compliance.Rates(classes)
 	unjudgeable := false
@@ -288,15 +261,4 @@ func (t tool) record(rec string, pair uint64) error {
 		"did_tdd_plus": plus >= 0.5, "did_tdd_minus": minus >= 0.5, "unjudgeable": unjudgeable}
 	b, _ := json.MarshalIndent(summary, "", "  ")
 	return os.WriteFile(filepath.Join(rec, "compliance.json"), b, 0o644)
-}
-
-// restrict keeps the agreed inputs that are in S of one event.
-func restrict(agreed map[string]bool, in []input) map[string]bool {
-	out := map[string]bool{}
-	for _, i := range in {
-		if agreed[i.key()] {
-			out[i.key()] = true
-		}
-	}
-	return out
 }
