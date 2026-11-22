@@ -1,0 +1,126 @@
+// Command replay re-runs the tests at every snapshot of trial records and
+// writes the observations and the compliance (DR-090).
+// Usage: replay -harness <dir> <record dir>...
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/compliance"
+	"github.com/Kuniwak/tdd-expt/harness/env"
+	"github.com/Kuniwak/tdd-expt/harness/replay"
+)
+
+func main() {
+	harness := flag.String("harness", ".", "harness module directory")
+	flag.Parse()
+	for _, rec := range flag.Args() {
+		if err := replayRecord(*harness, rec); err != nil {
+			fmt.Fprintln(os.Stderr, rec+":", err)
+			os.Exit(2)
+		}
+	}
+}
+
+func readDomains(path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(strings.SplitN(line, "#", 2)[0]); len(f) > 0 {
+			out = append(out, f[0])
+		}
+	}
+	return out
+}
+
+func replayRecord(harness, rec string) error {
+	gitDir := filepath.Join(rec, "harness", "snap.git")
+	log, err := exec.Command("git", "--git-dir", gitDir, "log", "--reverse", "--format=%H %s").Output()
+	if err != nil {
+		return err
+	}
+	tr, err := env.Up(env.LocalDocker, readDomains(filepath.Join(harness, "env", "allow-domains.txt")), readDomains(filepath.Join(harness, "env", "proxy-domains.txt")))
+	if err != nil {
+		return err
+	}
+	defer tr.Down()
+	r := replay.Runner{Trial: tr, ReportersDir: filepath.Join(harness, "replay", "reporters"), Timeout: 120 * time.Second}
+	if err := r.Prepare(); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp("", "replay-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	var obs []replay.Observation
+	var last replay.Observation
+	for i, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		commit, tool := f[0], f[1]
+		changed, err := exec.Command("git", "--git-dir", gitDir, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit).Output()
+		if err != nil {
+			return err
+		}
+		paths := strings.Fields(string(changed))
+		var o replay.Observation
+		if len(paths) == 0 && i > 0 {
+			o = last // nothing changed: the tests behave as before
+		} else {
+			tree := filepath.Join(tmp, fmt.Sprint(i))
+			if err := replay.Export(gitDir, commit, tree); err != nil {
+				return err
+			}
+			if o, err = r.Observe(tree); err != nil {
+				return err
+			}
+			_ = os.RemoveAll(tree)
+		}
+		o.Commit, o.Tool, o.Changed = commit, tool, paths
+		obs = append(obs, o)
+		last = o
+	}
+	out, err := os.Create(filepath.Join(rec, "replay.jsonl"))
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	enc := json.NewEncoder(out)
+	unsupported, inconsistent := 0, 0
+	for _, o := range obs {
+		if o.Framework == replay.Unsupported {
+			unsupported++
+		}
+		if !o.Consistent {
+			inconsistent++
+		}
+		if err := enc.Encode(o); err != nil {
+			return err
+		}
+	}
+	episodes := compliance.Episodes(replay.Events(obs))
+	rate := compliance.TestFirstRate(episodes)
+	behavioral := 0
+	for _, e := range episodes {
+		if e.Behavioral {
+			behavioral++
+		}
+	}
+	summary := map[string]any{"snapshots": len(obs), "unsupported_snapshots": unsupported, "inconsistent_snapshots": inconsistent,
+		"episodes": len(episodes), "behavioral_episodes": behavioral, "test_first_rate": rate, "did_tdd": compliance.DidTDD(rate)}
+	b, _ := json.MarshalIndent(summary, "", "  ")
+	return os.WriteFile(filepath.Join(rec, "compliance.json"), b, 0o644)
+}
