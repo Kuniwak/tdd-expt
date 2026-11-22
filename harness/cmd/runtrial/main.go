@@ -74,15 +74,18 @@ func errString(err error) string {
 }
 
 type run struct {
-	group     string
-	typ       stage.RequestType
-	pair      uint64
-	phase     string
-	record    string
-	token     string
-	caps      *cost.Caps // the main experiment's caps; nil in other phases
-	harness   string
-	lastStage int
+	group  string
+	typ    stage.RequestType
+	pair   uint64
+	phase  string
+	record string
+	token  string
+	caps   *cost.Caps // the main experiment's caps; nil in other phases
+	// prevCE is the counterexample sent after the last scoring, at prevCEStage.
+	prevCE      *protocol.Counterexample
+	prevCEStage int
+	harness     string
+	lastStage   int
 	// agentEnv holds extra environment for Claude Code; empty except in
 	// accelerated fault injection.
 	agentEnv []string
@@ -295,11 +298,25 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 		return protocol.Result{}, fmt.Errorf("scoring container: %w", err)
 	}
 	defer p.Close()
+	// DR-096: first check whether the counterexample sent after the previous
+	// turn at this stage is fixed; if not, send it again.
+	again, err := r.recheck(k, p.Call)
+	if err != nil {
+		return protocol.Result{}, err
+	}
+	if again != nil {
+		result := protocol.Result{Counterexample: again}
+		r.remember(k, result)
+		return result, writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"recheck": true, "result": result})
+	}
 	stored, err := r.samples.Get(sample.Key{Pair: r.pair, Stage: k, N: n}, scope, asks)
 	if err != nil {
 		return protocol.Result{}, err
 	}
 	result, records, err := scorer.Score(stored.Cases, k, scope, p.Call, asks.Judge)
+	if err == nil {
+		r.remember(k, result)
+	}
 	// Keep the subject's sources but not its dependencies, which would fill
 	// the disk over a main-experiment trial (risk audit R9).
 	defer os.RemoveAll(filepath.Join(dir, "subject", "node_modules"))
@@ -391,6 +408,20 @@ func (r *run) runLimit() time.Duration {
 		return calibrationRunLimit
 	}
 	return cost.PilotRunLimit
+}
+
+// recheck returns the counterexample to send again (DR-096): the one sent
+// after the previous turn, if it was at the same stage and is still wrong.
+func (r *run) recheck(k int, call scorer.Call) (*protocol.Counterexample, error) {
+	if r.prevCE == nil || r.prevCEStage != k {
+		return nil, nil
+	}
+	return scorer.Recheck(r.prevCE, call)
+}
+
+// remember keeps the counterexample of a scoring for the next recheck.
+func (r *run) remember(k int, result protocol.Result) {
+	r.prevCE, r.prevCEStage = result.Counterexample, k
 }
 
 // truncated decides truncation (formal-plan.md 1.11): the caps in the main

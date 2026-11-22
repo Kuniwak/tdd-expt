@@ -1,0 +1,32 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/scorer"
+)
+
+func rejectsAll(string, requirement.Mode) (scorer.Result, error) {
+	return scorer.Result{Outcome: scorer.Rejected}, nil
+}
+
+func TestRecheck_shouldSendAnUnfixedCounterexampleAgainAtTheSameStageOnly(t *testing.T) {
+	// setup
+	r := &run{}
+	ce := &protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "a"}
+	r.remember(7, protocol.Result{Counterexample: ce})
+
+	// execute and assert
+	if got, _ := r.recheck(7, rejectsAll); got != ce {
+		t.Errorf("same stage: want the counterexample again, got %+v", got)
+	}
+	if got, _ := r.recheck(8, rejectsAll); got != nil {
+		t.Errorf("next stage: want no recheck, got %+v", got)
+	}
+	r.remember(7, protocol.Result{})
+	if got, _ := r.recheck(7, rejectsAll); got != nil {
+		t.Errorf("after a pass: want no recheck, got %+v", got)
+	}
+}
