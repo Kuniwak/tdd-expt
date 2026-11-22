@@ -30,12 +30,17 @@ func (k Key) Rand() *rand.Rand {
 
 // Seed derives the seed of the sample from its key.
 func Seed(k Key) (uint64, uint64) {
-	h := uint64(14695981039346656037) // FNV-1a over the decimal key
-	for _, b := range []byte(fmt.Sprintf("%d/%d/%d", k.Pair, k.Stage, k.N)) {
+	return fnv1a(fmt.Sprintf("%d/%d/%d", k.Pair, k.Stage, k.N)), k.Pair
+}
+
+// fnv1a hashes s with 64-bit FNV-1a.
+func fnv1a(s string) uint64 {
+	h := uint64(14695981039346656037)
+	for _, b := range []byte(s) {
 		h ^= uint64(b)
 		h *= 1099511628211
 	}
-	return h, k.Pair
+	return h
 }
 
 // Stored is a drawn sample with its report.
