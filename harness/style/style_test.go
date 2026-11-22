@@ -33,6 +33,9 @@ func TestTargets_shouldTakeTheMilestonesAndTheLastStage(t *testing.T) {
 	if got := style.Targets([]int{1, 2, 19}); !equal(got, []int{19}) {
 		t.Errorf("a last stage that is a milestone appears once, got %v", got)
 	}
+	if got := style.Targets(nil); len(got) != 0 {
+		t.Errorf("no completed stage, no target, got %v", got)
+	}
 }
 
 func equal(a, b []int) bool {
@@ -68,8 +71,8 @@ func TestBlind_shouldCopyOnlyTheBodyUnderShuffledIDsAndKeepTheKeyApart(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 2 || ids[0] == ids[1] {
-		t.Fatalf("want two distinct ids, got %v", ids)
+	if len(ids) != 2 || !((ids[0] == "s0001" && ids[1] == "s0002") || (ids[0] == "s0002" && ids[1] == "s0001")) {
+		t.Fatalf("want s0001 and s0002 in some order, got %v", ids)
 	}
 	for _, id := range ids {
 		if strings.Contains(id, "T") || strings.Contains(id, "C") || strings.Contains(id, "pair") {
@@ -131,6 +134,9 @@ func TestParseAnswer(t *testing.T) {
 	// assert
 	if err != nil || a.Category != "regex-reduction" || a.Confidence != "high" || a.Reason == "" {
 		t.Errorf("want regex-reduction, got %+v, %v", a, err)
+	}
+	if a, err := style.ParseAnswer(`例：{"category": "other"} 答え：{"category": "pratt", "confidence": "low", "reason": "y"}`); err != nil || a.Category != "pratt" {
+		t.Errorf("want the last object, got %+v, %v", a, err)
 	}
 	if _, err := style.ParseAnswer(`{"category": "lalr", "confidence": "high", "reason": "x"}`); err == nil {
 		t.Error("want an error for an unknown category")
