@@ -57,11 +57,25 @@ fast_values() {
   printf '%s\t%s\t%s' "$(pgrep -x java | wc -l | tr -d ' ')" "$(pgrep -x ruby | wc -l | tr -d ' ')" "$(pgrep -x node | wc -l | tr -d ' ')"
 }
 
+# docker_mem prints the memory of the running containers (MiB), or nothing
+# when docker stats cannot be read.
+docker_mem() {
+  local stats
+  # MemUsage is "123.4MiB / 7.75GiB"; only the used part is summed.
+  if stats=$(bounded 30 docker stats --no-stream --format '{{.MemUsage}}' 2>/dev/null); then
+    printf '%s\n' "$stats" | awk '
+      NF { v = $1; u = v; sub(/^[0-9.]+/, "", u); sub(/[A-Za-z]+$/, "", v)
+        m = (u == "B") ? 1 / 1048576 : (u == "KiB" || u == "kB" || u == "KB") ? 1 / 1024 : (u == "MiB" || u == "MB") ? 1 : (u == "GiB" || u == "GB") ? 1024 : (u == "TiB" || u == "TB") ? 1048576 : 0
+        s += v * m }
+      END { printf "%.1f", s }'
+  fi
+}
+
 # slow_values <vm pid> prints the footprint of the virtual machine (KB), the
 # memory of the running containers (MiB) and the free space of / (KB). A value
 # that cannot be read is left empty.
 slow_values() {
-  local vm=$1 footprint= docker_mem= stats
+  local vm=$1 footprint=
   if [ -n "$vm" ]; then
     # zsh [61161]: 64-bit    Footprint: 1888 KB (16384 bytes per page)
     footprint=$(bounded 20 footprint -p "$vm" 2>/dev/null | awk '
@@ -69,15 +83,7 @@ slow_values() {
         m = (u == "B") ? 1 / 1024 : (u == "KB") ? 1 : (u == "MB") ? 1024 : (u == "GB") ? 1048576 : -1
         if (m > 0) printf "%d", v * m; exit }')
   fi
-  # MemUsage is "123.4MiB / 7.75GiB"; only the used part is summed.
-  if stats=$(bounded 30 docker stats --no-stream --format '{{.MemUsage}}' 2>/dev/null); then
-    docker_mem=$(printf '%s\n' "$stats" | awk '
-      NF { v = $1; u = v; sub(/^[0-9.]+/, "", u); sub(/[A-Za-z]+$/, "", v)
-        m = (u == "B") ? 1 / 1048576 : (u == "KiB" || u == "kB" || u == "KB") ? 1 / 1024 : (u == "MiB" || u == "MB") ? 1 : (u == "GiB" || u == "GB") ? 1024 : (u == "TiB" || u == "TB") ? 1048576 : 0
-        s += v * m }
-      END { printf "%.1f", s }')
-  fi
-  printf '%s\t%s\t%s' "$footprint" "$docker_mem" "$(df -k / | awk 'NR == 2 { print $4 }')"
+  printf '%s\t%s\t%s' "$footprint" "$(docker_mem)" "$(df -k / | awk 'NR == 2 { print $4 }')"
 }
 
 row=0
