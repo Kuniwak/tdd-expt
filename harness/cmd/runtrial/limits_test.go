@@ -110,13 +110,3 @@ func TestNewRun_shouldRefuseCapsWithoutAStageOneCap(t *testing.T) {
 		t.Error("want an error")
 	}
 }
-
-func TestNewRun_shouldRunTheMainExperimentUpToTheCapsLastStage(t *testing.T) {
-	// execute: stages cut to 1..30 (plan 3.4, assumption G35)
-	r, err := mainRun(t, `{"Tok":{"Intercept":0},"Time":{"Intercept":0},"Scale":1,"Stage1":{"Tok":1,"Time":1000000000},"LastStage":30}`)
-
-	// assert
-	if err != nil || r.lastStage != 30 {
-		t.Errorf("want last stage 30, got %+v (%v)", r, err)
-	}
-}

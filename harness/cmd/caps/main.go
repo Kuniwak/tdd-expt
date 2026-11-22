@@ -1,7 +1,7 @@
 // Command caps computes the main experiment's caps from the pilot
 // (formal-plan.md 1.11) and calibrates their scale on the uncapped
 // calibration trials (DR-092). It prints only pooled quantities.
-// Usage: caps -pilot <runs dir> -calibration <runs dir> [-last-stage N] > caps.json
+// Usage: caps -pilot <runs dir> -calibration <runs dir> > caps.json
 package main
 
 import (
@@ -19,7 +19,6 @@ import (
 func main() {
 	pilot := flag.String("pilot", "", "pilot runs directory")
 	calibration := flag.String("calibration", "", "calibration runs directory")
-	lastStage := flag.Int("last-stage", 0, "last stage of the main experiment when stages are cut (plan 3.4, G35); 0 for every stage")
 	flag.Parse()
 	pt, err := perStage(*pilot, func(s trial.Summary) map[int]cost.Cost { return s.PerStage })
 	if err != nil {
@@ -30,7 +29,6 @@ func main() {
 		fail(err)
 	}
 	caps := cost.Calibrate(cost.PilotCaps(pt), ct)
-	caps.LastStage = *lastStage
 	for _, s := range []float64{1, 2, 4, 8} {
 		c := caps
 		c.Scale = s

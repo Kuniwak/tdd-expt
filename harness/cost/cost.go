@@ -150,10 +150,6 @@ type Caps struct {
 	// out of the fit because it may include the environment's setup
 	// (formal-plan.md 1.11); its cap is five times this median (G34).
 	Stage1 Cost
-	// LastStage is the last stage the main experiment runs; zero means
-	// every stage. Stages are cut from the end when the usage allows fewer
-	// than ten trials per group (formal-plan.md 3.4, assumption G35).
-	LastStage int
 }
 
 func (c Caps) scale() float64 {

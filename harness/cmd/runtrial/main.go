@@ -158,13 +158,7 @@ func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness, c
 		if c.Stage1.Tok <= 0 || c.Stage1.Time <= 0 {
 			return nil, fmt.Errorf("caps: no stage-1 cap (Stage1); compute caps.json again with cmd/caps")
 		}
-		if c.LastStage < 0 || c.LastStage > stage.Count {
-			return nil, fmt.Errorf("caps: LastStage %d out of range", c.LastStage)
-		}
 		r.caps, r.lastStage = &c, stage.Count
-		if c.LastStage > 0 {
-			r.lastStage = c.LastStage
-		}
 	default:
 		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, calibration, or main")
 	}
