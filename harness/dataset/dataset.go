@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Kuniwak/tdd-expt/harness/trial"
@@ -50,6 +51,19 @@ func ReadDone(r io.Reader) ([]Accepted, error) {
 		out = append(out, Accepted{Pair: f[0], Type: f[1], Attempt: f[2]})
 	}
 	return out, sc.Err()
+}
+
+// FirstPairs returns the first n accepted pairs by pair number. A missing
+// pair is replaced by running the next pair number, so the pilot's decision
+// uses the first five (or ten) accepted pairs (assumption G33).
+func FirstPairs(acc []Accepted, n int) ([]Accepted, error) {
+	sorted := append([]Accepted(nil), acc...)
+	num := func(a Accepted) int { v, _ := strconv.Atoi(a.Pair); return v }
+	sort.SliceStable(sorted, func(i, j int) bool { return num(sorted[i]) < num(sorted[j]) })
+	if len(sorted) < n {
+		return nil, fmt.Errorf("dataset: %d accepted pairs, %d needed; run the next pair numbers", len(sorted), n)
+	}
+	return sorted[:n], nil
 }
 
 // Rows converts one trial's summary into rows.

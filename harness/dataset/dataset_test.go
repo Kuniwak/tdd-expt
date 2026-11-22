@@ -57,3 +57,30 @@ func TestReadDone(t *testing.T) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
+
+func TestFirstPairs_shouldTakeTheFirstAcceptedPairsByNumber(t *testing.T) {
+	// setup: pair 3 went missing, so pair 6 was run in its place (G33)
+	acc := []dataset.Accepted{{Pair: "6"}, {Pair: "1"}, {Pair: "10"}, {Pair: "2"}, {Pair: "4"}, {Pair: "5"}}
+
+	// execute
+	got, err := dataset.FirstPairs(acc, 5)
+
+	// assert
+	var pairs []string
+	for _, a := range got {
+		pairs = append(pairs, a.Pair)
+	}
+	if err != nil || strings.Join(pairs, " ") != "1 2 4 5 6" {
+		t.Errorf("want pairs 1 2 4 5 6, got %v (%v)", pairs, err)
+	}
+}
+
+func TestFirstPairs_shouldFailWithTooFewPairs(t *testing.T) {
+	// execute
+	_, err := dataset.FirstPairs([]dataset.Accepted{{Pair: "1"}}, 5)
+
+	// assert
+	if err == nil {
+		t.Error("want an error")
+	}
+}

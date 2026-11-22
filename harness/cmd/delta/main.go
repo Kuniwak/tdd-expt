@@ -1,5 +1,6 @@
 // Command delta computes the pilot's TDD rates and deltas from the
-// compliance.json of every accepted pair (formal-plan.md 2.5, DR-097, DR-099)
+// compliance.json of the first five (or, with -extended, ten) accepted pairs
+// by pair number (formal-plan.md 2.5, DR-097, DR-099, assumption G33)
 // and prints the decision. It reads only compliance, not costs.
 // Usage: delta [-extended] <runs dir>
 package main
@@ -23,8 +24,16 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	accepted, err := dataset.ReadDone(f)
+	all, err := dataset.ReadDone(f)
 	f.Close()
+	if err != nil {
+		fail(err)
+	}
+	n := 5
+	if *extended {
+		n = 10
+	}
+	accepted, err := dataset.FirstPairs(all, n)
 	if err != nil {
 		fail(err)
 	}
