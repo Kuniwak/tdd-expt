@@ -14,12 +14,15 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
@@ -76,10 +79,16 @@ func main() {
 		for _, g := range []string{"T", "C"} {
 			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
 			if err := t.record(rec, pair); err != nil {
-				fail(fmt.Errorf("%s: %w", rec, err))
+				fail(withoutGroup(err, a.Pair, a.Attempt, rec))
 			}
 		}
 	}
+}
+
+// withoutGroup names the failed record by its pair and attempt only, so the
+// message does not tell which group failed (blinding, assumption G42).
+func withoutGroup(err error, pair, attempt, rec string) error {
+	return fmt.Errorf("pair %s %s: %s", pair, attempt, strings.ReplaceAll(err.Error(), rec, "<record>"))
 }
 
 func fail(err error) {
@@ -152,8 +161,61 @@ func requestInputs(k int, cases []sample.Case) []input {
 	return out
 }
 
-// evaluate calls parse on the inputs at a snapshot in a scoring container.
+// parallel is the number of scoring containers that evaluate the inputs of
+// one snapshot at a time; each call that times out takes theta
+// (assumption G43).
+const parallel = 4
+
+// evaluate calls parse on the inputs at a snapshot, split over parallel
+// scoring containers.
 func (t tool) evaluate(gitDir, commit string, inputs []input, scratch string) (compliance.Evaluation, error) {
+	chunks := splitInputs(inputs, parallel)
+	evs := make([]compliance.Evaluation, len(chunks))
+	errs := make([]error, len(chunks))
+	var wg sync.WaitGroup
+	for i, c := range chunks {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			evs[i], errs[i] = t.evaluateChunk(gitDir, commit, c, filepath.Join(scratch, strconv.Itoa(i)))
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return compliance.Evaluation{}, err
+	}
+	if len(chunks) == 0 {
+		return compliance.Evaluation{Callable: true, Agreed: map[string]bool{}}, nil
+	}
+	return mergeEvaluations(evs), nil
+}
+
+// splitInputs deals the inputs to at most n non-empty chunks.
+func splitInputs(inputs []input, n int) [][]input {
+	chunks := make([][]input, min(n, len(inputs)))
+	for i, in := range inputs {
+		chunks[i%len(chunks)] = append(chunks[i%len(chunks)], in)
+	}
+	return chunks
+}
+
+// mergeEvaluations joins the agreements of the chunks of one snapshot; the
+// snapshot is left out when a chunk could not load the module.
+func mergeEvaluations(evs []compliance.Evaluation) compliance.Evaluation {
+	out := compliance.Evaluation{Callable: true, Agreed: map[string]bool{}}
+	for _, ev := range evs {
+		if !ev.Callable {
+			return compliance.Evaluation{}
+		}
+		for k := range ev.Agreed {
+			out.Agreed[k] = true
+		}
+	}
+	return out
+}
+
+// evaluateChunk calls parse on the inputs at a snapshot in a scoring container.
+func (t tool) evaluateChunk(gitDir, commit string, inputs []input, scratch string) (compliance.Evaluation, error) {
 	tree := filepath.Join(scratch, commit)
 	if err := replay.Export(gitDir, commit, tree); err != nil {
 		return compliance.Evaluation{}, err

@@ -1,7 +1,12 @@
 package main
 
 import (
+	"errors"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/Kuniwak/tdd-expt/harness/compliance"
 
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/sample"
@@ -95,5 +100,64 @@ func TestAgreement_shouldLeaveOutASnapshotWhoseModuleDoesNotLoad(t *testing.T) {
 	}
 	if got.Callable {
 		t.Errorf("got %+v, want not callable", got)
+	}
+}
+
+func TestSplitInputs_shouldDealEveryInputToAtMostNChunks(t *testing.T) {
+	// setup
+	inputs := []input{{in: "a"}, {in: "b"}, {in: "c"}, {in: "d"}, {in: "e"}}
+
+	// execute
+	got := splitInputs(inputs, 4)
+
+	// assert
+	var all []string
+	for _, c := range got {
+		if len(c) == 0 {
+			t.Errorf("empty chunk in %v", got)
+		}
+		for _, in := range c {
+			all = append(all, in.in)
+		}
+	}
+	slices.Sort(all)
+	if len(got) != 4 || !slices.Equal(all, []string{"a", "b", "c", "d", "e"}) {
+		t.Errorf("got %v", got)
+	}
+	if few := splitInputs(inputs[:2], 4); len(few) != 2 {
+		t.Errorf("got %d chunks for 2 inputs, want 2", len(few))
+	}
+}
+
+func TestMergeEvaluations_shouldJoinTheAgreementsOfLoadedChunks(t *testing.T) {
+	// setup
+	a := compliance.Evaluation{Callable: true, Agreed: map[string]bool{"x": true}}
+	b := compliance.Evaluation{Callable: true, Agreed: map[string]bool{"y": true}}
+
+	// execute
+	got := mergeEvaluations([]compliance.Evaluation{a, b})
+	notLoaded := mergeEvaluations([]compliance.Evaluation{a, {}})
+
+	// assert
+	if !got.Callable || len(got.Agreed) != 2 || !got.Agreed["x"] || !got.Agreed["y"] {
+		t.Errorf("got %+v", got)
+	}
+	if notLoaded.Callable {
+		t.Errorf("got %+v, want not callable when a chunk did not load", notLoaded)
+	}
+}
+
+func TestWithoutGroup_shouldHideTheRecordPath(t *testing.T) {
+	// setup: the record path names the group (blinding, verification after
+	// the fourth audit, finding C).
+	rec := "../runs/pilot/pair3/attempt1/C"
+	err := errors.New("git --git-dir ../runs/pilot/pair3/attempt1/C/harness/snap.git show: exit status 128")
+
+	// execute
+	got := withoutGroup(err, "3", "attempt1", rec)
+
+	// assert
+	if strings.Contains(got.Error(), "/C") || !strings.Contains(got.Error(), "pair 3 attempt1") {
+		t.Errorf("got %q", got)
 	}
 }
