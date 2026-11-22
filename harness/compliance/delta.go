@@ -52,7 +52,10 @@ type Decision string
 const (
 	Proceed Decision = "proceed to the main experiment"
 	Stop    Decision = "do not proceed"
-	Extend  Decision = "add pairs 6 to 10"
+	Extend  Decision = "add pairs until ten are accepted"
+	// Undecidable: a group has no judged trial, so its phi is undefined;
+	// the owner decides (assumption G38).
+	Undecidable Decision = "undecidable: a group has no judged trial"
 )
 
 // Decide applies formal-plan.md 2.5 with DR-097 (either delta suffices) and,
@@ -62,6 +65,9 @@ func (g Gate) Decide(extended bool) Decision {
 	// Deltas are differences of fractions of at most ten trials; compare
 	// with a tolerance so that 6/10 - 4/10 counts as 0.2.
 	const eps = 1e-9
+	if g.Judged != nil && (g.Judged["T"] == 0 || g.Judged["C"] == 0) {
+		return Undecidable
+	}
 	if extended {
 		if g.DeltaPlus >= 0.2-eps || g.DeltaMinus >= 0.2-eps {
 			return Proceed

@@ -70,3 +70,16 @@ func TestGate_shouldTreatADeltaOfExactlyPointTwoAsMeetingTheThreshold(t *testing
 		t.Errorf("want %v, got %v", compliance.Proceed, got)
 	}
 }
+
+func TestGate_shouldNotDecideWhenAGroupHasNoJudgedTrial(t *testing.T) {
+	// setup: every C trial is unjudgeable (DR-099), so phi_C is undefined
+	trials := []compliance.TrialResult{{Group: "T", DidTDDPlus: true}, {Group: "C", Unjudgeable: true}}
+
+	// execute
+	got := compliance.ComputeGate(trials).Decide(false)
+
+	// assert
+	if got != compliance.Undecidable {
+		t.Errorf("want %v, got %v", compliance.Undecidable, got)
+	}
+}
