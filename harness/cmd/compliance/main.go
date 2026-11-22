@@ -128,9 +128,11 @@ func (t tool) eventInputs(pair uint64, e compliance.Event) ([]input, error) {
 }
 
 // requestInputs returns S of the request of stage k from the stage's sample
-// (assumption G17).
+// (assumption G17). When S has inputs to accept, it keeps only those: a
+// placeholder that throws on every input must not make an implementation
+// point by agreeing on the inputs to reject (assumption G31).
 func requestInputs(k int, cases []sample.Case) []input {
-	var out []input
+	var out, accept []input
 	for _, c := range cases {
 		switch {
 		case k == stage.Mode && c.Mode == requirement.ModeNone:
@@ -139,6 +141,12 @@ func requestInputs(k int, cases []sample.Case) []input {
 			continue // stage 43 newly rejects the deleted "/" union
 		}
 		out = append(out, input{c.Input, c.Mode, c.Want})
+		if c.Want == requirement.Accept {
+			accept = append(accept, input{c.Input, c.Mode, c.Want})
+		}
+	}
+	if len(accept) > 0 {
+		return accept
 	}
 	return out
 }
