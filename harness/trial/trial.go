@@ -88,7 +88,15 @@ type Summary struct {
 	// times the usage limit stopped a turn.
 	Interventions int
 	UsageLimits   int
+	// Resends counts the turns sent again after ending without completing;
+	// ErrorTime is their time, excluded from the time cost (DR-093).
+	Resends   int
+	ErrorTime time.Duration
 }
+
+// MaxResends is how many times in a row a turn that ends without completing
+// is sent again before the trial stops with a harness-side fault (DR-093).
+const MaxResends = 3
 
 // Run runs the trial.
 func (c Config) Run() (Summary, error) {
@@ -96,6 +104,7 @@ func (c Config) Run() (Summary, error) {
 	k, msg, sid := stage.FirstJSDoc, stage.Request(c.Type, stage.FirstJSDoc), ""
 	scorings := map[int]int{}
 	var run time.Duration
+	failures := 0
 	for {
 		turn, err := c.Turn(sid, msg, c.TimeLeft(k, sum.PerStage[k], run))
 		if err != nil {
@@ -104,6 +113,15 @@ func (c Config) Run() (Summary, error) {
 		sid = turn.SessionID
 		e := Entry{Stage: k, Message: msg, Turn: turn}
 		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime()}.Cost()}
+		incomplete := !turn.Completed && !turn.Interrupted && !turn.Stopped && turn.LimitedUntil == nil
+		if incomplete {
+			// Claude Code ended the turn with an error: send the same message
+			// again, whatever the error, as a user would. The turn's time is
+			// lost to the environment and excluded from the time cost; its
+			// tokens are counted (DR-093).
+			sum.ErrorTime += e.Cost.Time
+			e.Cost.Time = 0
+		}
 		sum.PerStage[k] = sum.PerStage[k].Add(e.Cost)
 		run += e.Cost.Time
 		if c.Truncated(k, sum.PerStage[k], run, sum.SendBacks[k]) {
@@ -123,12 +141,20 @@ func (c Config) Run() (Summary, error) {
 				continue
 			}
 		}
-		if !turn.Completed && !turn.Interrupted && !turn.Stopped && turn.LimitedUntil == nil {
-			// Claude Code ended the turn with an error it could not recover
-			// from: a harness-side fault (formal-plan.md 3.6).
-			_ = c.Log(e)
-			return sum, fmt.Errorf("trial: turn at stage %d ended without completing", k)
+		if incomplete {
+			if err := c.Log(e); err != nil {
+				return sum, err
+			}
+			failures++
+			if failures > MaxResends {
+				// Not recovered by resending: a harness-side fault
+				// (formal-plan.md 3.6).
+				return sum, fmt.Errorf("trial: turn at stage %d ended without completing %d times in a row (%s)", k, failures, turn.Error)
+			}
+			sum.Resends++
+			continue
 		}
+		failures = 0
 		if turn.Interrupted {
 			sum.Interventions++
 			e.Interrupted = true

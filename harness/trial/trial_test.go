@@ -155,19 +155,6 @@ func TestRun_shouldEndAtTheLastStage(t *testing.T) {
 	}
 }
 
-func TestRun_shouldFailOnATurnThatEndsWithoutCompleting(t *testing.T) {
-	// setup: Claude Code gave up, for example on a lasting API error.
-	f := &fake{turns: map[int]session.Turn{0: {Completed: false}}}
-
-	// execute
-	_, err := f.config(never).Run()
-
-	// assert
-	if err == nil || f.scorings != 0 {
-		t.Errorf("want a harness fault before scoring, got %v after %d scorings", err, f.scorings)
-	}
-}
-
 func TestRun_shouldStopAtTheSendBackThatReachesTheLimit(t *testing.T) {
 	// setup: every scoring fails; the pilot stops at the second send-back.
 	f := &fake{failAt: map[int]bool{0: true, 1: true, 2: true, 3: true}}
@@ -182,5 +169,39 @@ func TestRun_shouldStopAtTheSendBackThatReachesTheLimit(t *testing.T) {
 	}
 	if sum.Outcome != trial.TruncatedAt || len(f.messages) != 2 || sum.SendBacks[1] != 2 {
 		t.Errorf("want truncation without sending the second send-back, got %+v after %d messages", sum, len(f.messages))
+	}
+}
+
+func TestRun_shouldResendAfterATurnThatEndsWithoutCompleting(t *testing.T) {
+	// setup: the first two turns end with an error; the third completes.
+	f := &fake{turns: map[int]session.Turn{0: {Error: "api_error: connection_failed"}, 1: {Error: "api_error: overloaded"}}}
+
+	// execute
+	sum, err := f.config(never).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := stage.Request(stage.TypeA, 1)
+	if f.messages[1] != first || f.messages[2] != first || sum.Resends != 2 || sum.PerStage[1].Time != time.Second {
+		t.Errorf("want the request sent again twice, with the errored turns' time excluded, got %q, %+v", f.messages[:3], sum)
+	}
+}
+
+func TestRun_shouldFailAfterThreeResends(t *testing.T) {
+	// setup: every turn ends with an error.
+	turns := map[int]session.Turn{}
+	for i := 0; i < 10; i++ {
+		turns[i] = session.Turn{Error: "api_error: connection_failed"}
+	}
+	f := &fake{turns: turns}
+
+	// execute
+	_, err := f.config(never).Run()
+
+	// assert
+	if err == nil || len(f.messages) != 4 {
+		t.Errorf("want a harness fault after the request and 3 resends, got %v after %d messages", err, len(f.messages))
 	}
 }
