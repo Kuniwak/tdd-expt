@@ -95,10 +95,47 @@ export function regexOperators(pattern) {
   return ops;
 }
 
+// The pattern text of the argument of RegExp (assumption G5): a string
+// literal's cooked text; a template literal or a concatenation is the cooked
+// text of its parts, with a const of the same file expanded in place. Parts
+// whose value is unknown (parameters, imports, calls) add nothing; an
+// argument with no known part has no pattern (null).
+function patternOf(expr, consts, seen = new Set()) {
+  if (!expr) return null;
+  if (ts.isParenthesizedExpression(expr)) return patternOf(expr.expression, consts, seen);
+  if (ts.isStringLiteralLike(expr)) return expr.text;
+  if (ts.isTemplateExpression(expr)) {
+    let text = expr.head.text;
+    for (const span of expr.templateSpans) text += (patternOf(span.expression, consts, seen) ?? '') + span.literal.text;
+    return text;
+  }
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const l = patternOf(expr.left, consts, seen), r = patternOf(expr.right, consts, seen);
+    return l === null && r === null ? null : (l ?? '') + (r ?? '');
+  }
+  if (ts.isIdentifier(expr) && consts.has(expr.text) && !seen.has(expr.text)) {
+    return patternOf(consts.get(expr.text), consts, new Set([...seen, expr.text]));
+  }
+  return null;
+}
+
+// The initializers of the const declarations of a file, by name.
+function constInitializers(sf) {
+  const consts = new Map();
+  const visit = (n) => {
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && ts.isVariableDeclarationList(n.parent)
+      && (n.parent.flags & ts.NodeFlags.Const) && !consts.has(n.name.text)) consts.set(n.name.text, n.initializer);
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return consts;
+}
+
 function analyzeFile(rel) {
   const text = fs.readFileSync(path.join(root, rel), 'utf8');
   const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, scriptKind(rel));
   const lineOf = (pos) => sf.getLineAndCharacterOfPosition(pos).line + 1;
+  const consts = constInitializers(sf);
   const out = {
     path: rel, sloc: 0, functions: [], imports: [],
     regex: { count: 0, chars: 0, operators: 0 },
@@ -149,9 +186,9 @@ function analyzeFile(rel) {
       case ts.SyntaxKind.NewExpression:
       case ts.SyntaxKind.CallExpression: {
         if (ts.isIdentifier(n.expression) && n.expression.text === 'RegExp') {
-          const a = n.arguments?.[0];
+          const pattern = patternOf(n.arguments?.[0], consts);
           out.regex.count++;
-          if (a && ts.isStringLiteralLike(a)) { out.regex.chars += a.text.length; out.regex.operators += regexOperators(a.text); }
+          if (pattern !== null) { out.regex.chars += pattern.length; out.regex.operators += regexOperators(pattern); }
         }
         const isRequire = ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require';
         const isImport = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;

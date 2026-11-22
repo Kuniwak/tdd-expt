@@ -38,3 +38,24 @@ func TestRunStatic_shouldMatchHandCountedFixtures(t *testing.T) {
 		t.Errorf("want the two identical bodies (more than 50 tokens each) duplicated, got %+v", dup)
 	}
 }
+
+// Assumption G5: a pattern assembled from a template literal or a
+// concatenation counts its characters and operators (the audit's loophole).
+func TestRunStatic_shouldCountAssembledRegexPatterns(t *testing.T) {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
+		t.Skip("starts a container")
+	}
+	script, _ := filepath.Abs("static.mjs")
+
+	// execute
+	got, err := metrics.RunStatic("tdd-expt-agent:latest", script, []string{"testdata/regex"})
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := metrics.StaticValues(got[0])
+	if v.RegexCount != 5 || v.RegexChars != 36 || v.RegexOperators != 5 {
+		t.Errorf("want 5 regexes, 36 chars, 5 operators, got %v, %v, %v", v.RegexCount, v.RegexChars, v.RegexOperators)
+	}
+}
