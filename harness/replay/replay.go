@@ -82,7 +82,8 @@ type Runner struct {
 }
 
 const (
-	replayDir   = "/home/dev/replay"
+	// TreeDir is where Load puts the tree in the container.
+	TreeDir     = "/home/dev/replay"
 	reporterDir = "/home/dev/replay-reporters"
 	cacheDir    = "/home/dev/replay-cache"
 	outFile     = "/home/dev/replay-events.jsonl"
@@ -128,7 +129,7 @@ func (r Runner) Observe(tree string) (Observation, error) {
 	}
 	files := map[string]bool{}
 	for _, e := range first {
-		file := strings.TrimPrefix(e.File, replayDir+"/")
+		file := strings.TrimPrefix(e.File, TreeDir+"/")
 		o.Tests[file+"\x00"+e.Name] = e.Passed
 		files[file] = true
 	}
@@ -142,16 +143,16 @@ func (r Runner) Observe(tree string) (Observation, error) {
 // lockfile, once per lockfile.
 func (r Runner) Load(tree string) error {
 	d, a := r.Trial.Docker, r.Trial.Agent
-	if _, err := d("exec", a, "rm", "-rf", replayDir); err != nil {
+	if _, err := d("exec", a, "rm", "-rf", TreeDir); err != nil {
 		return err
 	}
 	// Stream the tree as tar into the container as the agent's user, so the
 	// files are writable (docker cp would make them root's, and the
 	// container's root has no capabilities to change that).
-	if err := copyIn(a, tree, replayDir); err != nil {
+	if err := copyIn(a, tree, TreeDir); err != nil {
 		return err
 	}
-	restore := `cd ` + replayDir + ` && if [ -f package-lock.json ]; then h=$(sha256sum package-lock.json | cut -c1-16); ` +
+	restore := `cd ` + TreeDir + ` && if [ -f package-lock.json ]; then h=$(sha256sum package-lock.json | cut -c1-16); ` +
 		`if [ ! -d ` + cacheDir + `/$h/node_modules ]; then npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 && mkdir -p ` + cacheDir + `/$h && mv node_modules ` + cacheDir + `/$h/; fi; ` +
 		`ln -sfn ` + cacheDir + `/$h/node_modules node_modules; fi`
 	_, err := d("exec", a, "sh", "-c", restore)
@@ -174,7 +175,7 @@ func (r Runner) Run(f Framework, filter string, env []string) ([]Event, bool) {
 	d, a := r.Trial.Docker, r.Trial.Agent
 	_, _ = d("exec", a, "rm", "-f", outFile)
 	secs := fmt.Sprint(int(r.Timeout.Seconds()))
-	args := []string{"exec", "-w", replayDir, "-e", "CI=true"}
+	args := []string{"exec", "-w", TreeDir, "-e", "CI=true"}
 	for _, kv := range env {
 		args = append(args, "-e", kv)
 	}
