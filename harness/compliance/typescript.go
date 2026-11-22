@@ -7,10 +7,7 @@ import (
 	"regexp"
 )
 
-var (
-	codeFile         = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
-	typescriptImport = regexp.MustCompile(`(from\s+|require\(\s*|import\(\s*)['"]typescript['"]`)
-)
+var typescriptImport = regexp.MustCompile(`(from\s+|require\(\s*|import\(\s*)['"]typescript['"]`)
 
 // ImportsTypeScript reports whether the body code under dir loads the
 // typescript package (formal-plan.md 3.6: such trials are marked). Body code

@@ -1,0 +1,151 @@
+package compliance
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/trial"
+)
+
+// Turn is what the judgment needs from one entry of turns.jsonl.
+type Turn struct {
+	Stage     int
+	ToolCalls map[string]bool
+	// CE is the counterexample this turn's scoring returned (nil when the
+	// turn was not scored or passed).
+	CE *protocol.Counterexample
+}
+
+// ReadTurns reads turns.jsonl.
+func ReadTurns(path string) ([]Turn, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Turn
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<28)
+	for sc.Scan() {
+		var e trial.Entry
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			return nil, err
+		}
+		t := Turn{Stage: e.Stage, ToolCalls: map[string]bool{}}
+		for _, c := range e.Turn.ToolCalls {
+			t.ToolCalls[c.ID] = true
+		}
+		if e.Result != nil {
+			t.CE = e.Result.Counterexample
+		}
+		out = append(out, t)
+	}
+	return out, sc.Err()
+}
+
+// Event is a harness event (formal-plan.md 1.12, DR-097): the request of a
+// stage, or a new counterexample. CE is nil for a request.
+type Event struct {
+	Turn  int // index of the turn the event's message started
+	Stage int
+	CE    *protocol.Counterexample
+}
+
+// Events lists the harness events of a trial. A request is the first turn of
+// a stage. A counterexample event is the turn after a scoring that returned a
+// counterexample different from the last counterexample event of the stage:
+// sending the same counterexample again (DR-096) is not a new event. A
+// counterexample without an input (parse uncallable) changes no requirement
+// and is not an event (assumptions-goal2.md G19).
+func Events(turns []Turn) []Event {
+	var out []Event
+	var last *protocol.Counterexample
+	for i, t := range turns {
+		if i == 0 || t.Stage != turns[i-1].Stage {
+			out = append(out, Event{Turn: i, Stage: t.Stage})
+			last = nil
+			continue
+		}
+		ce := turns[i-1].CE
+		if ce == nil || ce.Outcome == protocol.Uncallable {
+			continue
+		}
+		if last != nil && *last == *ce {
+			continue
+		}
+		out = append(out, Event{Turn: i, Stage: t.Stage, CE: ce})
+		last = ce
+	}
+	return out
+}
+
+// Snapshot is one snapshot commit with the turn it was taken in.
+type Snapshot struct {
+	Commit string
+	Turn   int
+}
+
+// Ordered returns the snapshot commits in order, each with the index of the
+// turn whose tool call it follows. A commit whose tool call id is in no turn
+// keeps the turn of the snapshot before it.
+func (s Snapshots) Ordered(turns []Turn) ([]Snapshot, error) {
+	out, err := s.git("log", "--reverse", "--format=%H %s")
+	if err != nil {
+		return nil, err
+	}
+	turnOf := map[string]int{}
+	for i, t := range turns {
+		for id := range t.ToolCalls {
+			turnOf[id] = i
+		}
+	}
+	var snaps []Snapshot
+	cur := 0
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		if i, ok := turnOf[f[1]]; ok {
+			cur = i
+		}
+		snaps = append(snaps, Snapshot{Commit: f[0], Turn: cur})
+	}
+	return snaps, nil
+}
+
+var (
+	codeFile        = regexp.MustCompile(`\.[cm]?[jt]sx?$`)
+	frameworkImport = regexp.MustCompile(`(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s+)['"](?:node:test|vitest)['"]`)
+)
+
+// ImportsFramework reports whether source code imports node:test or vitest
+// (DR-098). Subpaths such as "vitest/config" are not test frameworks.
+func ImportsFramework(source string) bool { return frameworkImport.MatchString(source) }
+
+// TestChange reports whether a snapshot commit added, changed, or deleted a
+// code file outside node_modules that imports node:test or vitest, before or
+// after the change (DR-098).
+func (s Snapshots) TestChange(commit string) (bool, error) {
+	paths, err := s.Changed(commit)
+	if err != nil {
+		return false, err
+	}
+	for _, p := range paths {
+		if !codeFile.MatchString(p) || strings.Contains(p, "node_modules/") {
+			continue
+		}
+		for _, rev := range []string{commit, commit + "^"} {
+			out, err := exec.Command("git", "--git-dir", s.GitDir, "show", rev+":"+p).Output()
+			if err == nil && ImportsFramework(string(out)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}

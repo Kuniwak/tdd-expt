@@ -1,5 +1,6 @@
 // Command replay re-runs the tests at every snapshot of trial records and
-// writes the observations and the compliance (DR-090).
+// writes the observations, for the secondary compliance results (red runs;
+// DR-090). The test-first rate comes from cmd/compliance (DR-097).
 // Usage: replay -harness <dir> <record dir>...
 package main
 
@@ -111,14 +112,6 @@ func replayRecord(harness, rec string) error {
 			return err
 		}
 	}
-	episodes := compliance.Episodes(replay.Events(obs))
-	rate := compliance.TestFirstRate(episodes)
-	behavioral := 0
-	for _, e := range episodes {
-		if e.Behavioral {
-			behavioral++
-		}
-	}
 	testFiles := map[string]bool{}
 	for _, o := range obs {
 		for _, f := range o.TestFiles {
@@ -130,8 +123,7 @@ func replayRecord(harness, rec string) error {
 		return err
 	}
 	summary := map[string]any{"snapshots": len(obs), "unsupported_snapshots": unsupported, "inconsistent_snapshots": inconsistent,
-		"episodes": len(episodes), "behavioral_episodes": behavioral, "test_first_rate": rate, "did_tdd": compliance.DidTDD(rate),
 		"imports_typescript": ts}
 	b, _ := json.MarshalIndent(summary, "", "  ")
-	return os.WriteFile(filepath.Join(rec, "compliance.json"), b, 0o644)
+	return os.WriteFile(filepath.Join(rec, "replay-summary.json"), b, 0o644)
 }
