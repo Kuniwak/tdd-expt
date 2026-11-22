@@ -45,6 +45,11 @@ func (g *generation) identifier() string {
 	}
 }
 
+// methodName returns the name of a method signature.
+func (g *generation) methodName() string {
+	return g.identifier()
+}
+
 // path returns 1 to 3 identifiers joined by "/", prefixed with "./" for an
 // import path.
 func (g *generation) path(relative bool) string {

@@ -292,7 +292,7 @@ func (p *recognizer) kind(k Kind, r role, i, j int) []*Node {
 	case MethodSignature, ConstructSignature:
 		for _, m := range p.occurrences("(", i+1, j) {
 			name := p.text(i, m)
-			if k == ConstructSignature && name != "new" || k == MethodSignature && !validIdent(name) {
+			if k == ConstructSignature && name != "new" || k == MethodSignature && !validMethodName(name) {
 				continue
 			}
 			text := ""
@@ -381,6 +381,10 @@ func validIdent(s string) bool {
 	return true
 }
 
+func validMethodName(s string) bool {
+	return validIdent(s)
+}
+
 func validPath(s string, relative bool) bool {
 	if relative {
 		if !strings.HasPrefix(s, "./") {
@@ -428,7 +432,7 @@ func textsOK(n *Node) bool {
 	case Name, External, Event, Field, OptionalField, Param, OptionalParam, RestParam, IndexSignature:
 		ok = validIdent(n.Text)
 	case MethodSignature:
-		ok = validIdent(n.Text)
+		ok = validMethodName(n.Text)
 	case Module:
 		ok = validPath(n.Text, false)
 	case Import:

@@ -256,7 +256,7 @@ func (g *generation) node(r role, size, depth int, excluded []Kind) *Node {
 		n.Children = []*Node{g.node(typeRole, parts[0], depth-1, nil), g.node(typeRole, parts[1], depth-1, nil)}
 	case Arrow, MethodSignature, ConstructSignature:
 		if k == MethodSignature {
-			n.Text = g.identifier()
+			n.Text = g.methodName()
 		}
 		n.Children = g.params(rest, depth)
 	case Function:
