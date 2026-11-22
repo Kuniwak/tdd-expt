@@ -2,6 +2,8 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -87,5 +89,34 @@ func TestLimits_shouldTruncateATrialWithTooManyFiles(t *testing.T) {
 	// assert
 	if !r.truncated(4, cost.Cost{}, time.Hour, 0) {
 		t.Errorf("want the trial truncated")
+	}
+}
+
+func mainRun(t *testing.T, caps string) (*run, error) {
+	t.Helper()
+	dir := t.TempDir()
+	capsFile, token := filepath.Join(dir, "caps.json"), filepath.Join(dir, "token")
+	_ = os.WriteFile(capsFile, []byte(caps), 0o644)
+	_ = os.WriteFile(token, []byte("x"), 0o644)
+	return newRun("T", "a", 1, "main", filepath.Join(dir, "record"), token, ".", capsFile)
+}
+
+func TestNewRun_shouldRefuseCapsWithoutAStageOneCap(t *testing.T) {
+	// execute: caps.json from before G34 has no Stage1
+	_, err := mainRun(t, `{"Tok":{"Intercept":0},"Time":{"Intercept":0},"Scale":1}`)
+
+	// assert
+	if err == nil {
+		t.Error("want an error")
+	}
+}
+
+func TestNewRun_shouldRunTheMainExperimentUpToTheCapsLastStage(t *testing.T) {
+	// execute: stages cut to 1..30 (plan 3.4, assumption G35)
+	r, err := mainRun(t, `{"Tok":{"Intercept":0},"Time":{"Intercept":0},"Scale":1,"Stage1":{"Tok":1,"Time":1000000000},"LastStage":30}`)
+
+	// assert
+	if err != nil || r.lastStage != 30 {
+		t.Errorf("want last stage 30, got %+v (%v)", r, err)
 	}
 }
