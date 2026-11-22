@@ -201,9 +201,9 @@ func Trial(rec, image, script string) ([]Row, error) {
 			}
 			changes = append(changes, c)
 		}
-		var touched []string
-		v.TouchedFiles, v.TouchedFunctions, v.Rework, v.CoChange, touched = ChangeValues(prev, statics[i], oldLines, changes, history)
-		history = append(history, touched)
+		c := ChangeValues(prev, statics[i], oldLines, changes, history)
+		v.TouchedFiles, v.TouchedFunctions, v.Rework, v.CoChange = c.TouchedFiles, c.TouchedFunctions, c.Rework, c.CoChange
+		history = append(history, c.Touched)
 		rows = append(rows, Row{Stage: k, Values: v})
 		prev, prevDir = statics[i], dirs[i]
 	}

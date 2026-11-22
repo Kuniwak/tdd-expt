@@ -52,7 +52,8 @@ func TestChangeValues(t *testing.T) {
 	history := [][]string{{"a.ts", "c.ts"}}
 
 	// execute
-	files, fns, rework, co, touched := metrics.ChangeValues(old, cur, map[string]int{"a.ts": 10, "b.ts": 10}, changes, history)
+	got := metrics.ChangeValues(old, cur, map[string]int{"a.ts": 10, "b.ts": 10}, changes, history)
+	files, fns, rework, co, touched := got.TouchedFiles, got.TouchedFunctions, got.Rework, got.CoChange, got.Touched
 
 	// assert
 	if files != 2 || len(touched) != 2 {

@@ -59,15 +59,6 @@ type Values struct {
 	TypeEscapes float64
 }
 
-// Families groups the metrics as formal-plan.md 3.7 does (F1 to F4; F5 is
-// measured separately).
-var Families = [][]string{
-	{"SLOC", "McCabeSum", "McCabeMean", "McCabeMax", "RegexCount", "RegexChars", "RegexOperators"},
-	{"TouchedFiles", "TouchedFunctions", "Rework", "CoChange", "PropagationCost"},
-	{"Duplication"},
-	{"TypeEscapes"},
-}
-
 // StaticValues computes F1, F3, F4 and the propagation cost of F2.
 func StaticValues(s Static) Values {
 	var v Values
@@ -136,11 +127,19 @@ type Change struct {
 	Added   []int // line numbers in the new version
 }
 
+// ChangeMetrics are the F2 metrics of one stage measured on its diff.
+type ChangeMetrics struct {
+	TouchedFiles, TouchedFunctions, Rework, CoChange float64
+	// Touched is the set of body files the stage changed.
+	Touched []string
+}
+
 // ChangeValues computes the F2 metrics of stage k from the diff between the
 // ends of stages k-1 and k (G2). oldLines holds the number of lines of each
 // file at the end of stage k-1. history holds the sets of body files touched
 // at stages 1..k-1; the caller appends the returned touched set to it.
-func ChangeValues(old, cur Static, oldLines map[string]int, changes []Change, history [][]string) (touchedFiles, touchedFunctions, rework, coChange float64, touched []string) {
+func ChangeValues(old, cur Static, oldLines map[string]int, changes []Change, history [][]string) ChangeMetrics {
+	var touched []string
 	inBody := map[string]bool{}
 	for _, f := range old.Files {
 		inBody[f.Path] = true
@@ -174,11 +173,12 @@ func ChangeValues(old, cur Static, oldLines map[string]int, changes []Change, hi
 		}
 	}
 	sort.Strings(touched)
-	rework = math.NaN()
+	rework := math.NaN()
 	if total > 0 {
 		rework = float64(removed) / float64(total)
 	}
-	return float64(len(touched)), float64(len(fnTouched)), rework, CoChange(cur, append(history, touched)), touched
+	return ChangeMetrics{TouchedFiles: float64(len(touched)), TouchedFunctions: float64(len(fnTouched)), Rework: rework,
+		CoChange: CoChange(cur, append(history, touched)), Touched: touched}
 }
 
 // functionsByFile lists the functions of each body file; a file without
