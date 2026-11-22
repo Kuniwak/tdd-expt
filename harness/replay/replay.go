@@ -117,7 +117,7 @@ func (r Runner) Observe(tree string) (Observation, error) {
 	if o.Framework == NoTests || o.Framework == Unsupported {
 		return o, nil
 	}
-	if err := r.load(tree); err != nil {
+	if err := r.Load(tree); err != nil {
 		return o, err
 	}
 	first, ok1 := r.run(o.Framework)
@@ -137,9 +137,9 @@ func (r Runner) Observe(tree string) (Observation, error) {
 	return o, nil
 }
 
-// load copies the tree into the container and restores node_modules from the
+// Load copies the tree into the container and restores node_modules from the
 // lockfile, once per lockfile.
-func (r Runner) load(tree string) error {
+func (r Runner) Load(tree string) error {
 	d, a := r.Trial.Docker, r.Trial.Agent
 	if _, err := d("exec", a, "rm", "-rf", replayDir); err != nil {
 		return err
