@@ -1,7 +1,8 @@
 """Turns the output of measure.cjs into the joint distribution of (depth, size)
-used by the generator (formal-plan.md appendix C). Each of the five fixture
-sources gets the same total weight, so that DefinitelyTyped, which has about
-98% of the unique expressions, does not decide the distribution alone.
+used by the generator (formal-plan.md appendix C). Each of the six sources
+(five fixtures of jsdoctypeparser and jsduck) gets the same total weight, so
+that DefinitelyTyped, which has about 98% of the unique expressions, does not
+decide the distribution alone.
 
 Usage: python3 -I summarize.py measure.tsv > distribution.tsv
 Output TSV: depth, size, weight (weights sum to 1).
