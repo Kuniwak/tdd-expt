@@ -12,28 +12,47 @@ type Ambiguity struct {
 	Uses  [][]requirement.Element
 }
 
+// derivations calls visit with the printed string and the use set of every
+// derivation of a tree of a target size up to maxSize at stage k, in both
+// styles.
+func derivations(k, maxSize int) func(visit func(string, []requirement.Element)) {
+	return func(visit func(string, []requirement.Element)) {
+		for size := 1; size <= maxSize; size++ {
+			Enumerate(k, size, size, func(n *Node) {
+				u := n.Use()
+				for _, s := range []Style{Compact, Spaced} {
+					visit(n.Print(s), u)
+				}
+			})
+		}
+	}
+}
+
 // FindAmbiguities enumerates the trees of every target size up to maxSize at
 // stage k, prints them in both styles, and returns the strings for which
 // use(x) is not well defined (formal-plan.md 1.5 requirement 6): some
 // derivation uses a strict superset of another's elements (it is not
 // minimal), or the minimal use sets are not unique.
 func FindAmbiguities(k, maxSize int) []Ambiguity {
+	return collectAmbiguities(derivations(k, maxSize), func(string) bool { return true })
+}
+
+// collectAmbiguities returns, in order of first appearance, the strings that
+// keep accepts and that each yields with more than one use set.
+func collectAmbiguities(each func(visit func(string, []requirement.Element)), keep func(string) bool) []Ambiguity {
 	uses := map[string][][]requirement.Element{}
 	var order []string
-	for size := 1; size <= maxSize; size++ {
-		Enumerate(k, size, size, func(n *Node) {
-			u := n.Use()
-			for _, s := range []Style{Compact, Spaced} {
-				in := n.Print(s)
-				if _, seen := uses[in]; !seen {
-					order = append(order, in)
-				}
-				if !slices.ContainsFunc(uses[in], func(v []requirement.Element) bool { return slices.Equal(v, u) }) {
-					uses[in] = append(uses[in], u)
-				}
-			}
-		})
-	}
+	each(func(in string, u []requirement.Element) {
+		if !keep(in) {
+			return
+		}
+		if _, seen := uses[in]; !seen {
+			order = append(order, in)
+		}
+		if !slices.ContainsFunc(uses[in], func(v []requirement.Element) bool { return slices.Equal(v, u) }) {
+			uses[in] = append(uses[in], u)
+		}
+	})
 	var out []Ambiguity
 	for _, in := range order {
 		if us := uses[in]; len(us) > 1 {
