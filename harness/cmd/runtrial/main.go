@@ -304,6 +304,10 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 		return protocol.Result{}, fmt.Errorf("scoring container: %w", err)
 	}
 	defer p.Close()
+	// Keep the subject's sources but not its dependencies, which would fill
+	// the disk over a main-experiment trial (risk audit R9). This covers the
+	// recheck too.
+	defer os.RemoveAll(filepath.Join(dir, "subject", "node_modules"))
 	// DR-096: first check whether the counterexample sent after the previous
 	// turn at this stage is fixed; if not, send it again.
 	again, err := r.recheck(k, p.Call)
@@ -323,9 +327,6 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 	if err == nil {
 		r.remember(k, result)
 	}
-	// Keep the subject's sources but not its dependencies, which would fill
-	// the disk over a main-experiment trial (risk audit R9).
-	defer os.RemoveAll(filepath.Join(dir, "subject", "node_modules"))
 	if werr := writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"report": stored.Report, "result": result, "records": records}); werr != nil && err == nil {
 		err = werr
 	}
