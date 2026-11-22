@@ -38,7 +38,7 @@ func main() {
 	group := flag.String("group", "", "T or C")
 	typ := flag.String("type", "", "request type: a, b, or c")
 	pair := flag.Uint64("pair", 0, "pair number; seeds the samples of both trials of the pair")
-	phase := flag.String("phase", "", "shakedown, pilot, or main")
+	phase := flag.String("phase", "", "survey, shakedown, pilot, or main")
 	record := flag.String("record", "", "directory to record the trial in (must not exist)")
 	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	harness := flag.String("harness", ".", "harness module directory")
@@ -105,6 +105,9 @@ func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness st
 	}
 	r.typ = t
 	switch phase {
+	case "survey":
+		// The survey of test frameworks runs stage 1 only (DR-091).
+		r.lastStage = 1
 	case "shakedown":
 		r.lastStage = 3
 	case "pilot":
@@ -112,7 +115,7 @@ func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness st
 	case "main":
 		return nil, fmt.Errorf("-phase main needs the caps from the pilot, which are not set yet")
 	default:
-		return nil, fmt.Errorf("-phase must be shakedown, pilot, or main")
+		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, or main")
 	}
 	if record == "" || tokenFile == "" {
 		return nil, fmt.Errorf("-record and -token-file are required")
