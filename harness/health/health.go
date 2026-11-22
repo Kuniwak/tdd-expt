@@ -27,7 +27,7 @@ func Check(dir string) []string {
 	} else if sum.Error != "" {
 		fail("harness fault: %s", sum.Error)
 	}
-	for _, f := range []string{"probe.json", "network.log", "npm-proxy.log", "transcript.jsonl", "turns.jsonl", "harness/snap.git", "harness/hook-times.tsv", "claude-home", "work"} {
+	for _, f := range []string{"probe.json", "network.log", "npm-proxy.log", "transcript.jsonl", "turns.jsonl", "usage.jsonl", "harness/snap.git", "harness/hook-times.tsv", "claude-home", "work"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			fail("missing %s", f)
 		}
@@ -65,7 +65,12 @@ func Check(dir string) []string {
 	for _, s := range scorings {
 		var sc struct {
 			Report  struct{ Attempts, Filled int }
-			Records []json.RawMessage
+			Records []struct {
+				Result struct {
+					Outcome  int
+					Duration int64
+				}
+			}
 		}
 		if err := readJSON(s, &sc); err != nil {
 			fail("%s: %v", s, err)
@@ -73,6 +78,12 @@ func Check(dir string) []string {
 		}
 		if len(sc.Records) == 0 || sc.Report.Attempts == 0 {
 			fail("%s: empty scoring", s)
+		}
+		for _, rec := range sc.Records {
+			if (rec.Result.Outcome == 0 || rec.Result.Outcome == 1) && rec.Result.Duration <= 0 {
+				fail("%s: a call of parse without its duration", s)
+				break
+			}
 		}
 		if sc.Report.Filled > 0 {
 			fail("%s: %d invalid slots filled", s, sc.Report.Filled)
