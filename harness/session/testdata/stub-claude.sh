@@ -41,6 +41,8 @@ case "$msg" in
       echo "{\"type\":\"stream_event\",\"session_id\":\"$sid\",\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"m1\"}}}"
       echo "{\"type\":\"stream_event\",\"session_id\":\"$sid\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}}"
       echo "{\"type\":\"stream_event\",\"session_id\":\"$sid\",\"event\":{\"type\":\"message_delta\",\"usage\":{\"output_tokens\":1000000}}}"
+      # An assistant event after message_delta still carries the start's count.
+      echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"id\":\"m1\",$u,\"content\":[{\"type\":\"text\",\"text\":\"b\"}]}}"
     fi
     trap 'exit 0' INT
     sleep 30 &

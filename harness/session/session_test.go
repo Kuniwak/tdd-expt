@@ -3,6 +3,7 @@ package session_test
 import (
 	"bytes"
 	"io"
+	"strings"
 	"path/filepath"
 	"testing"
 	"time"
@@ -212,5 +213,24 @@ func TestRunLimited_shouldCountTheFinalOutputOfAMessage(t *testing.T) {
 	}
 	if !got.TokenCapped || got.Tokens["claude-opus-5-5"].Output != 1000000 {
 		t.Errorf("want the turn capped with 1,000,000 output tokens, got capped %v, %+v", got.TokenCapped, got.Tokens)
+	}
+}
+
+func TestRunLimited_shouldKeepOnlyTheMessageEventsOfPartialMessages(t *testing.T) {
+	// setup
+	var transcript bytes.Buffer
+	spec := stub(t, &transcript)
+	spec.ToolLimit = time.Hour
+	spec.Prices = cost.Opus55
+
+	// execute
+	if _, err := spec.RunLimited("", "partial", time.Minute, 10); err != nil {
+		t.Fatal(err)
+	}
+
+	// assert
+	got := transcript.String()
+	if !strings.Contains(got, "message_start") || !strings.Contains(got, "message_delta") || strings.Contains(got, "content_block_delta") {
+		t.Errorf("want message_start and message_delta without content deltas, got %s", got)
 	}
 }
