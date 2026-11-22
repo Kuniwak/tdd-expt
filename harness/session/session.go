@@ -49,8 +49,9 @@ type Spec struct {
 type Turn struct {
 	SessionID string
 	// Tokens is the token usage of the turn by model, subagents included,
-	// read from model_usage_since_last_result: the usage since the previous
-	// result event, so a turn cut before its result is counted in the next.
+	// read from model_usage_since_last_result. A turn cut before its result
+	// is not counted in the next (checked on the real agent image); its
+	// tokens come from the stream (TokensFromStream, assumption G28).
 	Tokens map[string]cost.Tokens
 	// ReportedCost is the cost Claude Code reports for the same usage, and
 	// SessionTotal its cumulative cost of the session (total_cost_usd); the
