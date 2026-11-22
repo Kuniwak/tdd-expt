@@ -84,7 +84,6 @@ type run struct {
 	// accelerated fault injection.
 	agentEnv []string
 	samples  sample.Store
-	cache    *oracle.Cache
 }
 
 type envFlags []string
@@ -203,7 +202,6 @@ func (r *run) execute() (trial.Summary, error) {
 		return trial.Summary{}, err
 	}
 	hooks := hookClock{tr: tr}
-	r.cache = oracle.NewCache()
 	cfg := trial.Config{
 		Type: r.typ, Prices: cost.Opus55,
 		Turn: spec.Run,
@@ -277,11 +275,8 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 	if err != nil {
 		return protocol.Result{}, err
 	}
-	before := r.cache.Stats()
-	result, records, err := scorer.Score(stored.Cases, k, scope, p.Call, r.cache.Judge(asks))
-	after := r.cache.Stats()
-	cacheUse := oracle.CacheStats{Hits: after.Hits - before.Hits, Misses: after.Misses - before.Misses, Entries: after.Entries}
-	if werr := writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"report": stored.Report, "result": result, "records": records, "cache": cacheUse}); werr != nil && err == nil {
+	result, records, err := scorer.Score(stored.Cases, k, scope, p.Call, asks.Judge)
+	if werr := writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"report": stored.Report, "result": result, "records": records}); werr != nil && err == nil {
 		err = werr
 	}
 	return result, err

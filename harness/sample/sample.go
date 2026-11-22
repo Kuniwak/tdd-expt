@@ -23,8 +23,7 @@ type Case struct {
 	// inputs of stage 43, printed in Style; it is nil for mutations.
 	Tree  *generator.Node
 	Style generator.Style
-	// Verdicts are the oracles' verdicts on Input, kept so that a stored
-	// sample also fills the verdict cache.
+	// Verdicts are the oracles' verdicts on Input (recorded).
 	Verdicts requirement.Verdicts
 }
 
