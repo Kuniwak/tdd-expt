@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,18 +40,29 @@ func Check(dir string) []string {
 	if len(turns) == 0 {
 		fail("no turns")
 	}
+	var reported, computed, total float64
 	for i, line := range turns {
 		var e struct {
 			Turn struct {
-				SessionID string
-				Tokens    map[string]json.RawMessage
-				Wall      int64
+				SessionID    string
+				Tokens       map[string]json.RawMessage
+				Wall         int64
+				ReportedCost float64
+				SessionTotal float64
 			}
-			Cost struct{ Time int64 }
+			Cost struct {
+				Time int64
+				Tok  float64
+			}
 		}
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			fail("turn %d: %v", i, err)
 			continue
+		}
+		reported += e.Turn.ReportedCost
+		computed += e.Cost.Tok
+		if e.Turn.SessionTotal > 0 {
+			total = e.Turn.SessionTotal
 		}
 		if e.Turn.SessionID == "" || e.Turn.Wall <= 0 || e.Cost.Time <= 0 {
 			fail("turn %d: missing session, wall time, or time cost", i)
@@ -60,6 +72,14 @@ func Check(dir string) []string {
 				fail("turn %d: tokens of model %s", i, m)
 			}
 		}
+	}
+	// Token costs are per turn: their sum equals the session's cumulative
+	// cost, and the cost computed from the price table equals the reported one.
+	if math.Abs(reported-total) > 1e-6*max(1, total) {
+		fail("per-turn reported costs sum to %.6f, but the session total is %.6f", reported, total)
+	}
+	if math.Abs(computed-reported) > 1e-6*max(1, reported) {
+		fail("token costs from the price table sum to %.6f, but Claude Code reported %.6f", computed, reported)
 	}
 	scorings, _ := filepath.Glob(filepath.Join(dir, "scoring", "*", "score.json"))
 	for _, s := range scorings {

@@ -44,9 +44,16 @@ type Spec struct {
 // Turn is the outcome of one turn.
 type Turn struct {
 	SessionID string
-	// Tokens is the token usage of the turn by model, subagents included.
+	// Tokens is the token usage of the turn by model, subagents included,
+	// read from model_usage_since_last_result: the usage since the previous
+	// result event, so a turn cut before its result is counted in the next.
 	Tokens map[string]cost.Tokens
-	Wall   time.Duration
+	// ReportedCost is the cost Claude Code reports for the same usage, and
+	// SessionTotal its cumulative cost of the session (total_cost_usd); the
+	// health check compares their sums.
+	ReportedCost float64
+	SessionTotal float64
+	Wall         time.Duration
 	// Interrupted is true when the harness interrupted a tool call that ran
 	// past ToolLimit.
 	Interrupted bool
@@ -143,17 +150,21 @@ type event struct {
 			ToolUseID string          `json:"tool_use_id"`
 		} `json:"content"`
 	} `json:"message"`
+	TotalCostUSD  float64 `json:"total_cost_usd"`
 	RateLimitInfo struct {
 		Status   string `json:"status"`
 		ResetsAt int64  `json:"resetsAt"`
 	} `json:"rate_limit_info"`
-	ModelUsage map[string]struct {
-		InputTokens          int64 `json:"inputTokens"`
-		OutputTokens         int64 `json:"outputTokens"`
-		CacheReadInputTokens int64 `json:"cacheReadInputTokens"`
-		CacheCreation5m      int64 `json:"cacheCreationEphemeral5mInputTokens"`
-		CacheCreation1h      int64 `json:"cacheCreationEphemeral1hInputTokens"`
-	} `json:"modelUsage"`
+	// UsageSinceLastResult is this turn's usage; modelUsage, which is
+	// cumulative over a resumed session, is not used.
+	UsageSinceLastResult map[string]struct {
+		InputTokens          int64   `json:"inputTokens"`
+		OutputTokens         int64   `json:"outputTokens"`
+		CacheReadInputTokens int64   `json:"cacheReadInputTokens"`
+		CacheCreation5m      int64   `json:"cacheCreationEphemeral5mInputTokens"`
+		CacheCreation1h      int64   `json:"cacheCreationEphemeral1hInputTokens"`
+		CostUSD              float64 `json:"costUSD"`
+	} `json:"model_usage_since_last_result"`
 }
 
 func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
@@ -199,8 +210,10 @@ func read(r io.Reader, transcript io.Writer, w *watch) (Turn, error) {
 				t.Error = e.TerminalReason + ": " + e.APIError
 			}
 			t.Tokens = map[string]cost.Tokens{}
-			for model, u := range e.ModelUsage {
+			t.ReportedCost, t.SessionTotal = 0, e.TotalCostUSD
+			for model, u := range e.UsageSinceLastResult {
 				t.Tokens[model] = cost.Tokens{Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheReadInputTokens, CacheWrite5m: u.CacheCreation5m, CacheWrite1h: u.CacheCreation1h}
+				t.ReportedCost += u.CostUSD
 			}
 		}
 	}
