@@ -37,3 +37,21 @@ func TestRequestInputs_shouldKeepTheRejectedInputsWhenNoneIsAccepted(t *testing.
 		t.Errorf("want the rejected input kept, got %+v", got)
 	}
 }
+
+func TestRequestInputs_shouldKeepTheInputsToRejectInAModeAtStage42(t *testing.T) {
+	// setup: stage 42 newly defines calls in a mode; most of what it newly
+	// requires is rejecting in a mode, while the inputs to accept were
+	// mostly accepted already (independent audit 3, finding 4; G31 amended).
+	cases := []sample.Case{
+		{Input: "a", Mode: requirement.ModeTS, Want: requirement.Accept},
+		{Input: "*", Mode: requirement.ModeClosure, Want: requirement.Reject},
+	}
+
+	// execute
+	got := requestInputs(42, cases)
+
+	// assert
+	if len(got) != 2 {
+		t.Errorf("want both inputs, got %+v", got)
+	}
+}

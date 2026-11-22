@@ -128,9 +128,10 @@ func (t tool) eventInputs(pair uint64, e compliance.Event) ([]input, error) {
 }
 
 // requestInputs returns S of the request of stage k from the stage's sample
-// (assumption G17). When S has inputs to accept, it keeps only those: a
-// placeholder that throws on every input must not make an implementation
-// point by agreeing on the inputs to reject (assumption G31).
+// (assumption G17). At stage 1, whose baseline is empty, it keeps only the
+// inputs to accept when there are any: a placeholder that throws on every
+// input must not make an implementation point by agreeing on the inputs to
+// reject (assumption G31).
 func requestInputs(k int, cases []sample.Case) []input {
 	var out, accept []input
 	for _, c := range cases {
@@ -145,7 +146,7 @@ func requestInputs(k int, cases []sample.Case) []input {
 			accept = append(accept, input{c.Input, c.Mode, c.Want})
 		}
 	}
-	if len(accept) > 0 {
+	if k == 1 && len(accept) > 0 {
 		return accept
 	}
 	return out
