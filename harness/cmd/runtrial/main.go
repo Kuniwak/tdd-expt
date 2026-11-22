@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -91,6 +92,26 @@ type run struct {
 	// accelerated fault injection.
 	agentEnv []string
 	samples  sample.Store
+	// exhausted is set when the work directory passed its quota.
+	exhausted bool
+}
+
+// The work directory's quota (formal-plan.md 3.6, assumption G30): a trial
+// whose work directory passes it is truncated as exhaustion by the agent's
+// work, long before the disk (about 400 GB and 30 million inodes free to the
+// containers) runs out. A typical work directory holds 70 MB in 1,300 files.
+const (
+	workQuotaKB     = 20_000_000
+	workQuotaInodes = 2_000_000
+)
+
+// noteUsage records whether a disk usage measurement passed the quota.
+func (r *run) noteUsage(u map[string]any) {
+	kb, _ := strconv.ParseInt(fmt.Sprint(u["work_kb"]), 10, 64)
+	inodes, _ := strconv.ParseInt(fmt.Sprint(u["work_inodes"]), 10, 64)
+	if kb > workQuotaKB || inodes > workQuotaInodes {
+		r.exhausted = true
+	}
 }
 
 type envFlags []string
@@ -255,7 +276,9 @@ func (r *run) execute() (trial.Summary, error) {
 			if err := r.appendJSON("turns.jsonl", e); err != nil {
 				return err
 			}
-			return r.appendJSON("usage.jsonl", r.diskUsage(tr, e.Stage))
+			u := r.diskUsage(tr, e.Stage)
+			r.noteUsage(u)
+			return r.appendJSON("usage.jsonl", u)
 		},
 	}
 	return cfg.Run()
@@ -431,10 +454,14 @@ func (r *run) remember(k int, result protocol.Result) {
 	r.prevCE, r.prevCEStage = result.Counterexample, k
 }
 
-// truncated decides truncation (formal-plan.md 1.11): the caps in the main
+// truncated decides truncation (formal-plan.md 1.11, 3.6): the work
+// directory past its quota in any phase; the caps in the main
 // experiment; otherwise the run-time limit of the phase or 100 send-backs at
 // the stage (DR-079, DR-092).
 func (r *run) truncated(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
+	if r.exhausted {
+		return true
+	}
 	if r.caps != nil {
 		return r.caps.Reached(k, spent)
 	}

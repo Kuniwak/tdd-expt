@@ -55,3 +55,37 @@ func TestLimits_shouldApplyTheCapsInTheMainExperiment(t *testing.T) {
 		t.Errorf("time left: want 15s, got %v", got)
 	}
 }
+
+func TestLimits_shouldTruncateATrialWhoseWorkDirectoryPassedItsQuota(t *testing.T) {
+	// setup: 21 GB in the work directory (plan 3.6: exhaustion by the
+	// agent's work is a truncation)
+	r := &run{phase: "pilot"}
+	r.noteUsage(map[string]any{"work_kb": "21000000", "work_inodes": "1000", "harness_kb": "1", "harness_inodes": "1"})
+
+	// assert
+	if !r.truncated(4, cost.Cost{}, time.Hour, 0) {
+		t.Errorf("want the trial truncated")
+	}
+}
+
+func TestLimits_shouldNotTruncateATrialWithinItsQuota(t *testing.T) {
+	// setup: a typical work directory (70 MB, 1,300 files)
+	r := &run{phase: "pilot"}
+	r.noteUsage(map[string]any{"work_kb": "70000", "work_inodes": "1300", "harness_kb": "1", "harness_inodes": "1"})
+
+	// assert
+	if r.truncated(4, cost.Cost{}, time.Hour, 0) {
+		t.Errorf("want the trial to go on")
+	}
+}
+
+func TestLimits_shouldTruncateATrialWithTooManyFiles(t *testing.T) {
+	// setup
+	r := &run{phase: "pilot"}
+	r.noteUsage(map[string]any{"work_kb": "70000", "work_inodes": "2000001", "harness_kb": "1", "harness_inodes": "1"})
+
+	// assert
+	if !r.truncated(4, cost.Cost{}, time.Hour, 0) {
+		t.Errorf("want the trial truncated")
+	}
+}
