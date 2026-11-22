@@ -1,6 +1,7 @@
 package testability_test
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -101,5 +102,39 @@ func TestMeasurer_shouldMeasureKnownFixtures(t *testing.T) {
 				t.Errorf("ratio: got %v", r)
 			}
 		})
+	}
+}
+
+func TestPrepare_shouldKeepOnlyTheBodyAndInstallFiles(t *testing.T) {
+	// setup
+	src := t.TempDir()
+	for _, f := range []string{"CLAUDE.md", "src/index.ts", "src/lex.ts", "src/unused.ts", "test/a.test.ts", "vitest.config.ts", "package.json", "package-lock.json", "tsconfig.json", "tsconfig.test.json", "NOTES.md", "node_modules/x/index.js"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(src, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, f), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dst := filepath.Join(t.TempDir(), "out")
+
+	// execute
+	err := testability.Prepare(src, []string{"src/index.ts", "src/lex.ts"}, dst)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	_ = filepath.WalkDir(dst, func(p string, d os.DirEntry, _ error) error {
+		if !d.IsDir() {
+			rel, _ := filepath.Rel(dst, p)
+			got = append(got, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	want := []string{"package-lock.json", "package.json", "src/index.ts", "src/lex.ts", "tsconfig.json", "tsconfig.test.json"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("want %v, got %v", want, got)
 	}
 }
