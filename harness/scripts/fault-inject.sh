@@ -6,6 +6,7 @@
 set -u
 cd "$(dirname "$0")/.."
 runs=$1 token=$2
+mkdir -p "$runs"
 export PATH="$HOME/.docker/bin:$PATH"
 bin=$(mktemp -d)/runtrial
 go build -o "$bin" ./cmd/runtrial || exit 1
