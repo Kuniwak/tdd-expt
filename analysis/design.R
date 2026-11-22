@@ -4,7 +4,7 @@
 # by C), and the pair's summary is the score at the last stage both trials
 # completed, tested by a sign test over pairs.
 #
-# Input: one data frame per trial with a row per completed stage and a column
+# Input: one data frame per trial (read_trial) with a row per completed stage and a column
 # per metric, as harness/cmd/metrics writes (design.tsv), plus the F5 columns
 # Coverage, Quality, Fragility when measured (NA otherwise).
 
@@ -48,4 +48,45 @@ sign_test <- function(scores) {
   if (length(s) == 0) return(list(n = 0, positive = 0, p = 1))
   b <- binom.test(sum(s > 0), length(s), 0.5)
   list(n = length(s), positive = sum(s > 0), p = b$p.value)
+}
+
+# The F5 rates of one trial from testability.jsonl (assumptions-goal2.md G9 to
+# G11): Coverage = branches covered / total, Quality = agreed / judged calls,
+# Fragility = broken / passing tests. The last line of a stage wins; a rate
+# without a measurement or a denominator is NA.
+f5_rates <- function(path) {
+  empty <- data.frame(stage = integer(), Coverage = numeric(), Quality = numeric(), Fragility = numeric())
+  if (!file.exists(path)) return(empty)
+  rows <- lapply(readLines(path), jsonlite::fromJSON)
+  if (length(rows) == 0) return(empty)
+  rate <- function(r, num, den) {
+    n <- r[[num]] %||% NA; d <- r[[den]] %||% NA
+    if (is.na(n) || is.na(d) || d == 0) NA_real_ else n / d
+  }
+  out <- do.call(rbind, lapply(rows, function(r) data.frame(
+    stage = as.integer(r$stage),
+    Coverage = if (isTRUE(r$coverage_observed)) rate(r, "branches_covered", "branches_total") else NA_real_,
+    Quality = rate(r, "quality_agreed", "quality_judged"),
+    Fragility = rate(r, "fragile_broken", "fragile_passing"))))
+  out[!duplicated(out$stage, fromLast = TRUE), ]
+}
+
+# One trial's rows for stage_score: design.tsv of harness/cmd/metrics with
+# the F5 columns joined by stage.
+read_trial <- function(dir) {
+  d <- read.delim(file.path(dir, "design.tsv"), na.strings = "NA")
+  d$stage <- as.integer(d$stage)
+  m <- merge(d, f5_rates(file.path(dir, "testability.jsonl")), by = "stage", all.x = TRUE)
+  m[order(m$stage), ]
+}
+
+# The pair scores of the accepted pairs of a runs directory (done.txt lines
+# "<pair> <type> <attempt>").
+pair_scores <- function(runs) {
+  done <- read.table(file.path(runs, "done.txt"), col.names = c("pair", "type", "attempt"), colClasses = "character")
+  done$score <- vapply(seq_len(nrow(done)), function(i) {
+    dir <- file.path(runs, paste0("pair", done$pair[i]), done$attempt[i])
+    pair_score(read_trial(file.path(dir, "T")), read_trial(file.path(dir, "C")))
+  }, numeric(1))
+  done[, c("pair", "type", "score")]
 }
