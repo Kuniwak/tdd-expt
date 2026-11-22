@@ -178,26 +178,31 @@ func TestDraw_shouldDrawNoInvalidInputAfterNMaxAttempts(t *testing.T) {
 	// setup: nothing is kept in the first N_max = 10000 attempts (one
 	// judgment each). Afterwards every other judgment accepts a typo-free
 	// input, so a mutation of an accepted base is rejected by all.
-	asks := phased(10000, func(i int, s string) bool {
-		ok, _ := typoSensitive()[0](s)
-		return i%2 == 1 && ok
-	})
+	// One more attempt would keep an invalid input only if it draws the
+	// invalid category and a typo-free base (about 1 seed in 6), so 40 seeds
+	// are tried; which seeds do so changes with the generator's draws.
+	for seed := uint64(1); seed <= 40; seed++ {
+		asks := phased(10000, func(i int, s string) bool {
+			ok, _ := typoSensitive()[0](s)
+			return i%2 == 1 && ok
+		})
 
-	// execute
-	cases, rep, err := sample.Draw(rand.New(rand.NewPCG(1, 1)), 5, protocol.PerTurn, asks)
+		// execute
+		cases, rep, err := sample.Draw(rand.New(rand.NewPCG(seed, 1)), 5, protocol.PerTurn, asks)
 
-	// assert: the 25 invalid slots are filled with valid inputs
-	if err != nil {
-		t.Fatal(err)
-	}
-	reject := 0
-	for _, c := range cases {
-		if c.Want == requirement.Reject {
-			reject++
+		// assert: the 25 invalid slots are filled with valid inputs
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if len(cases) != 100 || reject != 0 || rep.Filled != 25 {
-		t.Errorf("want 100 valid cases with 25 filled, got %d cases with %d invalid and %d filled", len(cases), reject, rep.Filled)
+		reject := 0
+		for _, c := range cases {
+			if c.Want == requirement.Reject {
+				reject++
+			}
+		}
+		if len(cases) != 100 || reject != 0 || rep.Filled != 25 {
+			t.Errorf("seed %d: want 100 valid cases with 25 filled, got %d cases with %d invalid and %d filled", seed, len(cases), reject, rep.Filled)
+		}
 	}
 }
 
