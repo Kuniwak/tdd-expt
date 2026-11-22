@@ -38,7 +38,7 @@ func main() {
 	group := flag.String("group", "", "T or C")
 	typ := flag.String("type", "", "request type: a, b, or c")
 	pair := flag.Uint64("pair", 0, "pair number; seeds the samples of both trials of the pair")
-	phase := flag.String("phase", "", "survey, shakedown, pilot, or main")
+	phase := flag.String("phase", "", "survey, shakedown, pilot, calibration, or main")
 	record := flag.String("record", "", "directory to record the trial in (must not exist)")
 	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	harness := flag.String("harness", ".", "harness module directory")
@@ -108,6 +108,9 @@ func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness st
 	case "survey":
 		// The survey of test frameworks runs stage 1 only (DR-091).
 		r.lastStage = 1
+	case "calibration":
+		// Calibration trials run every stage without cost caps (DR-092).
+		r.lastStage = stage.Count
 	case "shakedown":
 		r.lastStage = 3
 	case "pilot":
@@ -115,7 +118,7 @@ func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness st
 	case "main":
 		return nil, fmt.Errorf("-phase main needs the caps from the pilot, which are not set yet")
 	default:
-		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, or main")
+		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, calibration, or main")
 	}
 	if record == "" || tokenFile == "" {
 		return nil, fmt.Errorf("-record and -token-file are required")
@@ -363,4 +366,16 @@ func (r *run) diskUsage(tr *env.Trial, k int) map[string]any {
 		u["work_kb"], u["harness_kb"], u["work_inodes"], u["harness_inodes"] = f[0], f[1], f[2], f[3]
 	}
 	return u
+}
+
+// calibrationRunLimit stops a calibration trial, which has no cost caps
+// (DR-092).
+const calibrationRunLimit = 72 * time.Hour
+
+// runLimit is the run time at which a trial without cost caps stops.
+func (r *run) runLimit() time.Duration {
+	if r.phase == "calibration" {
+		return calibrationRunLimit
+	}
+	return cost.PilotRunLimit
 }
