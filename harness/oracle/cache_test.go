@@ -24,6 +24,9 @@ func TestCache_shouldAskEachInputOnce(t *testing.T) {
 	second, _ := judge("new")
 
 	// assert
+	if st := cache.Stats(); st != (oracle.CacheStats{Hits: 2, Misses: 1, Entries: 2}) {
+		t.Errorf("want 2 hits, 1 miss, 2 entries, got %+v", st)
+	}
 	if seen != (requirement.Verdicts{stage.TypeScript: true}) || first != second || calls != 1 {
 		t.Errorf("want the stored verdict and one call for the new input, got %v, %v, %v after %d calls", seen, first, second, calls)
 	}

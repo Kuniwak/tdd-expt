@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"hash/fnv"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +42,7 @@ func main() {
 	record := flag.String("record", "", "directory to record the trial in (must not exist)")
 	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	harness := flag.String("harness", ".", "harness module directory")
+	samples := flag.String("samples", "", "directory of samples drawn in advance (optional; missing samples are drawn)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
@@ -53,6 +52,7 @@ func main() {
 		os.Exit(1)
 	}
 	r.agentEnv = agentEnv
+	r.samples = sample.Store{Dir: *samples}
 	sum, err := r.execute()
 	if werr := r.writeJSON("summary.json", map[string]any{"summary": sum, "error": errString(err)}); werr != nil && err == nil {
 		err = werr
@@ -83,6 +83,8 @@ type run struct {
 	// agentEnv holds extra environment for Claude Code; empty except in
 	// accelerated fault injection.
 	agentEnv []string
+	samples  sample.Store
+	cache    *oracle.Cache
 }
 
 type envFlags []string
@@ -201,6 +203,7 @@ func (r *run) execute() (trial.Summary, error) {
 		return trial.Summary{}, err
 	}
 	hooks := hookClock{tr: tr}
+	r.cache = oracle.NewCache()
 	cfg := trial.Config{
 		Type: r.typ, Prices: cost.Opus55,
 		Turn: spec.Run,
@@ -241,14 +244,6 @@ func readDomains(path string) []string {
 	return out
 }
 
-// seed derives the sample seed from (pair, stage, scoring count), the same for
-// both trials of a pair (formal-plan.md 1.5).
-func seed(pair uint64, k, n int) (uint64, uint64) {
-	h := fnv.New64a()
-	fmt.Fprintf(h, "%d/%d/%d", pair, k, n)
-	return h.Sum64(), pair
-}
-
 func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope, n int) (protocol.Result, error) {
 	dir := r.path(fmt.Sprintf("scoring/%02d-%03d", k, n))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -278,13 +273,15 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 		return protocol.Result{}, fmt.Errorf("scoring container: %w", err)
 	}
 	defer p.Close()
-	s1, s2 := seed(r.pair, k, n)
-	cases, rep, err := sample.Draw(rand.New(rand.NewPCG(s1, s2)), k, scope, asks)
+	stored, err := r.samples.Get(sample.Key{Pair: r.pair, Stage: k, N: n}, scope, asks)
 	if err != nil {
 		return protocol.Result{}, err
 	}
-	result, records, err := scorer.Score(cases, k, scope, p.Call, asks.Judge)
-	if werr := writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"report": rep, "result": result, "records": records}); werr != nil && err == nil {
+	before := r.cache.Stats()
+	result, records, err := scorer.Score(stored.Cases, k, scope, p.Call, r.cache.Judge(asks))
+	after := r.cache.Stats()
+	cacheUse := oracle.CacheStats{Hits: after.Hits - before.Hits, Misses: after.Misses - before.Misses, Entries: after.Entries}
+	if werr := writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"report": stored.Report, "result": result, "records": records, "cache": cacheUse}); werr != nil && err == nil {
 		err = werr
 	}
 	return result, err

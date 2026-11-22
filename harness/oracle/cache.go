@@ -12,6 +12,22 @@ import (
 type Cache struct {
 	mu       sync.Mutex
 	verdicts map[string]requirement.Verdicts
+	hits     int
+	misses   int
+}
+
+// CacheStats counts the answers from the cache and the questions to the oracles.
+type CacheStats struct {
+	Hits    int
+	Misses  int
+	Entries int
+}
+
+// Stats returns the counts so far.
+func (c *Cache) Stats() CacheStats {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return CacheStats{Hits: c.hits, Misses: c.misses, Entries: len(c.verdicts)}
 }
 
 // NewCache returns an empty cache.
@@ -32,6 +48,11 @@ func (c *Cache) Judge(asks Asks) func(string) (requirement.Verdicts, error) {
 	return func(input string) (requirement.Verdicts, error) {
 		c.mu.Lock()
 		v, ok := c.verdicts[input]
+		if ok {
+			c.hits++
+		} else {
+			c.misses++
+		}
 		c.mu.Unlock()
 		if ok {
 			return v, nil
