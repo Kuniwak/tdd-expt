@@ -177,3 +177,21 @@ func TestRunLimited_shouldNotStopBelowTheLimit(t *testing.T) {
 		t.Errorf("want a completed turn, got %+v (%v)", got, err)
 	}
 }
+
+func TestRunLimited_shouldKeepTheStreamUsageWhenNoResultArrives(t *testing.T) {
+	// setup: the "spend" stub exits on SIGINT without a result event.
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+	spec.Prices = cost.Opus55
+
+	// execute
+	got, err := spec.RunLimited("", "spend", time.Minute, 30)
+
+	// assert: two distinct messages of 1,000,000 output tokens each
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.TokensFromStream || got.Tokens["claude-opus-5-5"].Output != 2000000 {
+		t.Errorf("want 2,000,000 output tokens from the stream, got %+v (from stream %v)", got.Tokens, got.TokensFromStream)
+	}
+}

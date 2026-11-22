@@ -85,3 +85,16 @@ func TestCheck_shouldFailWhenTheReportedCostsMissTheSessionTotal(t *testing.T) {
 		t.Errorf("want one session-total failure, got %v", failed)
 	}
 }
+
+func TestCheck_shouldNotCompareCostsWhenATurnHasTokensFromTheStream(t *testing.T) {
+	// setup: a turn killed at its time cap has no reported cost
+	killed := `{"Turn":{"SessionID":"s","Tokens":{"claude-opus-5-5":{}},"Wall":1000,"ReportedCost":0,"SessionTotal":0,"Stopped":true,"TokensFromStream":true},"Cost":{"Time":1000,"Tok":0.3}}`
+
+	// execute
+	failed := health.Check(record(t, completedTurn, killed))
+
+	// assert
+	if len(failed) != 0 {
+		t.Errorf("want no failures, got %v", failed)
+	}
+}

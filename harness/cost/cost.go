@@ -226,3 +226,9 @@ func FitTime(medians map[int]time.Duration) Extrapolation {
 	}
 	return Fit(seconds)
 }
+
+// Add returns the sum of two token counts.
+func (t Tokens) Add(u Tokens) Tokens {
+	return Tokens{Input: t.Input + u.Input, Output: t.Output + u.Output, CacheRead: t.CacheRead + u.CacheRead,
+		CacheWrite5m: t.CacheWrite5m + u.CacheWrite5m, CacheWrite1h: t.CacheWrite1h + u.CacheWrite1h}
+}

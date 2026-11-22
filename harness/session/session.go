@@ -69,6 +69,9 @@ type Turn struct {
 	Stopped bool
 	// TokenCapped is true when RunLimited stopped the turn at its token limit.
 	TokenCapped bool
+	// TokensFromStream is true when the turn ended without a result event
+	// and Tokens sums the usage of the API calls the stream reported.
+	TokensFromStream bool
 	// Error describes why Claude Code ended the turn with an error, as
 	// "<terminal reason>: <API error>", or is empty.
 	Error string
@@ -135,6 +138,16 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 	})
 	turn, readErr := read(stdout, s.Transcript, &w, b)
 	turn.TokenCapped = b.capped
+	if turn.Tokens == nil && len(b.seen) > 0 {
+		// Killed before the result event: the usage of the API calls the
+		// stream reported is the best record of the turn's tokens.
+		var sum cost.Tokens
+		for _, u := range b.seen {
+			sum = sum.Add(u)
+		}
+		turn.Tokens = map[string]cost.Tokens{s.Model: sum}
+		turn.TokensFromStream = true
+	}
 	deadline.Stop()
 	stop()
 	stoppedMu.Lock()
