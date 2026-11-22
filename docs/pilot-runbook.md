@@ -6,19 +6,21 @@
 ## 準備（1 回だけ）
 
 1. Docker Desktop のメモリの上限を 4 GB 程度にし、Docker Desktop を再起動する。
-2. イメージを作る：`harness/env/build.sh`
+2. イメージを作る：`harness/env/build.sh`（エージェント）と `docker build -t tdd-expt-analysis:latest analysis/image`（解析）。
 3. オラクルを用意する：`harness/oracle/setup.sh`
 4. 単体テストと結合テストを通す：`cd harness && go test ./...`
 5. 標本を前もって作る（組 1〜14、段階 1〜5、各段階 10 回分。組 11〜14 は欠測を補う組の分、G33）：
    `go run ./cmd/pregen -dir ../runs/samples -first-pair 1 -last-pair 14 -last-stage 5 -scorings 10 -phase pilot`
+6. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。
+7. 凍結したコミットで動かす：`git checkout pilot-freeze`（`runs/` は git の外にあるので、標本はそのまま残る）。
 
 ## 盲検の規則（計画 3.1）
 
-予備実験では、群ごとの結果（コスト、遵守、設計の指標、テストのしやすさ）を見ない。見てよいのは、`cmd/delta` の Δ と判定、両群をまとめた量、ハーネスの健全さに関わる量だけである。
+予備実験では、群ごとの結果（コスト、設計の指標、テストのしやすさ）を見ない。見てよいのは、`cmd/delta` の出力（群ごとの実施率 φ、Δ、判定。計画 3.1 が許す遵守の量）、両群をまとめた量、ハーネスの健全さに関わる量だけである。
 これまでの破れ（`docs/blinding-log.md`）から、次を守る。
 - 試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数（`-group`）を表示しない。
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
-- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`summary.json`、`compliance.json`）を開かない。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`framework-survey.mjs`）を使う。
+- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`summary.json`、`compliance.json`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`framework-survey.mjs`）を使う。
 破れたら `docs/blinding-log.md` に記録する。
 
 ## 実行
@@ -55,14 +57,20 @@ caffeinate -dims scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファ
 ```sh
 go run ./cmd/compliance -harness . ../runs/pilot     # 遵守（各記録の compliance.json）。ρ+ と ρ- の両方
 go run ./cmd/delta ../runs/pilot                     # 最初の 5 組で φ と Δ（二通り）と判定。延長した後は -extended で最初の 10 組
-go run ./cmd/observe ../runs/pilot                   # 文脈の長さ、自動要約、記録用の細工への言及（両群をまとめて）
+go run ./cmd/observe ../runs/pilot                   # 計画 3.3 の観測（両群をまとめて）：文脈の長さ、自動要約、記録用の細工への言及、拒否された npm の取得、hook の時間、介入と利用上限、parse の時間、作業ディレクトリの最大
 ```
+
+オラクルのホストの版が凍結の記録（`docs/freeze.md`）と同じかを、群のラベルなしで確かめる（G41）：`cat ../runs/pilot/pair*/attempt*/?/host-versions.json | sort -u`。違っていれば利用者に伝える。
+
+`cmd/compliance` がある記録で失敗したら、`cmd/delta` を動かす前に G42 に従う（ハーネスの欠陥なら直してやり直し、記録が壊れていればその組を欠測にして次の番号で補う）。
 
 判定の規則は `cmd/delta` が実装しており、その出力の「decision」に従う。規則は次のとおり（計画 2.5、DR-082、DR-097、G21、G33）。
 - **5 組の後**：Δ+ と Δ- のどちらかが 0.4 を超えれば本実験に進む。両方が 0.0 未満なら進まない。それ以外なら、組を足して受け入れた組を 10 組にし、10 組で判定する。足すときは、まだ使っていない次の番号から `scripts/pairs.sh pilot <次の番号> <次の番号 + 不足の数 - 1> …` で動かす（欠測が出たら、さらに次の番号で補う）。
 - 一方の群のすべての試行が判定できないときは、`cmd/delta` は判定を出さない（undecidable）。利用者に諮る（G38）。
 - **10 組の後**：Δ+ と Δ- のどちらかが 0.2 以上なら本実験に進む。そうでなければ進まない。
 - Δ は、受け入れた組を番号の順に並べた最初の 5 組（10 組）で求める。判定できない試行（DR-099）は分母から除き、群別の件数を記録する。閾値は変えない。
+
+判定が「進まない」なら、本実験は行わない。次の節のテストフレームワークの数え直しと、`cmd/observe` の観測を報告して終える。上限、組の数、MDE、設計の指標とテストのしやすさの計測は行わない（G42）。
 
 ## テストフレームワークとテストの書き方の数え直し（DR-091、DR-098）
 
@@ -126,6 +134,7 @@ cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs:ro -e
 ```
 
 群を 0 にしてばらつきを推定するので、群の効果は出ない。
+`<|P|>` を 10 にしてもう一度動かし、両方の MDE を報告する。`cmd/paircount` の |P| は多めに出るからである（G40）。
 
 ## 本実験の開始
 
