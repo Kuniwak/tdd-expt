@@ -1,5 +1,6 @@
 #!/bin/sh
-# PostToolUse hook: snapshots the working directory into a git repository
+# PostToolUse and PostToolUseFailure hook (a failed command may still change
+# files): snapshots the working directory into a git repository
 # outside it, once per tool call (formal-plan.md 3.6), and records how long
 # the hook took so that the harness can subtract it from the time cost (1.10).
 start=$(date +%s%N)

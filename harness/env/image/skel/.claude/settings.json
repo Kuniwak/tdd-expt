@@ -5,7 +5,23 @@
     "PostToolUse": [
       {
         "matcher": "*",
-        "hooks": [{ "type": "command", "command": "/usr/local/lib/harness/snapshot.sh" }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/lib/harness/snapshot.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/lib/harness/snapshot.sh"
+          }
+        ]
       }
     ]
   }
