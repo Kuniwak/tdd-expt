@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -203,9 +204,29 @@ func Trial(rec, image, script string) ([]Row, error) {
 		}
 		c := ChangeValues(prev, statics[i], oldLines, changes, history)
 		v.TouchedFiles, v.TouchedFunctions, v.Rework, v.CoChange = c.TouchedFiles, c.TouchedFunctions, c.Rework, c.CoChange
+		v.TouchedFunctionShare, v.NewFunctionLines = c.TouchedFunctionShare, c.NewFunctionLines
 		history = append(history, c.Touched)
 		rows = append(rows, Row{Stage: k, Values: v})
 		prev, prevDir = statics[i], dirs[i]
 	}
+	Growth(rows)
 	return rows, nil
+}
+
+// Growth sets McCabeMaxGrowth and McCabeMaxGrowthPos of rows in stage order
+// (audit 2). An undefined McCabeMax (no functions) counts as 0. The plain
+// sum of the steps would only repeat McCabeMax, so the cumulative value sums
+// the rises: it keeps the growth of a function that was later split.
+func Growth(rows []Row) {
+	prev, rises := 0.0, 0.0
+	for i := range rows {
+		m := rows[i].McCabeMax
+		if math.IsNaN(m) {
+			m = 0
+		}
+		step := m - prev
+		rises += max(step, 0)
+		rows[i].McCabeMaxGrowth, rows[i].McCabeMaxGrowthPos = step, rises
+		prev = m
+	}
 }

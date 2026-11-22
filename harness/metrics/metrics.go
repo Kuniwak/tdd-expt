@@ -68,6 +68,12 @@ type Values struct {
 	RegexStructural, RegexMaxChars float64
 	// F2
 	TouchedFiles, TouchedFunctions, Rework, CoChange, PropagationCost float64
+	// TouchedFunctionShare (audit 7) as ChangeMetrics has it.
+	TouchedFunctionShare float64
+	// McCabeMaxGrowth is McCabeMax minus that of the previous stage end (0
+	// before the first), and McCabeMaxGrowthPos the sum of its positive values
+	// up to this stage (audit 2). See Growth.
+	McCabeMaxGrowth, McCabeMaxGrowthPos float64
 	// F3
 	Duplication float64
 	// F4
@@ -81,6 +87,8 @@ type Values struct {
 	// SelfRecursion the number of named functions calling themselves outside
 	// such a component (audit 4).
 	MutualRecursionMax, SelfRecursion float64
+	// NewFunctionLines (audit 5) as ChangeMetrics has it.
+	NewFunctionLines float64
 }
 
 // StaticValues computes F1, F3, F4 and the propagation cost of F2.
@@ -243,6 +251,15 @@ type Change struct {
 // ChangeMetrics are the F2 metrics of one stage measured on its diff.
 type ChangeMetrics struct {
 	TouchedFiles, TouchedFunctions, Rework, CoChange float64
+	// TouchedFunctionShare is TouchedFunctions over the functions of the old
+	// and the new version, both counted as TouchedFunctions counts them (by
+	// file and name) (audit 7).
+	TouchedFunctionShare float64
+	// NewFunctionLines is the share of the added lines inside named
+	// functions whose innermost named function is new at this stage (its file
+	// and name were not in the old version). Undefined at the first stage
+	// and without such lines (audit 5).
+	NewFunctionLines float64
 	// Touched is the set of body files the stage changed.
 	Touched []string
 }
@@ -291,7 +308,65 @@ func ChangeValues(old, cur Static, oldLines map[string]int, changes []Change, hi
 		rework = float64(removed) / float64(total)
 	}
 	return ChangeMetrics{TouchedFiles: float64(len(touched)), TouchedFunctions: float64(len(fnTouched)), Rework: rework,
-		CoChange: CoChange(cur, append(history, touched)), Touched: touched}
+		CoChange: CoChange(cur, append(history, touched)), Touched: touched,
+		TouchedFunctionShare: touchedShare(len(fnTouched), oldFns, curFns), NewFunctionLines: newFunctionLines(old, curFns, changes)}
+}
+
+func touchedShare(touched int, oldFns, curFns map[string][]Function) float64 {
+	keys := map[string]bool{}
+	for _, fns := range []map[string][]Function{oldFns, curFns} {
+		for path, list := range fns {
+			for _, fn := range list {
+				keys[path+"\x00"+fn.Name] = true
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return math.NaN()
+	}
+	return float64(touched) / float64(len(keys))
+}
+
+func newFunctionLines(old Static, curFns map[string][]Function, changes []Change) float64 {
+	if len(old.Files) == 0 {
+		return math.NaN()
+	}
+	existed := map[string]bool{}
+	for _, f := range old.Files {
+		for _, fn := range f.Functions {
+			existed[f.Path+"\x00"+fn.Name] = true
+		}
+	}
+	inNew, inside := 0, 0
+	for _, c := range changes {
+		for _, l := range c.Added {
+			fn, ok := innermostNamed(curFns[c.Path], l)
+			if !ok {
+				continue
+			}
+			inside++
+			if !existed[c.Path+"\x00"+fn.Name] {
+				inNew++
+			}
+		}
+	}
+	if inside == 0 {
+		return math.NaN()
+	}
+	return float64(inNew) / float64(inside)
+}
+
+// innermostNamed returns the named function with the shortest range that
+// contains the line.
+func innermostNamed(fns []Function, line int) (Function, bool) {
+	var best Function
+	found := false
+	for _, fn := range fns {
+		if named(fn) && fn.Start <= line && line <= fn.End && (!found || fn.End-fn.Start < best.End-best.Start) {
+			best, found = fn, true
+		}
+	}
+	return best, found
 }
 
 // functionsByFile lists the functions of each body file; a file without

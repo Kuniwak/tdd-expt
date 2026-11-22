@@ -122,3 +122,56 @@ func TestStaticValues_shouldSumStructuralRegexesAndTakeTheLongest(t *testing.T) 
 		t.Errorf("want 3 structural and longest 30, got %v and %v", v.RegexStructural, v.RegexMaxChars)
 	}
 }
+
+func TestChangeValues_shouldMeasureTheShareOfTouchedFunctionsAndOfLinesInNewFunctions(t *testing.T) {
+	// setup: g grows by lines 7-8 and the new h takes lines 9-12 (with a
+	// callback at 10-11, which belongs to h); line 13 is outside functions.
+	fn := func(name string, start, end int) metrics.Function {
+		return metrics.Function{Name: name, Start: start, End: end}
+	}
+	old := metrics.Static{Files: []metrics.File{file("a.ts", []metrics.Function{fn("f", 1, 3), fn("g", 4, 6), fn("<anonymous>", 5, 5)})}}
+	cur := metrics.Static{Files: []metrics.File{file("a.ts", []metrics.Function{fn("f", 1, 3), fn("g", 4, 8), fn("<anonymous>", 5, 5), fn("h", 9, 12), fn("<anonymous>", 10, 11)})}}
+	changes := []metrics.Change{{Path: "a.ts", Added: []int{7, 8, 9, 10, 11, 12, 13}}}
+
+	// execute
+	got := metrics.ChangeValues(old, cur, map[string]int{"a.ts": 6}, changes, nil)
+
+	// assert
+	if got.TouchedFunctionShare != 3.0/4 {
+		t.Errorf("touched share: want 3/4 (g, h and the anonymous functions of the keys f, g, h, anonymous), got %v", got.TouchedFunctionShare)
+	}
+	if math.Abs(got.NewFunctionLines-4.0/6) > 1e-12 {
+		t.Errorf("lines in new functions: want 4/6, got %v", got.NewFunctionLines)
+	}
+}
+
+func TestChangeValues_shouldLeaveTheShareOfLinesInNewFunctionsUndefinedAtTheFirstStage(t *testing.T) {
+	// setup
+	cur := metrics.Static{Files: []metrics.File{file("a.ts", []metrics.Function{{Name: "f", Start: 1, End: 3}})}}
+
+	// execute
+	got := metrics.ChangeValues(metrics.Static{}, cur, nil, []metrics.Change{{Path: "a.ts", Added: []int{1, 2, 3}}}, nil)
+
+	// assert
+	if !math.IsNaN(got.NewFunctionLines) {
+		t.Errorf("want NaN, got %v", got.NewFunctionLines)
+	}
+}
+
+func TestGrowth_shouldTakeTheStepOfTheLargestFunctionAndSumItsRises(t *testing.T) {
+	// setup: McCabeMax 3, 9, undefined (no functions, taken as 0), 5
+	rows := []metrics.Row{{Stage: 1}, {Stage: 2}, {Stage: 3}, {Stage: 4}}
+	for i, m := range []float64{3, 9, math.NaN(), 5} {
+		rows[i].McCabeMax = m
+	}
+
+	// execute
+	metrics.Growth(rows)
+
+	// assert
+	for i, w := range [][2]float64{{3, 3}, {6, 9}, {-9, 9}, {5, 14}} {
+		if rows[i].McCabeMaxGrowth != w[0] || rows[i].McCabeMaxGrowthPos != w[1] {
+			t.Errorf("stage %d: want step %v and rises %v, got %v and %v", i+1, w[0], w[1], rows[i].McCabeMaxGrowth, rows[i].McCabeMaxGrowthPos)
+		}
+	}
+}
