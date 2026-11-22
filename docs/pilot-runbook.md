@@ -44,11 +44,38 @@ caffeinate -dims scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファ
 
 試行の間は、ホストで重い処理を動かさない（A20）。
 
+### ホストのメモリの監視（G45）
+
+`pairs.sh` は、動いている間 `scripts/hostmon.sh` を動かし、ホストと Docker のメモリの状態を `../runs/pilot/hostmon/` に記録する（`mem.tsv` は 10 秒おき、`oom.tsv` は Docker の oom と die のイベント）。終わるときに止まる。手で起動する必要はない。
+監視の失敗は `hostmon/hostmon.err` に出る。監視が落ちても試行は止まらない。
+
+`pairs.sh` を動かしてから 1 分ほど後に、動いていることを群のラベルなしで確かめる。
+
+```sh
+pgrep -f scripts/hostmon.sh | wc -l               # 1 以上
+tail -n 3 ../runs/pilot/hostmon/mem.tsv | cut -f1-2  # 時刻が 10 秒おきに増える
+cat ../runs/pilot/hostmon/hostmon.err              # 空
+```
+
+`mem.tsv` と `oom.tsv` は、コンテナの名前、イメージ、ID を含まないので、開いてよい。
+試行が動いていない間の状態を記録したいときは、手で `bash scripts/hostmon.sh <出力のディレクトリ>` を動かし、Ctrl-C で止める。
+macOS のメモリ不足の警告が出たら、時刻を記録する（G44）。
+
 ## 各組の後
 
 `pairs.sh` が、組ごとに故障の分類と健全性チェックを行い、どちらかでハーネス側の故障があればその組をやり直す。
 健全性チェックの注記（NOTE 行：Opus 以外のモデルのトークン、正しい入力での補充）はやり直しにならない（G30）。
 ログには、故障の分類を群のラベルなしで出す。
+
+ホストのメモリの状態を、組の試行ごとにまとめる（G45）。試行が動いている間でも動かしてよい。
+
+```sh
+go run ./cmd/hostmon-report ../runs/pilot
+```
+
+1 行が 1 つの試行（`pair`、`attempt`）で、区間（試行のディレクトリが作られてから `pairs.log` の行まで）、圧迫の段階が 2 以上の秒数（`pressure2_s`）、swap の最大、Swapins の最大の速さと 1,000 ページ/秒以上が続いた最長の秒数、oom と die の件数、仮想マシンの PID の変化、/ の空きの最小、記録の抜けの秒数（`gap_s`）を出す。
+`exceeded` の列は、G45 の基準を超えたもの（`pressure`、`swapins`、`vm-pid`、`oom`、`disk`）を示す。超えた組の扱いは利用者の決定を待つので、組をやり直したり外したりせず、利用者に伝える。`gap_s` が大きい組も、監視が止まっていたとして伝える。
+出力は群のラベルを含まない。
 
 ## 受け入れた組が 5 組（と 10 組）になった後の判定
 
