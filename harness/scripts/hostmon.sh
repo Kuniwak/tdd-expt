@@ -1,7 +1,10 @@
 #!/bin/bash
 # Records the memory of the host and of Docker's virtual machine while pairs
 # run (assumptions-goal2.md G45). It appends rows to <out dir>/mem.tsv every
-# 10 seconds and Docker's oom and die events to <out dir>/oom.tsv.
+# 10 seconds and Docker's oom and die events to <out dir>/oom.tsv. Every row
+# has the memory of the running containers and the memory of Docker's virtual
+# machine, read once at the start; every sixth row also has the footprint of
+# the virtual machine and the free space of /.
 # It never records the names, images, labels, IDs or command lines of
 # containers: the names carry the group labels (formal-plan.md 3.1).
 # It ends on SIGTERM or SIGINT, or when the process HOSTMON_PARENT ends, and
@@ -14,10 +17,12 @@ out=$1
 interval=${HOSTMON_INTERVAL:-10}
 slow_every=${HOSTMON_SLOW_EVERY:-6}
 parent=${HOSTMON_PARENT:-}
-export PATH="$HOME/.docker/bin:$PATH"
+# Docker's directory goes after the PATH, so that a docker earlier on the PATH
+# (the tests' stub) is used; pairs.sh puts Docker's first.
+export PATH="$PATH:$HOME/.docker/bin"
 mkdir -p "$out" || exit 1
 mem="$out/mem.tsv" events="$out/oom.tsv"
-[ -s "$mem" ] || printf 'epoch\tpressure_level\tmemorystatus_level\tswap_used_mb\tswap_total_mb\tcompressor_pages\tswapins\tswapouts\tpageouts\tvm_pid\tvm_rss_kb\tjava\truby\tnode\tvm_footprint_kb\tdocker_mem_mib\troot_free_kb\n' > "$mem"
+[ -s "$mem" ] || printf 'epoch\tpressure_level\tmemorystatus_level\tswap_used_mb\tswap_total_mb\tcompressor_pages\tswapins\tswapouts\tpageouts\tvm_pid\tvm_rss_kb\tjava\truby\tnode\tvm_footprint_kb\tdocker_mem_mib\troot_free_kb\tvm_mem_total_mib\n' > "$mem"
 [ -s "$events" ] || printf 'epoch\tevent\texit_code\n' > "$events"
 
 events_pid=
@@ -71,20 +76,20 @@ docker_mem() {
   fi
 }
 
-# slow_values <vm pid> prints the footprint of the virtual machine (KB), the
-# memory of the running containers (MiB) and the free space of / (KB). A value
-# that cannot be read is left empty.
-slow_values() {
-  local vm=$1 footprint=
-  if [ -n "$vm" ]; then
-    # zsh [61161]: 64-bit    Footprint: 1888 KB (16384 bytes per page)
-    footprint=$(bounded 20 footprint -p "$vm" 2>/dev/null | awk '
-      /Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) }
-        m = (u == "B") ? 1 / 1024 : (u == "KB") ? 1 : (u == "MB") ? 1024 : (u == "GB") ? 1048576 : -1
-        if (m > 0) printf "%d", v * m; exit }')
-  fi
-  printf '%s\t%s\t%s' "$footprint" "$(docker_mem)" "$(df -k / | awk 'NR == 2 { print $4 }')"
+# footprint_kb <vm pid> prints the footprint of the virtual machine (KB), or
+# nothing when it cannot be read.
+footprint_kb() {
+  [ -n "$1" ] || return 0
+  # zsh [61161]: 64-bit    Footprint: 1888 KB (16384 bytes per page)
+  bounded 20 footprint -p "$1" 2>/dev/null | awk '
+    /Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) }
+      m = (u == "B") ? 1 / 1024 : (u == "KB") ? 1 : (u == "MB") ? 1024 : (u == "GB") ? 1048576 : -1
+      if (m > 0) printf "%d", v * m; exit }'
 }
+
+# The memory of Docker's virtual machine (MiB), read once; empty when it
+# cannot be read.
+vm_mem_total=$(bounded 30 docker info --format '{{.MemTotal}}' 2>/dev/null | awk '$1 ~ /^[0-9]+$/ { printf "%.1f", $1 / 1048576 }')
 
 row=0
 next=$(date +%s)
@@ -92,12 +97,12 @@ while :; do
   if [ -n "$parent" ] && ! kill -0 "$parent" 2>/dev/null; then stop; fi
   if [ -z "$events_pid" ] || ! kill -0 "$events_pid" 2>/dev/null; then start_events; fi
   fast=$(fast_values)
+  footprint= root_free=
   if [ $((row % slow_every)) -eq 0 ]; then
-    slow=$(slow_values "$(printf '%s' "$fast" | cut -f9)")
-  else
-    slow=$(printf '\t\t')
+    footprint=$(footprint_kb "$(printf '%s' "$fast" | cut -f9)")
+    root_free=$(df -k / | awk 'NR == 2 { print $4 }')
   fi
-  printf '%s\t%s\t%s\n' "$(date +%s)" "$fast" "$slow" >> "$mem"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$fast" "$footprint" "$(docker_mem)" "$root_free" "$vm_mem_total" >> "$mem"
   row=$((row + 1))
   next=$((next + interval))
   wait_for=$((next - $(date +%s)))

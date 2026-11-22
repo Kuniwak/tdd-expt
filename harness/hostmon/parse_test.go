@@ -11,8 +11,8 @@ import (
 func TestParseMem_shouldReadTheColumnsTheReportUsesAndLeaveEmptyValuesAbsent(t *testing.T) {
 	// setup: a fast row and a slow row of hostmon.sh.
 	in := memHeader + "\n" +
-		"100\t1\t73\t1640.81\t3072.00\t92633\t500\t600\t700\t\t\t0\t0\t0\t\t\t\n" +
-		"110\t2\t40\t2048.00\t3072.00\t92633\t900\t600\t700\t64498\t1128880\t1\t0\t2\t876544\t3.2\t151443072\n"
+		"100\t1\t73\t1640.81\t3072.00\t92633\t500\t600\t700\t\t\t0\t0\t0\t\t\t\t\n" +
+		"110\t2\t40\t2048.00\t3072.00\t92633\t900\t600\t700\t64498\t1128880\t1\t0\t2\t876544\t3.2\t151443072\t7934.3\n"
 
 	// exercise
 	got, err := hostmon.ParseMem(strings.NewReader(in))
@@ -38,7 +38,7 @@ func TestParseMem_shouldSkipARowCutByAStopAndRejectABrokenRow(t *testing.T) {
 		err  bool
 	}{
 		"a row cut by a stop": {memHeader + "\n100\t1\t73\n", 0, false},
-		"a non-number epoch":  {memHeader + "\nx\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\t\t\n", 0, true},
+		"a non-number epoch":  {memHeader + "\nx\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\t\t\t\n", 0, true},
 		"no header":           {"100\t1\n", 0, true},
 	}
 	for name, c := range cases {
@@ -94,7 +94,7 @@ func TestParsePairsLog_shouldReadTheEndOfEachAttemptWithoutTheRestOfTheLine(t *t
 
 func TestParseMem_shouldNameTheLineOfABrokenRow(t *testing.T) {
 	// setup: a good row on line 2 and a broken one on line 3.
-	good := "100\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\t\t\n"
+	good := "100\t1\t73\t1\t1\t1\t1\t1\t1\t\t\t0\t0\t0\t\t\t\t\n"
 	in := memHeader + "\n" + good + "x" + good[3:]
 
 	// exercise

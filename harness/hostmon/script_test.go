@@ -14,7 +14,7 @@ import (
 )
 
 // memHeader is the header of mem.tsv that scripts/hostmon.sh writes.
-const memHeader = "epoch\tpressure_level\tmemorystatus_level\tswap_used_mb\tswap_total_mb\tcompressor_pages\tswapins\tswapouts\tpageouts\tvm_pid\tvm_rss_kb\tjava\truby\tnode\tvm_footprint_kb\tdocker_mem_mib\troot_free_kb"
+const memHeader = "epoch\tpressure_level\tmemorystatus_level\tswap_used_mb\tswap_total_mb\tcompressor_pages\tswapins\tswapouts\tpageouts\tvm_pid\tvm_rss_kb\tjava\truby\tnode\tvm_footprint_kb\tdocker_mem_mib\troot_free_kb\tvm_mem_total_mib"
 
 // fastColumns are the columns of mem.tsv that every row has; vm_pid and
 // vm_rss_kb are empty while Docker's virtual machine is not running.
@@ -87,7 +87,7 @@ func TestHostmonScript_shouldWriteTheRowsOfMemTSVAndStopOnSIGTERM(t *testing.T) 
 	}
 	waitExit(t, cmd, 5*time.Second)
 
-	// verify: the header, at least five rows of 17 columns with increasing
+	// verify: the header, at least five rows of 18 columns with increasing
 	// epochs, the fast values on every row and the slow values on some.
 	b, err := os.ReadFile(filepath.Join(out, "mem.tsv"))
 	if err != nil {
@@ -104,7 +104,7 @@ func TestHostmonScript_shouldWriteTheRowsOfMemTSVAndStopOnSIGTERM(t *testing.T) 
 	prev, slow := int64(0), 0
 	for _, r := range rows {
 		f := strings.Split(r, "\t")
-		if len(f) != 17 {
+		if len(f) != 18 {
 			t.Fatalf("row has %d columns: %q", len(f), r)
 		}
 		for _, c := range fastColumns {
@@ -117,6 +117,11 @@ func TestHostmonScript_shouldWriteTheRowsOfMemTSVAndStopOnSIGTERM(t *testing.T) 
 			t.Errorf("epoch %d does not increase", epoch)
 		}
 		prev = epoch
+		if f[17] != "" {
+			if _, err := strconv.ParseFloat(f[17], 64); err != nil {
+				t.Errorf("vm_mem_total_mib of %q is not a number", r)
+			}
+		}
 		if f[16] != "" {
 			slow++
 			if f[9] != "" && f[14] == "" {
@@ -245,5 +250,87 @@ func TestHostmonScript_shouldNotRepeatAnEpochAfterARowSlowerThanTheInterval(t *t
 			t.Errorf("epoch %d does not increase:\n%s", epoch, b)
 		}
 		prev = epoch
+	}
+}
+
+// stubDocker makes a directory with a docker whose info prints the line (or
+// fails when it is empty) and whose stats print two containers' memory.
+func stubDocker(t *testing.T, info string) string {
+	t.Helper()
+	bin := t.TempDir()
+	infoCase := "exit 1"
+	if info != "" {
+		infoCase = "echo " + info
+	}
+	stub := "#!/bin/sh\ncase \"$1\" in info) " + infoCase + " ;; stats) printf '100MiB / 7.75GiB\\n1.5GiB / 7.75GiB\\n' ;; events) exec sleep 600 ;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+// monitorRows runs the monitor with the docker of bin until it writes n rows
+// and returns the fields of the rows.
+func monitorRows(t *testing.T, bin string, n int) [][]string {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "hostmon")
+	cmd := startMonitor(t, out, "PATH="+bin+":"+os.Getenv("PATH"), "HOSTMON_INTERVAL=1")
+	waitRows(t, filepath.Join(out, "mem.tsv"), n, 60*time.Second)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	waitExit(t, cmd, 5*time.Second)
+	b, err := os.ReadFile(filepath.Join(out, "mem.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows [][]string
+	for _, r := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")[1:] {
+		rows = append(rows, strings.Split(r, "\t"))
+	}
+	return rows
+}
+
+func TestHostmonScript_shouldRecordTheContainersMemoryOnEveryRowAndTheVirtualMachinesAllocation(t *testing.T) {
+	// setup: MemTotal of the Docker of the experiment; the slow values are on
+	// every third row.
+	skipUnlessIntegration(t)
+	bin := stubDocker(t, "8319705088")
+
+	// exercise
+	rows := monitorRows(t, bin, 4)
+
+	// verify: 100 MiB + 1.5 GiB on every row, 8319705088 bytes in MiB on
+	// every row, and / only on some.
+	slow := 0
+	for _, f := range rows {
+		if len(f) != 18 {
+			t.Fatalf("row has %d columns: %q", len(f), f)
+		}
+		if f[15] != "1636.0" || f[17] != "7934.3" {
+			t.Errorf("docker_mem_mib = %q, vm_mem_total_mib = %q; want 1636.0 and 7934.3", f[15], f[17])
+		}
+		if f[16] != "" {
+			slow++
+		}
+	}
+	if slow == 0 || slow == len(rows) {
+		t.Errorf("rows with the free space of / = %d of %d, want some but not all", slow, len(rows))
+	}
+}
+
+func TestHostmonScript_shouldLeaveTheAllocationEmptyWhenDockerInfoFails(t *testing.T) {
+	// setup
+	skipUnlessIntegration(t)
+	bin := stubDocker(t, "")
+
+	// exercise
+	rows := monitorRows(t, bin, 2)
+
+	// verify
+	for _, f := range rows {
+		if len(f) != 18 || f[17] != "" || f[15] != "1636.0" {
+			t.Errorf("got %q, want 18 columns, docker_mem_mib 1636.0 and an empty vm_mem_total_mib", f)
+		}
 	}
 }
