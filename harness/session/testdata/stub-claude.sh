@@ -2,8 +2,10 @@
 # Stub of Claude Code for tests: replays a scripted stream-json transcript
 # chosen by the message (the argument after "--").
 sid=new-session
+partial=
 while [ $# -gt 0 ]; do
   case "$1" in
+    --include-partial-messages) partial=1; shift ;;
     --resume) sid="$2"; shift 2 ;;
     --) msg="$2"; break ;;
     *) shift ;;
@@ -25,6 +27,21 @@ case "$msg" in
     echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"id\":\"m1\",$u,\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}}"
     echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"id\":\"m1\",$u,\"content\":[{\"type\":\"text\",\"text\":\"b\"}]}}"
     echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"id\":\"m2\",$u,\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{}}]}}"
+    trap 'exit 0' INT
+    sleep 30 &
+    wait
+    ;;
+  partial)
+    # One API call: the assistant event carries the usage of the message's
+    # start (1 output token); with --include-partial-messages the final
+    # usage (1,000,000 output tokens, 20 dollars) follows in message_delta.
+    u='"usage":{"input_tokens":0,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0}}'
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"id\":\"m1\",$u,\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}}"
+    if [ -n "$partial" ]; then
+      echo "{\"type\":\"stream_event\",\"session_id\":\"$sid\",\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"m1\"}}}"
+      echo "{\"type\":\"stream_event\",\"session_id\":\"$sid\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}}"
+      echo "{\"type\":\"stream_event\",\"session_id\":\"$sid\",\"event\":{\"type\":\"message_delta\",\"usage\":{\"output_tokens\":1000000}}}"
+    fi
     trap 'exit 0' INT
     sleep 30 &
     wait

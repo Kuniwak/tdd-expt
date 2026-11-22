@@ -195,3 +195,22 @@ func TestRunLimited_shouldKeepTheStreamUsageWhenNoResultArrives(t *testing.T) {
 		t.Errorf("want 2,000,000 output tokens from the stream, got %+v (from stream %v)", got.Tokens, got.TokensFromStream)
 	}
 }
+
+func TestRunLimited_shouldCountTheFinalOutputOfAMessage(t *testing.T) {
+	// setup: the assistant event carries 1 output token, the message's
+	// final usage 1,000,000 (20 dollars).
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+	spec.Prices = cost.Opus55
+
+	// execute
+	got, err := spec.RunLimited("", "partial", time.Minute, 10)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.TokenCapped || got.Tokens["claude-opus-5-5"].Output != 1000000 {
+		t.Errorf("want the turn capped with 1,000,000 output tokens, got capped %v, %+v", got.TokenCapped, got.Tokens)
+	}
+}

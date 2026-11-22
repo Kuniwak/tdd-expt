@@ -101,7 +101,7 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, Signal, ToolLimit, KillGrace, and Model are required")
 	}
 	args := append([]string{}, s.Args...)
-	args = append(args, "-p", "--output-format", "stream-json", "--verbose", "--model", s.Model, "--dangerously-skip-permissions")
+	args = append(args, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", s.Model, "--dangerously-skip-permissions")
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	}
@@ -192,6 +192,17 @@ type event struct {
 			ToolUseID string          `json:"tool_use_id"`
 		} `json:"content"`
 	} `json:"message"`
+	// Event is the raw API stream event of a stream_event line
+	// (--include-partial-messages).
+	Event struct {
+		Type    string `json:"type"`
+		Message struct {
+			ID string `json:"id"`
+		} `json:"message"`
+		Usage struct {
+			OutputTokens int64 `json:"output_tokens"`
+		} `json:"usage"`
+	} `json:"event"`
 	TotalCostUSD  float64 `json:"total_cost_usd"`
 	RateLimitInfo struct {
 		Status   string `json:"status"`
@@ -211,16 +222,20 @@ type event struct {
 
 func read(r io.Reader, transcript io.Writer, w *watch, b *budget) (Turn, error) {
 	var t Turn
+	var current string // id of the message being streamed
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
 		line := sc.Bytes()
-		if _, err := transcript.Write(append(append([]byte{}, line...), '\n')); err != nil {
-			return t, err
-		}
 		var e event
-		if err := json.Unmarshal(line, &e); err != nil {
-			return t, fmt.Errorf("session: malformed event %q: %w", line, err)
+		malformed := json.Unmarshal(line, &e)
+		if keep(e) {
+			if _, err := transcript.Write(append(append([]byte{}, line...), '\n')); err != nil {
+				return t, err
+			}
+		}
+		if malformed != nil {
+			return t, fmt.Errorf("session: malformed event %q: %w", line, malformed)
 		}
 		if e.SessionID != "" {
 			t.SessionID = e.SessionID
@@ -241,6 +256,17 @@ func read(r io.Reader, transcript io.Writer, w *watch, b *budget) (Turn, error) 
 			if u := e.Message.Usage; u != nil && e.Message.ID != "" {
 				b.add(e.Message.ID, cost.Tokens{Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheRead,
 					CacheWrite5m: u.CacheCreation.Ephemeral5m, CacheWrite1h: u.CacheCreation.Ephemeral1h})
+			}
+		case "stream_event":
+			// The assistant events carry a message's usage at its start; the
+			// final output tokens arrive in message_delta.
+			switch e.Event.Type {
+			case "message_start":
+				current = e.Event.Message.ID
+			case "message_delta":
+				if current != "" {
+					b.final(current, e.Event.Usage.OutputTokens)
+				}
 			}
 		case "user":
 			for _, b := range e.Message.Content {
@@ -282,7 +308,25 @@ type budget struct {
 	exceed func()
 }
 
+// keep reports whether a line goes to the transcript: every line except the
+// content deltas of partial messages, which repeat the assistant events.
+func keep(e event) bool {
+	return e.Type != "stream_event" || e.Event.Type == "message_start" || e.Event.Type == "message_delta"
+}
+
+// final sets the output tokens of a message to its final count.
+func (b *budget) final(id string, output int64) {
+	t := b.seen[id]
+	t.Output = output
+	b.add(id, t)
+}
+
 func (b *budget) add(id string, t cost.Tokens) {
+	// A message's output only grows; an assistant event after message_delta
+	// still carries the count at the message's start.
+	if prev, ok := b.seen[id]; ok && prev.Output > t.Output {
+		t.Output = prev.Output
+	}
 	b.seen[id] = t
 	if b.capped {
 		return
