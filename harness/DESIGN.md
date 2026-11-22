@@ -50,3 +50,19 @@ Go の本体が全体を制御し、オラクルと採点は、それぞれの�
 9. **M9 解析**：予備実験の前までに用意する。言語は M1〜M8 の後に決める。
 
 各マイルストーンの終わりに、設計レビュー（`design-review` の基準と `gcrhhint`）を行う。
+
+## 現状（2026-11-22）
+
+| マイルストーン | 状態 | 主な部品 |
+|---|---|---|
+| M1 論理の核 | 完了 | `stage`、`requirement`、`protocol`、`cost`、`stats` |
+| M2 オラクル | 完了 | `oracle`（4 つの常駐サーバー、`setup.sh` で版とチェックサムを固定） |
+| M3 生成器 | 完了 | `generator`（生成、条件付き生成、列挙による要件 6 の検査、変異、縮小）、`sample` |
+| M4 採点 | 完了 | `scorer`（`server/` の Node のサーバーを採点用のコンテナで動かす） |
+| M5 セッション | 完了 | `session`（`claude -p` のターン、ツールの 60 秒の介入、利用上限）、`trial`（ターンの規則、打ち切り） |
+| M6 環境 | 完了 | `env`（使い捨てのコンテナ、許可リスト、npm の拒否リストのプロキシ `npmproxy`、スナップショットのフック）、`cmd/runtrial` |
+| M7 遵守と指標 | 遵守のみ完了 | `compliance`（エピソード、test-first 率、typescript の印）。設計の指標は予備実験の間に作る（`../docs/harness-assumptions.md` の A16） |
+| M8 試運転 | 実施中 | `health`、`fault`、`scripts/pairs.sh`、`scripts/fault-inject.sh`、`../docs/mutation-testing.md` |
+| M9 解析 | 未着手 | 予備実験の間に作る（A16） |
+
+計画書とこれまでの決定で決まらなかった判断は、`../docs/harness-assumptions.md` に仮定として記録している。
