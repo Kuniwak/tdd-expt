@@ -10,11 +10,6 @@
 // "a | b | c" as UNION(UNION(a, b), c), which would otherwise make the depth
 // grow with the number of union members.
 const path = require('path');
-const repo = path.resolve(process.argv[2]);
-const { parse } = require(path.join(repo, 'lib/parsing.js'));
-const { readFixtureSync } = require(path.join(repo, 'tests/utils.js'));
-
-const sources = ['catharsis-types', 'closure-library-types', 'definitely-typed-types', 'jsdoc-types', 'typescript-types'];
 
 const chains = { UNION: ['left', 'right'], INTERSECTION: ['left', 'right'] };
 const memberTypes = new Set(['MEMBER', 'INNER_MEMBER', 'INSTANCE_MEMBER']);
@@ -41,11 +36,22 @@ function measure(node, merged) {
   return { size, depth: depth + 1 };
 }
 
+// checkout loads the parser and the fixtures of a jsdoctypeparser checkout.
+function checkout(dir) {
+  const repo = path.resolve(dir);
+  return {
+    parse: require(path.join(repo, 'lib/parsing.js')).parse,
+    readFixtureSync: require(path.join(repo, 'tests/utils.js')).readFixtureSync,
+  };
+}
+
 const tsvField = (s) => s.replace(/[\t\n\r\\]/g, (c) => ({ '\t': '\\t', '\n': '\\n', '\r': '\\r', '\\': '\\\\' })[c]);
-process.stdout.write('source\tinput\tdepth\tsize\n');
-for (const source of sources) {
+
+// writeSource writes a row for each fixture entry of source, skipping the
+// entries marked to skip, the duplicates, and those parse rejects.
+function writeSource(source, entries, parse) {
   const seen = new Set();
-  for (const { skip, typeExprStr } of readFixtureSync(source)) {
+  for (const { skip, typeExprStr } of entries) {
     if (skip || seen.has(typeExprStr)) continue;
     seen.add(typeExprStr);
     let ast;
@@ -57,4 +63,11 @@ for (const source of sources) {
     const { depth, size } = measure(ast, false);
     process.stdout.write(`${source}\t${tsvField(typeExprStr)}\t${depth}\t${size}\n`);
   }
+}
+
+const sources = ['catharsis-types', 'closure-library-types', 'definitely-typed-types', 'jsdoc-types', 'typescript-types'];
+const current = checkout(process.argv[2]);
+process.stdout.write('source\tinput\tdepth\tsize\n');
+for (const source of sources) {
+  writeSource(source, current.readFixtureSync(source), current.parse);
 }
