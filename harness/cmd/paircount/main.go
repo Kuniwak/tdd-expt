@@ -13,9 +13,11 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
@@ -165,16 +167,12 @@ func calibrationTrials(runs string) ([]map[int]cost.Cost, float64, error) {
 }
 
 // stagesUnderCaps counts the stages a trial would finish or stop at under
-// the caps.
+// the caps, in stage order; a cut may leave gaps in the stage numbers.
 func stagesUnderCaps(c cost.Caps, perStage map[int]cost.Cost) int {
 	n := 0
-	for k := 1; k <= len(perStage)+1; k++ {
-		spent, ok := perStage[k]
-		if !ok {
-			break
-		}
+	for _, k := range slices.Sorted(maps.Keys(perStage)) {
 		n++
-		if c.Reached(k, spent) {
+		if c.Reached(k, perStage[k]) {
 			break
 		}
 	}
