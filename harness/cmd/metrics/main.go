@@ -1,5 +1,6 @@
-// Command metrics computes the design metrics (formal-plan.md 3.7, F1 to F4)
-// at every completed stage of trial records and writes design.tsv into each.
+// Command metrics computes the design metrics (formal-plan.md 3.7, F1 to F4
+// and F6; DR-102) at every completed stage of trial records and writes
+// design.tsv into each, a column per field of metrics.Values.
 // Usage: metrics -harness <dir> <record dir>...
 package main
 
