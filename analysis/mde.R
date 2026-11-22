@@ -23,7 +23,7 @@ variance_components <- function(d) {
 # Power for an effect on gamma or delta.
 power_at <- function(vc, n_pairs, effect, which = c("group", "group_l"), reps = 200, alpha = 0.0125, stages = first_stage:last_stage, seed = 1) {
   which <- match.arg(which)
-  beta <- c(intercept = 0, l = vc$beta[["l"]], group = 0, group_l = 0, type_b = 0, type_c = 0, milestone = vc$beta[["milestone"]])
+  beta <- c(intercept = 0, l = vc$beta[["l"]], group = 0, group_l = 0, type_b = 0, type_c = 0, milestone = if ("milestone" %in% names(vc$beta)) vc$beta[["milestone"]] else 0)
   beta[[which]] <- effect
   hits <- 0
   for (r in seq_len(reps)) {

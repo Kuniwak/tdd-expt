@@ -66,6 +66,15 @@ prepare <- function(d) {
   # Columns that are zero in every row (no trial of a request type, or the
   # group columns of pooled data without group terms) cannot be estimated.
   X <- dm$X[, colnames(dm$X) == "intercept" | colSums(dm$X != 0) > 0, drop = FALSE]
+  # A covariate column that the columns before it already span (every pair
+  # of one request type) cannot be estimated either; the group columns are
+  # never dropped.
+  keep <- logical(ncol(X))
+  for (j in seq_len(ncol(X))) {
+    keep[j] <- colnames(X)[j] %in% c("intercept", "l", "group", "group_l") ||
+      qr(X[, c(which(keep), j), drop = FALSE])$rank > sum(keep)
+  }
+  X <- X[, keep, drop = FALSE]
   list(d = d, X = X, l = dm$l, trial = as.integer(factor(d$trial, levels = unique(d$trial))) - 1L,
        pair_start = as.integer(starts), pair_len = lens)
 }
