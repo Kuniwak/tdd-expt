@@ -53,6 +53,17 @@ func waitExit(t *testing.T, cmd *exec.Cmd, limit time.Duration) {
 	}
 }
 
+// waitRows waits until the file has at least n rows after its header.
+func waitRows(t *testing.T, path string, n int, limit time.Duration) {
+	t.Helper()
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if b, err := os.ReadFile(path); err == nil && strings.Count(string(b), "\n") > n {
+			return
+		}
+	}
+	t.Fatalf("%s did not get %d rows within %v", path, n, limit)
+}
+
 // dockerEventsCount counts the processes of docker events that the monitor
 // starts.
 func dockerEventsCount(t *testing.T) int {
@@ -68,8 +79,9 @@ func TestHostmonScript_shouldWriteTheRowsOfMemTSVAndStopOnSIGTERM(t *testing.T) 
 	before := dockerEventsCount(t)
 	cmd := startMonitor(t, out)
 
-	// exercise
-	time.Sleep(13 * time.Second)
+	// exercise: wait for five rows rather than a fixed time, since a loaded
+	// host makes the slow rows overrun the interval.
+	waitRows(t, filepath.Join(out, "mem.tsv"), 5, 60*time.Second)
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
