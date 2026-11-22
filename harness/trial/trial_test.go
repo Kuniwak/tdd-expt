@@ -46,14 +46,16 @@ func (f *fake) config(truncated trial.Truncated) trial.Config {
 			}
 			return protocol.Result{}, nil
 		},
-		HookTime:  func() time.Duration { return 0 },
-		Sleep:     func(until time.Time) { f.slept = append(f.slept, until) },
-		Truncated: truncated,
-		TimeLeft:  func(int, cost.Cost, time.Duration) time.Duration { return time.Hour },
-		TokLeft:   func(_ int, spent cost.Cost) float64 { return 100 - spent.Tok },
-		LastStage: stage.Count,
-		Scope:     protocol.ScopeOf,
-		Log:       func(trial.Entry) error { return nil },
+		HookTime:     func() time.Duration { return 0 },
+		Sleep:        func(until time.Time) { f.slept = append(f.slept, until) },
+		Truncated:    truncated,
+		TimeLeft:     func(int, cost.Cost, time.Duration) time.Duration { return time.Hour },
+		TokLeft:      func(_ int, spent cost.Cost) float64 { return 100 - spent.Tok },
+		FirstStage:   stage.FirstJSDoc,
+		FirstMessage: stage.Request(stage.TypeA, stage.FirstJSDoc),
+		LastStage:    stage.Count,
+		Scope:        protocol.ScopeOf,
+		Log:          func(trial.Entry) error { return nil },
 	}
 }
 
@@ -238,5 +240,47 @@ func TestRun_shouldTruncateATurnStoppedAtTheTokenCap(t *testing.T) {
 	}
 	if sum.Outcome != trial.TruncatedAt || sum.Stage != stage.FirstJSDoc || sum.Resends != 0 || len(f.messages) != 1 {
 		t.Errorf("want truncation at the first stage without resending, got %+v after %d messages", sum, len(f.messages))
+	}
+}
+
+func TestRun_shouldStartAtTheGivenStageWithTheGivenMessage(t *testing.T) {
+	// setup: a trial of the pilot b starts at stage 11 of an existing project
+	// and ends at stage 13.
+	f := &fake{}
+	cfg := f.config(never)
+	cfg.FirstStage, cfg.FirstMessage, cfg.LastStage = 11, "opening", 13
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"opening", stage.Request(stage.TypeA, 12), stage.Request(stage.TypeA, 13)}
+	if len(f.messages) != len(want) || f.messages[0] != want[0] || f.messages[1] != want[1] || f.messages[2] != want[2] {
+		t.Errorf("want messages %q, got %q", want, f.messages)
+	}
+	if sum.Outcome != trial.Completed || sum.Stage != 13 || len(sum.PerStage) != 3 || sum.PerStage[11].Tok != 1 {
+		t.Errorf("want stages 11 to 13 completed, got %+v", sum)
+	}
+}
+
+func TestRun_shouldRefuseAFirstStageOutsideTheTrial(t *testing.T) {
+	for name, first := range map[string]int{"unset": 0, "after the last stage": 6} {
+		t.Run(name, func(t *testing.T) {
+			// setup
+			f := &fake{}
+			cfg := f.config(never)
+			cfg.FirstStage, cfg.LastStage = first, 5
+
+			// execute
+			_, err := cfg.Run()
+
+			// assert
+			if err == nil || len(f.messages) != 0 {
+				t.Errorf("want an error before any turn, got %v after %d messages", err, len(f.messages))
+			}
+		})
 	}
 }

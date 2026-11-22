@@ -54,6 +54,11 @@ type Config struct {
 	Truncated Truncated
 	TimeLeft  TimeLeft
 	TokLeft   TokLeft
+	// FirstStage and FirstMessage start the trial: stage 1 with its request,
+	// or, in the pilot b, a later stage of an existing project with the
+	// request for it (docs/pilot-b-plan.md).
+	FirstStage   int
+	FirstMessage string
 	// LastStage ends the trial when the stage is passed: 3 in the shakedown,
 	// 5 in the pilot, stage.Count in the main experiment (formal-plan.md 3.1).
 	LastStage int
@@ -107,8 +112,11 @@ const MaxResends = 3
 
 // Run runs the trial.
 func (c Config) Run() (Summary, error) {
+	if c.FirstStage < stage.FirstJSDoc || c.FirstStage > c.LastStage {
+		return Summary{}, fmt.Errorf("trial: first stage %d outside stages 1 to %d", c.FirstStage, c.LastStage)
+	}
 	sum := Summary{PerStage: map[int]cost.Cost{}, SendBacks: map[int]int{}}
-	k, msg, sid := stage.FirstJSDoc, stage.Request(c.Type, stage.FirstJSDoc), ""
+	k, msg, sid := c.FirstStage, c.FirstMessage, ""
 	scorings := map[int]int{}
 	var run time.Duration
 	failures := 0

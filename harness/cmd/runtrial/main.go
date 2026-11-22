@@ -273,10 +273,12 @@ func (r *run) execute() (trial.Summary, error) {
 		Truncated: func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
 			return r.truncated(k, spent, run, sendBacks)
 		},
-		TimeLeft:  r.timeLeft,
-		TokLeft:   r.tokLeft,
-		LastStage: r.lastStage,
-		Scope:     r.scope,
+		TimeLeft:     r.timeLeft,
+		TokLeft:      r.tokLeft,
+		FirstStage:   stage.FirstJSDoc,
+		FirstMessage: stage.Request(r.typ, stage.FirstJSDoc),
+		LastStage:    r.lastStage,
+		Scope:        r.scope,
 		Log: func(e trial.Entry) error {
 			if err := r.appendJSON("turns.jsonl", e); err != nil {
 				return err
