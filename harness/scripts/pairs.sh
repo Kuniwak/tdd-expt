@@ -15,6 +15,12 @@ export PATH="$HOME/.docker/bin:$PATH"
 bin=$(mktemp -d)/runtrial
 go build -o "$bin" ./cmd/runtrial || exit 1
 mkdir -p "$runs"
+# The host monitor (assumptions-goal2.md G45) runs while the pairs run and
+# ends with the script. A failure of the monitor does not stop the trials.
+mkdir -p "$runs/hostmon"
+HOSTMON_PARENT=$$ bash scripts/hostmon.sh "$runs/hostmon" > /dev/null 2>> "$runs/hostmon/hostmon.err" &
+hostmon=$!
+trap 'kill "$hostmon" 2> /dev/null' EXIT
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$runs/pairs.log"; }
 touch "$runs/types.txt" "$runs/done.txt" "$runs/missing.txt"
 for pair in $(seq "$first" "$last"); do

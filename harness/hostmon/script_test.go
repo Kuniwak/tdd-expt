@@ -166,3 +166,29 @@ func TestHostmonScript_shouldAppendToTheRecordOfAnEarlierRun(t *testing.T) {
 		t.Errorf("mem.tsv has %d lines, want the rows of both runs", n)
 	}
 }
+
+func TestPairsScript_shouldRunTheMonitorAndStopItAtTheEnd(t *testing.T) {
+	// setup: no pair to run (the first pair is after the last), so no trial
+	// starts.
+	skipUnlessIntegration(t)
+	runs := filepath.Join(t.TempDir(), "pilot")
+
+	// exercise
+	cmd := exec.Command("bash", "../scripts/pairs.sh", "pilot", "2", "1", runs, "/dev/null")
+	cmd.Stderr = os.Stderr
+	err := cmd.Run()
+
+	// verify: the exit code is unchanged, the monitor was started with its
+	// error log in runs/hostmon (it may be stopped before it writes mem.tsv,
+	// since no pair runs) and ended with the script.
+	if err != nil {
+		t.Fatalf("pairs.sh: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runs, "hostmon", "hostmon.err")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if out, _ := exec.Command("pgrep", "-f", "hostmon.sh "+runs).Output(); len(out) > 0 {
+		t.Errorf("hostmon.sh left running: %s", out)
+	}
+}
