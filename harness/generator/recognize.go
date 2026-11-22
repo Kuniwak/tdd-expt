@@ -370,7 +370,7 @@ func (p *recognizer) funcArgs(i, j int) [][]*Node {
 // Texts the generator can draw (text.go).
 
 func validIdent(s string) bool {
-	if len(s) == 0 || len(s) > maxIdentLen || !strings.ContainsRune(identFirst, rune(s[0])) || slices.Contains(reserved, s) {
+	if len(s) == 0 || len(s) > maxIdentLen || !strings.ContainsRune(identFirst, rune(s[0])) || slices.Contains(reserved, s) && !drawnAsName(s) {
 		return false
 	}
 	for i := 1; i < len(s); i++ {
@@ -381,8 +381,10 @@ func validIdent(s string) bool {
 	return true
 }
 
+// validMethodName excludes "new": "{new(): a}" would read as both a method
+// named new {39} and a construct signature {40} (assumptions-goal2.md G46).
 func validMethodName(s string) bool {
-	return validIdent(s)
+	return validIdent(s) && s != "new"
 }
 
 func validPath(s string, relative bool) bool {

@@ -39,3 +39,22 @@ func TestGenerator_shouldDefineUseUniquely(t *testing.T) {
 		t.Errorf("%q has use sets %v", a.Input, a.Uses)
 	}
 }
+
+// The enumeration above fixes identifiers to "a", so it cannot see a reserved
+// word read as another syntax element. This one draws every identifier from
+// "a" and the reserved words other than "function" (assumptions-goal2.md G46).
+func TestGenerator_shouldDefineUseUniquelyWithReservedNames(t *testing.T) {
+	// setup
+	maxSize := 4
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
+		maxSize = 3
+	}
+
+	// execute
+	got := generator.FindReservedAmbiguities(stage.Mode, maxSize)
+
+	// assert
+	for _, a := range got {
+		t.Errorf("%q has use sets %v", a.Input, a.Uses)
+	}
+}

@@ -10,6 +10,12 @@ type rejected struct{}
 // generator draw again is skipped, since random generation would continue
 // with another sequence.
 func Enumerate(k, size, depth int, visit func(*Node)) {
+	enumerate(k, size, depth, nil, visit)
+}
+
+// enumerate is Enumerate with identifiers drawn from identifiers, or fixed to
+// "a" when it is nil.
+func enumerate(k, size, depth int, identifiers []string, visit func(*Node)) {
 	var prefix []int
 	for {
 		var choices, counts []int
@@ -25,6 +31,7 @@ func Enumerate(k, size, depth int, visit func(*Node)) {
 			},
 			retry:        func() { panic(rejected{}) },
 			minimalTexts: true,
+			identifiers:  identifiers,
 			stage:        k,
 		}
 		if n, ok := enumerateOne(&g, size, depth); ok {

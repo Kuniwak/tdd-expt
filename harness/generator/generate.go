@@ -94,7 +94,9 @@ type generation struct {
 	retry func()
 	// minimalTexts makes identifiers and literals minimal, for enumeration.
 	minimalTexts bool
-	stage        int
+	// identifiers, if not nil, are the identifiers enumeration draws from.
+	identifiers []string
+	stage       int
 }
 
 func randomGeneration(rng *rand.Rand, k int) generation {

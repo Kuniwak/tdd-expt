@@ -1,6 +1,9 @@
 package generator
 
 import (
+	_ "embed"
+	"encoding/csv"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,15 +22,62 @@ const (
 // FunctionNameStage introduces the bare "function" (formal-plan.md 1.5).
 const FunctionNameStage = 35
 
-// reserved are identifiers the generator never produces: words that start
-// other syntax elements. The lowercase "function" is the bare function type
-// of FunctionNameStage; as an identifier it would give the string "function"
+// reserved are words that start other syntax elements. The generator draws
+// them as identifiers only through reservedNames, with the probability
+// measured from the fixtures of appendix C (assumptions-goal2.md G46). The
+// lowercase "function" is never drawn: it is the bare function type of
+// FunctionNameStage, and as an identifier it would give the string "function"
 // two derivations with incomparable use sets, {1} and {35} (DR-089).
 var reserved = []string{"typeof", "import", "new", "this", "module", "external", "event", "function"}
 
+//go:embed distribution/reserved.tsv
+var reservedTSV string
+
+// reservedName is a reserved word with the probability of drawing it as an
+// identifier.
+type reservedName struct {
+	word   string
+	weight float64
+}
+
+// reservedNames are the reserved words drawn as identifiers, from
+// distribution/reserved.tsv (reserved.cjs, summarize_reserved.py). A word
+// that never appears as a name in the fixtures is not listed, and not drawn.
+var reservedNames = mustParseReserved(reservedTSV)
+
+func mustParseReserved(tsv string) []reservedName {
+	r := csv.NewReader(strings.NewReader(tsv))
+	r.Comma = '\t'
+	records, err := r.ReadAll()
+	if err != nil || len(records) < 1 || strings.Join(records[0], ",") != "word,weight" {
+		panic("generator: reserved.tsv needs the header word, weight")
+	}
+	var out []reservedName
+	for _, rec := range records[1:] {
+		w, err := strconv.ParseFloat(rec[1], 64)
+		if err != nil || w <= 0 || !slices.Contains(reserved, rec[0]) || rec[0] == "function" {
+			panic(fmt.Sprintf("generator: malformed reserved.tsv row %v", rec))
+		}
+		out = append(out, reservedName{word: rec[0], weight: w})
+	}
+	return out
+}
+
+// drawnAsName reports whether the generator may draw the reserved word s as
+// an identifier.
+func drawnAsName(s string) bool {
+	return slices.ContainsFunc(reservedNames, func(r reservedName) bool { return r.word == s })
+}
+
 func (g *generation) identifier() string {
+	if g.identifiers != nil {
+		return g.identifiers[g.intN(len(g.identifiers))]
+	}
 	if g.minimalTexts {
 		return "a"
+	}
+	if w, ok := g.reservedName(); ok {
+		return w
 	}
 	for {
 		n := 1 + g.intN(maxIdentLen)
@@ -45,9 +95,33 @@ func (g *generation) identifier() string {
 	}
 }
 
-// methodName returns the name of a method signature.
+// reservedScale is the resolution of the probability of drawing a reserved
+// word, drawn through intN so that every choice goes through it.
+const reservedScale = 1_000_000_000
+
+// reservedName draws whether the identifier is a reserved word, and which.
+func (g *generation) reservedName() (string, bool) {
+	u := float64(g.intN(reservedScale)) / reservedScale
+	for _, r := range reservedNames {
+		if u < r.weight {
+			return r.word, true
+		}
+		u -= r.weight
+	}
+	return "", false
+}
+
+// methodName returns the name of a method signature. It is drawn again while
+// it is "new": "{new(): a}" would read as both a method named new {39} and a
+// construct signature {40} (assumptions-goal2.md G46).
 func (g *generation) methodName() string {
-	return g.identifier()
+	for {
+		s := g.identifier()
+		if s != "new" {
+			return s
+		}
+		g.retry()
+	}
 }
 
 // path returns 1 to 3 identifiers joined by "/", prefixed with "./" for an

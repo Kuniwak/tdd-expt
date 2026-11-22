@@ -1,7 +1,10 @@
 package generator_test
 
 import (
+	"math"
 	"math/rand/v2"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -157,4 +160,48 @@ func nullableOnUnknown(n *generator.Node) bool {
 		}
 	}
 	return false
+}
+
+// assumptions-goal2.md G46: a name is a reserved word with the probability
+// measured from the fixtures (distribution/reserved.tsv); a reserved word not
+// listed there (such as "import", which never appears as a name) is not drawn.
+func TestGenerate_shouldDrawReservedWordsAsNamesAtTheMeasuredRates(t *testing.T) {
+	// setup
+	tsv, err := os.ReadFile("distribution/reserved.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{}
+	for _, line := range strings.Split(strings.TrimSpace(string(tsv)), "\n")[1:] {
+		f := strings.Split(line, "\t")
+		p, err := strconv.ParseFloat(f[1], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[f[0]] = p
+	}
+	if want["this"] == 0 {
+		t.Fatal("want this in reserved.tsv")
+	}
+	rng := rand.New(rand.NewPCG(46, 46))
+	const n = 2_000_000
+	counts := map[string]int{}
+
+	// execute: a tree of size 1 at stage 1 is a single name.
+	for i := 0; i < n; i++ {
+		counts[generator.Generate(rng, 1, 1, 1).Text]++
+	}
+
+	// assert
+	for w, p := range want {
+		sd := math.Sqrt(p * (1 - p) / n)
+		if got := float64(counts[w]) / n; math.Abs(got-p) > 5*sd+1.0/n {
+			t.Errorf("%s: want about %v, got %v", w, p, got)
+		}
+	}
+	for _, w := range []string{"typeof", "import", "new", "this", "module", "external", "event", "function"} {
+		if _, listed := want[w]; !listed && counts[w] > 0 {
+			t.Errorf("%s drawn %d times", w, counts[w])
+		}
+	}
 }

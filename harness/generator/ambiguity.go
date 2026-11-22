@@ -12,13 +12,36 @@ type Ambiguity struct {
 	Uses  [][]requirement.Element
 }
 
+// FindReservedAmbiguities is FindAmbiguities with every identifier drawn from
+// "a" and one reserved word, for each reserved word other than "function",
+// which the generator never draws (assumptions-goal2.md G46). It covers the
+// reserved words not drawn as names too, so that a new measurement
+// (reserved.tsv) needs no new enumeration. One word at a time keeps the
+// number of derivations, and the memory, small; a string with two different
+// reserved words is not enumerated.
+func FindReservedAmbiguities(k, maxSize int) []Ambiguity {
+	var out []Ambiguity
+	for _, w := range reserved {
+		if w != "function" {
+			out = append(out, collectAmbiguities(enumeratedDerivations(k, maxSize, []string{"a", w}), func(string) bool { return true })...)
+		}
+	}
+	return out
+}
+
 // derivations calls visit with the printed string and the use set of every
 // derivation of a tree of a target size up to maxSize at stage k, in both
 // styles.
 func derivations(k, maxSize int) func(visit func(string, []requirement.Element)) {
+	return enumeratedDerivations(k, maxSize, nil)
+}
+
+// enumeratedDerivations is derivations with identifiers drawn from
+// identifiers (see enumerate).
+func enumeratedDerivations(k, maxSize int, identifiers []string) func(visit func(string, []requirement.Element)) {
 	return func(visit func(string, []requirement.Element)) {
 		for size := 1; size <= maxSize; size++ {
-			Enumerate(k, size, size, func(n *Node) {
+			enumerate(k, size, size, identifiers, func(n *Node) {
 				u := n.Use()
 				for _, s := range []Style{Compact, Spaced} {
 					visit(n.Print(s), u)
