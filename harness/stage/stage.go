@@ -149,6 +149,21 @@ func Request(tau RequestType, k int) string {
 	return body
 }
 
+// ProjectNote introduces the existing project at the start of a new session
+// in the pilot b (docs/pilot-b-plan.md, assumptions-goal2.md G54). It states
+// the facts of the fixed sentence of stage 1 (formal-plan.md 1.8) for a
+// parser that exists, as a user opening a new session would.
+const ProjectNote = "このリポジトリは、TypeScript で書いた、JSDoc の型式を構文解析して構文木を返すパーサです。既存の JSDoc パーサは使わずに一から作っています。入口は `src/index.ts` から export している `parse(input: string)` で、構文エラーのときは例外を投げます。"
+
+// Continuation returns the first message of a session that takes over an
+// existing project at stage k > 1: ProjectNote followed by q_{tau,k}.
+func Continuation(tau RequestType, k int) string {
+	if k <= FirstJSDoc {
+		panic("stage: Continuation called with stage 1, which starts a new project")
+	}
+	return ProjectNote + Request(tau, k)
+}
+
 //go:embed claude-md.txt
 var instruction string
 

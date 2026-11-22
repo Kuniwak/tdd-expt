@@ -68,3 +68,32 @@ func TestRequest_shouldPanicOutsideTheStages(t *testing.T) {
 		})
 	}
 }
+
+func TestContinuation_shouldIntroduceTheExistingProjectBeforeTheRequest(t *testing.T) {
+	// execute
+	got := stage.Continuation(stage.TypeB, 11)
+
+	// assert: the facts of the fixed sentence of stage 1, then the request
+	// of the stage, and no fixed sentence of a new project.
+	if !strings.HasSuffix(got, stage.Request(stage.TypeB, 11)) {
+		t.Errorf("want the request of stage 11 at the end, got %q", got)
+	}
+	for _, fact := range []string{"TypeScript", "JSDoc の型式", "既存の JSDoc パーサ", "`src/index.ts`", "`parse(input: string)`", "例外"} {
+		if !strings.Contains(got, fact) {
+			t.Errorf("want %q in the note on the project, got %q", fact, got)
+		}
+	}
+	if strings.Contains(got, "作りたいです") {
+		t.Errorf("an existing project must not be asked for from scratch: %q", got)
+	}
+}
+
+func TestContinuation_shouldRefuseStageOne(t *testing.T) {
+	// assert: stage 1 starts a new project, never an existing one.
+	defer func() {
+		if recover() == nil {
+			t.Error("want a panic")
+		}
+	}()
+	stage.Continuation(stage.TypeA, 1)
+}
