@@ -1,0 +1,99 @@
+package compliance_test
+
+import (
+	"testing"
+
+	"github.com/Kuniwak/tdd-expt/harness/compliance"
+)
+
+// fake evaluates snapshots from a table: commit -> evaluation.
+func fake(table map[string]compliance.Evaluation) func(compliance.Snapshot, int) (compliance.Evaluation, error) {
+	return func(s compliance.Snapshot, _ int) (compliance.Evaluation, error) { return table[s.Commit], nil }
+}
+
+func agreed(keys ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, k := range keys {
+		m[k] = true
+	}
+	return m
+}
+
+func TestJudge_shouldTakeTheBaselineFromTheLastCallableSnapshotBeforeTheEvent(t *testing.T) {
+	// setup: stage 1 (turn 0) ends agreeing on x; stage 2's request (turn 1)
+	// defines x and y. The last snapshot of turn 0 is not callable, so the
+	// baseline is the one before it; x is then not a gain, y is.
+	turns := []compliance.Turn{{Stage: 1}, {Stage: 2}}
+	ordered := []compliance.Snapshot{{Commit: "a", Turn: 0}, {Commit: "b", Turn: 0}, {Commit: "c", Turn: 1}, {Commit: "d", Turn: 1}}
+	eval := fake(map[string]compliance.Evaluation{
+		"a": {Callable: true, Agreed: agreed("x")},
+		"b": {Callable: false},
+		"c": {Callable: true, Agreed: agreed("x")},
+		"d": {Callable: true, Agreed: agreed("x", "y")},
+	})
+	events := []compliance.Event{{Turn: 1, Stage: 2}}
+
+	// execute: a test change at c, before the gain at d
+	got, err := compliance.Judge(turns, ordered, events, [][]string{{"x", "y"}}, map[string]bool{"c": true}, eval)
+
+	// assert
+	if err != nil || len(got) != 1 || got[0] != compliance.TestFirst {
+		t.Errorf("want [test-first], got %v (%v)", got, err)
+	}
+}
+
+func TestJudge_shouldLeaveOutSnapshotsOfLaterStages(t *testing.T) {
+	// setup: the request of stage 1 is never implemented at stage 1; the
+	// agreement first appears at stage 2.
+	turns := []compliance.Turn{{Stage: 1}, {Stage: 2}}
+	ordered := []compliance.Snapshot{{Commit: "a", Turn: 0}, {Commit: "b", Turn: 1}}
+	eval := fake(map[string]compliance.Evaluation{
+		"a": {Callable: true, Agreed: agreed()},
+		"b": {Callable: true, Agreed: agreed("x")},
+	})
+	events := []compliance.Event{{Turn: 0, Stage: 1}}
+
+	// execute
+	got, err := compliance.Judge(turns, ordered, events, [][]string{{"x"}}, map[string]bool{}, eval)
+
+	// assert
+	if err != nil || len(got) != 1 || got[0] != compliance.NoImplementation {
+		t.Errorf("want [no-implementation], got %v (%v)", got, err)
+	}
+}
+
+func TestJudge_shouldClassifyAnEventWithoutInputsAsNoImplementation(t *testing.T) {
+	// setup: a counterexample without a defined requirement has an empty S
+	// (assumption G19).
+	turns := []compliance.Turn{{Stage: 1}}
+	ordered := []compliance.Snapshot{{Commit: "a", Turn: 0}}
+	eval := fake(map[string]compliance.Evaluation{"a": {Callable: true, Agreed: agreed("x")}})
+
+	// execute
+	got, err := compliance.Judge(turns, ordered, []compliance.Event{{Turn: 0, Stage: 1}}, [][]string{nil}, map[string]bool{}, eval)
+
+	// assert
+	if err != nil || len(got) != 1 || got[0] != compliance.NoImplementation {
+		t.Errorf("want [no-implementation], got %v (%v)", got, err)
+	}
+}
+
+func TestJudge_shouldRestrictTheAgreementToTheEventsInputs(t *testing.T) {
+	// setup: two events of one stage; the snapshot after the second one
+	// gains only on the first one's input, which is no gain for the second.
+	turns := []compliance.Turn{{Stage: 3}, {Stage: 3}}
+	ordered := []compliance.Snapshot{{Commit: "a", Turn: 0}, {Commit: "b", Turn: 1}}
+	eval := fake(map[string]compliance.Evaluation{
+		"a": {Callable: true, Agreed: agreed()},
+		"b": {Callable: true, Agreed: agreed("x")},
+	})
+	events := []compliance.Event{{Turn: 0, Stage: 3}, {Turn: 1, Stage: 3}}
+
+	// execute
+	got, err := compliance.Judge(turns, ordered, events, [][]string{{"x"}, {"z"}}, map[string]bool{"b": true}, eval)
+
+	// assert: the first event's point is b, which changes tests (deemed)
+	if err != nil || len(got) != 2 || got[0] != compliance.DeemedTestFirst || got[1] != compliance.NoImplementation {
+		t.Errorf("want [deemed-test-first no-implementation], got %v (%v)", got, err)
+	}
+}
