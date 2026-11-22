@@ -374,15 +374,17 @@ func (g *generation) funcArgs(size, depth int) []*Node {
 	m := g.count(size, 0, 1)
 	var out []*Node
 	for i, s := range g.split(size, m, 1) {
+		// this: and new: are nodes of their own, so their type is one level
+		// deeper than the other parameters.
 		var ctx []Kind
 		for _, k := range []Kind{FunctionThis, FunctionNew} {
-			if g.allowed(k) && s >= 2 {
+			if g.allowed(k) && s >= 2 && depth >= 3 {
 				ctx = append(ctx, k)
 			}
 		}
 		if i == 0 && len(ctx) > 0 && g.intN(3) == 0 {
 			k := g.pick(ctx)
-			out = append(out, &Node{Kind: k, Children: []*Node{g.node(typeRole, s-1, depth-1, nil)}})
+			out = append(out, &Node{Kind: k, Children: []*Node{g.node(typeRole, s-1, depth-2, nil)}})
 			continue
 		}
 		out = append(out, g.node(typeRole, s, depth-1, nil))
