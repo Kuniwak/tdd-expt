@@ -40,6 +40,7 @@ func TestGate_Decide(t *testing.T) {
 		"both below 0 after five":          {-0.1, -0.2, false, compliance.Stop},
 		"borderline after five":            {0.2, -0.2, false, compliance.Extend},
 		"either at 0.2 after ten":          {0.0, 0.2, true, compliance.Proceed},
+		"plus at 0.2 after ten":            {0.2, 0.0, true, compliance.Proceed},
 		"both below 0.2 after ten":         {0.1, 0.19, true, compliance.Stop},
 		"0.4 exactly is borderline (five)": {0.4, 0.4, false, compliance.Extend},
 	}
