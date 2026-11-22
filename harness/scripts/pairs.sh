@@ -35,10 +35,13 @@ for pair in $(seq "$first" "$last"); do
   for attempt in $(seq $((used + 1)) 4); do
     dir="$runs/pair$pair/attempt$attempt"
     mkdir -p "$dir"
+    trials=
     for g in T C; do
       "$bin" -group "$g" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$g" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} > "$dir/$g.out" 2>&1 &
+      trials="$trials $!"
     done
-    wait
+    # Wait for the two trials only, not for other background jobs of the script.
+    wait $trials
     # Remove containers a crashed run may have left behind.
     for g in T C; do
       [ -f "$dir/$g/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$dir/$g/containers.json") >/dev/null 2>&1
