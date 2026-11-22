@@ -140,8 +140,41 @@ func TestChangeValues_shouldMeasureTheShareOfTouchedFunctionsAndOfLinesInNewFunc
 	if got.TouchedFunctionShare != 3.0/4 {
 		t.Errorf("touched share: want 3/4 (g, h and the anonymous functions of the keys f, g, h, anonymous), got %v", got.TouchedFunctionShare)
 	}
-	if math.Abs(got.NewFunctionLines-4.0/6) > 1e-12 {
+	if !(math.Abs(got.NewFunctionLines-4.0/6) < 1e-12) {
 		t.Errorf("lines in new functions: want 4/6, got %v", got.NewFunctionLines)
+	}
+}
+
+func TestChangeValues_shouldGiveALineToTheInnermostNamedFunction(t *testing.T) {
+	// setup: the new inner (7-9) is declared inside outer (1-10), which
+	// existed; lines 7-9 belong to inner, line 3 to outer.
+	fn := func(name string, start, end int) metrics.Function {
+		return metrics.Function{Name: name, Start: start, End: end}
+	}
+	old := metrics.Static{Files: []metrics.File{file("a.ts", []metrics.Function{fn("outer", 1, 7)})}}
+	for _, order := range [][]metrics.Function{{fn("outer", 1, 10), fn("inner", 7, 9)}, {fn("inner", 7, 9), fn("outer", 1, 10)}} {
+		cur := metrics.Static{Files: []metrics.File{file("a.ts", order)}}
+
+		// execute
+		got := metrics.ChangeValues(old, cur, map[string]int{"a.ts": 7}, []metrics.Change{{Path: "a.ts", Added: []int{3, 7, 8, 9}}}, nil)
+
+		// assert
+		if got.NewFunctionLines != 0.75 {
+			t.Errorf("want 3/4 for %v, got %v", order, got.NewFunctionLines)
+		}
+	}
+}
+
+func TestChangeValues_shouldLeaveTheShareOfLinesInNewFunctionsUndefinedWithoutLinesInFunctions(t *testing.T) {
+	// setup
+	old := metrics.Static{Files: []metrics.File{file("a.ts", []metrics.Function{{Name: "f", Start: 1, End: 3}})}}
+
+	// execute
+	got := metrics.ChangeValues(old, old, map[string]int{"a.ts": 5}, []metrics.Change{{Path: "a.ts", Added: []int{5}}}, nil)
+
+	// assert
+	if !math.IsNaN(got.NewFunctionLines) {
+		t.Errorf("want NaN, got %v", got.NewFunctionLines)
 	}
 }
 

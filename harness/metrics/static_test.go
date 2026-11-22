@@ -102,8 +102,9 @@ func TestTrial_shouldTellTheAuditsThreeStylesApart(t *testing.T) {
 			change := map[string][4]float64{ // touched share at 10, lines in new functions at 7 and 9, rises at 10
 				"R": {1.0 / 20, 19.0 / 20, 7.0 / 9, 7}, "X": {1.0 / 6, 0.75, 0, 8}, "A": {0.5, 0, 0, 51},
 			}[style]
-			if math.Abs(got.TouchedFunctionShare-change[0]) > 1e-12 || math.Abs(rows[6].NewFunctionLines-change[1]) > 1e-12 ||
-				math.Abs(rows[8].NewFunctionLines-change[2]) > 1e-12 || got.McCabeMaxGrowthPos != change[3] || !math.IsNaN(rows[0].NewFunctionLines) {
+			near := func(a, b float64) bool { return math.Abs(a-b) < 1e-12 } // false for NaN
+			if !near(got.TouchedFunctionShare, change[0]) || !near(rows[6].NewFunctionLines, change[1]) ||
+				!near(rows[8].NewFunctionLines, change[2]) || got.McCabeMaxGrowthPos != change[3] || !math.IsNaN(rows[0].NewFunctionLines) {
 				t.Errorf("want %v, got %v, %v, %v, %v", change, got.TouchedFunctionShare, rows[6].NewFunctionLines, rows[8].NewFunctionLines, got.McCabeMaxGrowthPos)
 			}
 		})
