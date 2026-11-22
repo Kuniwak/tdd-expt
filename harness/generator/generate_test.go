@@ -57,8 +57,8 @@ func TestGenerate_shouldAvoidTheExcludedForms(t *testing.T) {
 		if k < generator.FunctionNameStage && containsIdent(s, "function") && !strings.Contains(s, "function(") {
 			t.Fatalf("stage %d: bare function in %q", k, s)
 		}
-		if strings.Contains(s, "??") && !strings.Contains(s, `"`) {
-			t.Fatalf("nullable modifier on the unknown type in %q", s)
+		if nullableOnUnknown(tree) {
+			t.Fatalf("nullable modifier on the unknown type through modifiers in %q", s)
 		}
 	})
 }
@@ -129,4 +129,32 @@ func TestGenerate_shouldProduceNestedArrays(t *testing.T) {
 	if !found {
 		t.Error("want a nested array such as a[][] at stage 6")
 	}
+}
+
+// nullableOnUnknown reports whether a nullable "?" (prefix or postfix)
+// reaches the lone unknown type through a chain of modifiers and array
+// postfixes (formal-plan.md 1.5, DR-089). Stacked modifiers on other operands
+// ("??a", "a[][]") are generated.
+func nullableOnUnknown(n *generator.Node) bool {
+	if n.Kind == generator.PrefixNullable || n.Kind == generator.PostfixNullable {
+		c := n.Children[0]
+		for {
+			switch c.Kind {
+			case generator.PrefixNullable, generator.PrefixNonNull, generator.PrefixVariadic, generator.PostfixOptional,
+				generator.PostfixNullable, generator.PostfixNonNull, generator.PostfixVariadic, generator.ArrayPostfix:
+				c = c.Children[0]
+				continue
+			}
+			break
+		}
+		if c.Kind == generator.Unknown {
+			return true
+		}
+	}
+	for _, c := range n.Children {
+		if nullableOnUnknown(c) {
+			return true
+		}
+	}
+	return false
 }
