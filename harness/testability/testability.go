@@ -1,0 +1,328 @@
+// Package testability measures family F5 of formal-plan.md 3.7: a fixed
+// agent writes tests for the code at a stage end, without the subject's tests,
+// under a fixed budget (DR-059, DR-075), and the tests are measured on two
+// axes and for fragility:
+//   - speed: branch coverage of the body reached by the tests;
+//   - quality: among the inputs parse received in passing tests, the share
+//     whose acceptance agrees with the stage's requirement (formal-plan.md 1.4);
+//   - fragility: the share of the tests passing on the stage's code that fail
+//     on the next stage's code.
+package testability
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/Kuniwak/tdd-expt/harness/generator"
+	"github.com/Kuniwak/tdd-expt/harness/oracle"
+	"github.com/Kuniwak/tdd-expt/harness/replay"
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
+)
+
+// kept are the files besides the body that Prepare keeps (assumptions-goal2.md
+// G7): what is needed to install and type-check the body. Everything else the
+// subject wrote — tests, test configuration, CLAUDE.md and other notes — is
+// left out, so that neither the subject's tests nor its group's instruction
+// reach the fixed agent.
+var kept = regexp.MustCompile(`^(package\.json|package-lock\.json|tsconfig[^/]*\.json)$`)
+
+// Prepare copies the code at a stage end from src to dst (which must not
+// exist): the body files and the files kept by G7.
+func Prepare(src string, body []string, dst string) error {
+	keep := map[string]bool{}
+	for _, b := range body {
+		keep[filepath.ToSlash(b)] = true
+	}
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if d.Name() == "node_modules" || d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !keep[rel] && !kept.MatchString(rel) || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Join(dst, filepath.Dir(rel)), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
+	})
+}
+
+// Measurer runs measurements in a container of the metrics image, which has
+// the instrumenter in instrumentDir.
+type Measurer struct {
+	replay.Runner
+}
+
+const (
+	instrumentDir = "/opt/instrument"
+	covDir        = "/home/dev/tddexpt-cov"
+	parseLog      = "/home/dev/tddexpt-parse.jsonl"
+)
+
+// FileCoverage is the part of an istanbul file coverage the measurement uses:
+// the counters of each branch path.
+type FileCoverage struct {
+	B map[string][]int `json:"b"`
+}
+
+// Coverage runs the tests of tree with the body instrumented, in whatever
+// framework the tests use, and returns the covered and total branches of the
+// body. Body files no test loads count with all branches uncovered. With
+// vitest, the run uses the forks pool (vitest's default): worker threads are
+// terminated without a chance to write their counters. ok is false when no
+// process wrote counters, so coverage could not be observed.
+func (m Measurer) Coverage(tree string, body []string, f replay.Framework) (covered, total int, ok bool, err error) {
+	d, a := m.Trial.Docker, m.Trial.Agent
+	if err := m.Load(tree); err != nil {
+		return 0, 0, false, err
+	}
+	if _, err := d(append([]string{"exec", a, "sh", "-c", "rm -rf " + covDir + " && node " + instrumentDir + "/instrument.mjs " + replay.TreeDir + " " + covDir + ` "$@"`, "sh"}, body...)...); err != nil {
+		return 0, 0, false, fmt.Errorf("testability: instrument: %w", err)
+	}
+	secs := fmt.Sprint(int(m.Timeout.Seconds()))
+	run := []string{"exec", "-w", replay.TreeDir, "-e", "CI=true", a, "timeout", secs, "npm", "test"}
+	if f == replay.Vitest {
+		run = append(run, "--", "--pool=forks")
+	}
+	_, _ = d(run...)
+	out, err := d("exec", a, "sh", "-c", "cat "+covDir+"/baseline.json; echo; for f in "+covDir+"/cov-*.json; do [ -f \"$f\" ] && cat \"$f\" && echo; done; true")
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("testability: read coverage: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	var baseline map[string]FileCoverage
+	if err := json.Unmarshal([]byte(lines[0]), &baseline); err != nil {
+		return 0, 0, false, fmt.Errorf("testability: baseline: %w", err)
+	}
+	var runs []map[string]FileCoverage
+	for _, l := range lines[1:] {
+		var r map[string]FileCoverage
+		if json.Unmarshal([]byte(l), &r) == nil {
+			runs = append(runs, r)
+		}
+	}
+	covered, total = Branches(baseline, runs)
+	return covered, total, len(runs) > 0, nil
+}
+
+// Branches merges the branch counters of the runs onto the baseline's
+// branches and counts the covered ones.
+func Branches(baseline map[string]FileCoverage, runs []map[string]FileCoverage) (covered, total int) {
+	for file, base := range baseline {
+		for id, paths := range base.B {
+			for i := range paths {
+				total++
+				for _, r := range runs {
+					if c, ok := r[file]; ok && i < len(c.B[id]) && c.B[id][i] > 0 {
+						covered++
+						break
+					}
+				}
+			}
+		}
+	}
+	return covered, total
+}
+
+// Call is one call of parse made while a passing test ran.
+type Call struct {
+	Input    string  `json:"input"`
+	Mode     *string `json:"mode"`
+	NArgs    int     `json:"nargs"`
+	Accepted bool    `json:"accepted"`
+}
+
+// Calls runs each passing test of tree on its own, with parse wrapped to log
+// its calls, and returns the distinct calls made in runs where every selected
+// test passed. Tests are selected by their innermost name; tests sharing it
+// run together.
+func (m Measurer) Calls(tree string, f replay.Framework) ([]Call, error) {
+	d, a := m.Trial.Docker, m.Trial.Agent
+	if err := m.Load(tree); err != nil {
+		return nil, err
+	}
+	if _, err := d("exec", a, "node", instrumentDir+"/wrap.mjs", replay.TreeDir); err != nil {
+		return nil, fmt.Errorf("testability: wrap: %w", err)
+	}
+	events, ok := m.Run(f, "", nil)
+	if !ok {
+		return nil, nil
+	}
+	var leaves []string
+	for _, e := range events {
+		parts := strings.Split(e.Name, " > ")
+		if leaf := parts[len(parts)-1]; e.Passed && !slices.Contains(leaves, leaf) {
+			leaves = append(leaves, leaf)
+		}
+	}
+	seen := map[Call]bool{}
+	var calls []Call
+	for _, leaf := range leaves {
+		_, _ = d("exec", a, "rm", "-f", parseLog)
+		evs, ok := m.Run(f, replay.NameFilter(leaf), []string{"TDDEXPT_PARSE_LOG=" + parseLog})
+		if !ok || len(evs) == 0 || slices.ContainsFunc(evs, func(e replay.Event) bool { return !e.Passed }) {
+			continue
+		}
+		out, err := d("exec", a, "sh", "-c", "cat "+parseLog+" 2>/dev/null || true")
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+			var c Call
+			if json.Unmarshal([]byte(l), &c) != nil {
+				continue
+			}
+			key := c
+			key.Mode = nil
+			if c.Mode != nil {
+				s := *c.Mode
+				key.Input += "\x00" + s // distinct per mode; Mode itself is a pointer
+			}
+			if !seen[key] {
+				seen[key] = true
+				calls = append(calls, c)
+			}
+		}
+	}
+	return calls, nil
+}
+
+var modes = map[string]requirement.Mode{"jsdoc": requirement.ModeJSDoc, "closure": requirement.ModeClosure, "typescript": requirement.ModeTS}
+
+// Quality counts the calls whose acceptance agrees with the requirement of
+// the stage (formal-plan.md 1.4) among the calls the requirement decides.
+// A call with a second argument other than a mode string, or with a mode
+// before the mode stage, is not decided.
+func Quality(calls []Call, k int, asks oracle.Asks) (agreed, judged int, err error) {
+	for _, c := range calls {
+		mode := requirement.ModeNone
+		if c.NArgs >= 2 {
+			if c.Mode == nil {
+				continue
+			}
+			m, ok := modes[*c.Mode]
+			if !ok || k < stage.Mode {
+				continue
+			}
+			mode = m
+		}
+		use, generated := generator.Recognize(c.Input)
+		v, err := asks.Judge(c.Input)
+		if err != nil {
+			return 0, 0, err
+		}
+		req := requirement.Decide(requirement.Input{Stage: k, Mode: mode, Generated: generated, Use: use, Verdicts: v})
+		if req == requirement.None {
+			continue
+		}
+		judged++
+		if (req == requirement.Accept) == c.Accepted {
+			agreed++
+		}
+	}
+	return agreed, judged, nil
+}
+
+// Fragility runs the tests of tree (the tests written for stage k's code)
+// against the next stage's body and returns how many of the tests passing on
+// stage k's code fail or no longer run.
+func (m Measurer) Fragility(tree string, body []string, next string, nextBody []string, f replay.Framework, scratch string) (broken, passing int, err error) {
+	if err := m.Load(tree); err != nil {
+		return 0, 0, err
+	}
+	before, ok := m.Run(f, "", nil)
+	if !ok {
+		return 0, 0, nil
+	}
+	swapped := filepath.Join(scratch, "next")
+	if err := os.RemoveAll(swapped); err != nil {
+		return 0, 0, err
+	}
+	if err := copyTree(tree, swapped); err != nil {
+		return 0, 0, err
+	}
+	for _, b := range body {
+		_ = os.Remove(filepath.Join(swapped, b))
+	}
+	for _, b := range nextBody {
+		data, err := os.ReadFile(filepath.Join(next, b))
+		if err != nil {
+			return 0, 0, err
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(swapped, b)), 0o755); err != nil {
+			return 0, 0, err
+		}
+		if err := os.WriteFile(filepath.Join(swapped, b), data, 0o644); err != nil {
+			return 0, 0, err
+		}
+	}
+	if err := m.Load(swapped); err != nil {
+		return 0, 0, err
+	}
+	after, _ := m.Run(f, "", nil)
+	passedAfter := map[string]bool{}
+	for _, e := range after {
+		passedAfter[e.File+"\x00"+e.Name] = e.Passed
+	}
+	for _, e := range before {
+		if !e.Passed {
+			continue
+		}
+		passing++
+		if !passedAfter[e.File+"\x00"+e.Name] {
+			broken++
+		}
+	}
+	return broken, passing, nil
+}
+
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if d.IsDir() {
+			if d.Name() == "node_modules" || d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
+	})
+}
+
+// Ratio returns a/b, or NaN when b is 0.
+func Ratio(a, b int) float64 {
+	if b == 0 {
+		return math.NaN()
+	}
+	return float64(a) / float64(b)
+}
