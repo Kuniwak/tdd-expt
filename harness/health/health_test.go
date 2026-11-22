@@ -184,3 +184,39 @@ func TestCheck_shouldNotRequireASnapshotOfAToolCallRejectedByClaudeCode(t *testi
 		t.Errorf("want no failures, got %v", failed)
 	}
 }
+
+func TestInspect_shouldFailACallWithoutItsDurationAndNoteNothingWithoutFilledSlots(t *testing.T) {
+	// setup: an accepted call (outcome 0) recorded without its duration
+	dir := record(t, completedTurn)
+	_ = os.MkdirAll(filepath.Join(dir, "scoring", "1"), 0o755)
+	score := `{"report":{"Attempts":3,"Filled":0},"records":[{"Result":{"Outcome":0,"Duration":0}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "scoring", "1", "score.json"), []byte(score), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	failed, notes := health.Inspect(dir)
+
+	// assert
+	if len(failed) != 1 || !strings.Contains(failed[0], "duration") || len(notes) != 0 {
+		t.Errorf("want one duration failure and no notes, got failed %v, notes %v", failed, notes)
+	}
+}
+
+func TestCheck_shouldNotRequireASnapshotOfACallCutByAnInterruption(t *testing.T) {
+	// setup: a tool call without a result (the turn was interrupted)
+	dir := record(t, completedTurn)
+	transcript := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"sleep 100"}}]}}
+`
+	if err := os.WriteFile(filepath.Join(dir, "transcript.jsonl"), []byte(transcript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	failed := health.Check(dir)
+
+	// assert
+	if len(failed) != 0 {
+		t.Errorf("want no failures, got %v", failed)
+	}
+}

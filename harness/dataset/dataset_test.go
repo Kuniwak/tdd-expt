@@ -84,3 +84,13 @@ func TestFirstPairs_shouldFailWithTooFewPairs(t *testing.T) {
 		t.Error("want an error")
 	}
 }
+
+func TestFirstPairs_shouldAcceptExactlyEnoughPairs(t *testing.T) {
+	// execute
+	got, err := dataset.FirstPairs([]dataset.Accepted{{Pair: "2"}, {Pair: "1"}}, 2)
+
+	// assert
+	if err != nil || len(got) != 2 || got[0].Pair != "1" {
+		t.Errorf("want pairs 1 2, got %v (%v)", got, err)
+	}
+}
