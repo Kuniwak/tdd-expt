@@ -130,3 +130,36 @@ func TestCheck_shouldCompareTheCostsOfTheOtherTurnsWhenATurnHasTokensFromTheStre
 		t.Errorf("want one price-table failure, got %v", failed)
 	}
 }
+
+func TestInspect_shouldNoteButNotFailTokensOfAnotherModel(t *testing.T) {
+	// setup: Claude Code also reports a Haiku call, whose reported cost the
+	// Opus price table does not reproduce (assumption A10).
+	haiku := `{"Turn":{"SessionID":"s","Tokens":{"claude-opus-5-5":{},"claude-haiku-5-5":{"Output":1000}},"Wall":1000,"ReportedCost":0.5,"SessionTotal":0.5,"Completed":true},"Cost":{"Time":1000,"Tok":0.52}}`
+
+	// execute
+	failed, notes := health.Inspect(record(t, haiku))
+
+	// assert
+	if len(failed) != 0 || len(notes) != 1 || !strings.Contains(notes[0], "claude-haiku-5-5") {
+		t.Errorf("want one note and no failures, got failed %v, notes %v", failed, notes)
+	}
+}
+
+func TestInspect_shouldNoteButNotFailFilledSlots(t *testing.T) {
+	// setup: a scoring whose invalid slots were filled with valid inputs
+	// (formal-plan.md 1.5)
+	dir := record(t, completedTurn)
+	_ = os.MkdirAll(filepath.Join(dir, "scoring", "1"), 0o755)
+	score := `{"report":{"Attempts":3,"Filled":2},"records":[{"Result":{"Outcome":2,"Duration":0}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "scoring", "1", "score.json"), []byte(score), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	failed, notes := health.Inspect(dir)
+
+	// assert
+	if len(failed) != 0 || len(notes) != 1 || !strings.Contains(notes[0], "filled") {
+		t.Errorf("want one note and no failures, got failed %v, notes %v", failed, notes)
+	}
+}

@@ -17,8 +17,18 @@ import (
 
 // Check returns the failed checks of a trial record directory.
 func Check(dir string) []string {
-	var failed []string
+	failed, _ := Inspect(dir)
+	return failed
+}
+
+// Inspect returns the failed checks of a trial record directory, which are
+// harness faults, and notes on what the agent or a legitimate procedure
+// caused, which are recorded without redoing the pair: tokens of a model
+// other than Opus 5.5 (assumption A10) and invalid slots filled with valid
+// inputs (formal-plan.md 1.5).
+func Inspect(dir string) (failed, notes []string) {
 	fail := func(format string, args ...any) { failed = append(failed, fmt.Sprintf(format, args...)) }
+	note := func(format string, args ...any) { notes = append(notes, fmt.Sprintf(format, args...)) }
 
 	var sum struct {
 		Error string `json:"error"`
@@ -40,7 +50,7 @@ func Check(dir string) []string {
 	if len(turns) == 0 {
 		fail("no turns")
 	}
-	var reported, computed, total float64
+	var reported, computed, compared, total float64
 	for i, line := range turns {
 		var e struct {
 			Turn struct {
@@ -66,8 +76,18 @@ func Check(dir string) []string {
 			continue
 		}
 		reported += e.Turn.ReportedCost
-		if !e.Turn.TokensFromStream {
+		// The price table reproduces the reported cost only for Opus tokens
+		// counted from the result event.
+		opusOnly := true
+		for m := range e.Turn.Tokens {
+			if m != "claude-opus-5-5" {
+				opusOnly = false
+				note("turn %d: tokens of model %s, counted at the Opus price", i, m)
+			}
+		}
+		if !e.Turn.TokensFromStream && opusOnly {
 			computed += e.Cost.Tok
+			compared += e.Turn.ReportedCost
 		}
 		if e.Turn.SessionTotal > 0 {
 			total = e.Turn.SessionTotal
@@ -78,11 +98,6 @@ func Check(dir string) []string {
 		if e.Turn.SessionID == "" || e.Turn.Wall <= 0 || e.Cost.Time <= 0 && !resent || e.Cost.Time < 0 {
 			fail("turn %d: missing session, wall time, or time cost", i)
 		}
-		for m := range e.Turn.Tokens {
-			if m != "claude-opus-5-5" {
-				fail("turn %d: tokens of model %s", i, m)
-			}
-		}
 	}
 	// Token costs are per turn: their sum equals the session's cumulative
 	// cost, and the cost computed from the price table equals the reported one.
@@ -92,8 +107,8 @@ func Check(dir string) []string {
 	if math.Abs(reported-total) > 1e-6*max(1, total) {
 		fail("per-turn reported costs sum to %.6f, but the session total is %.6f", reported, total)
 	}
-	if math.Abs(computed-reported) > 1e-6*max(1, reported) {
-		fail("token costs from the price table sum to %.6f, but Claude Code reported %.6f", computed, reported)
+	if math.Abs(computed-compared) > 1e-6*max(1, compared) {
+		fail("token costs from the price table sum to %.6f, but Claude Code reported %.6f", computed, compared)
 	}
 	scorings, _ := filepath.Glob(filepath.Join(dir, "scoring", "*", "score.json"))
 	for _, s := range scorings {
@@ -124,7 +139,7 @@ func Check(dir string) []string {
 			}
 		}
 		if sc.Report.Filled > 0 {
-			fail("%s: %d invalid slots filled", s, sc.Report.Filled)
+			note("%s: %d invalid slots filled with valid inputs", s, sc.Report.Filled)
 		}
 	}
 	calls, err := compliance.ReadTranscript(filepath.Join(dir, "transcript.jsonl"))
@@ -154,7 +169,7 @@ func Check(dir string) []string {
 	if len(hooks) < len(commits) {
 		fail("%d hook times for %d snapshots", len(hooks), len(commits))
 	}
-	return failed
+	return failed, notes
 }
 
 func readJSON(path string, v any) error {
