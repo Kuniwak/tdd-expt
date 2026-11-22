@@ -164,7 +164,8 @@ type event struct {
 }
 
 // run runs the test script once with the framework's reporter and returns
-// the events, or ok false when the run timed out.
+// the events, or ok false when the run timed out. CI=true keeps a bare
+// "vitest" script from starting watch mode.
 func (r Runner) run(f Framework) ([]event, bool) {
 	d, a := r.Trial.Docker, r.Trial.Agent
 	_, _ = d("exec", a, "rm", "-f", outFile)
@@ -172,10 +173,10 @@ func (r Runner) run(f Framework) ([]event, bool) {
 	var args []string
 	switch f {
 	case NodeTest:
-		args = []string{"exec", "-w", replayDir, "-e", "NODE_OPTIONS=--test-reporter=" + reporterDir + "/node-reporter.mjs --test-reporter-destination=" + outFile,
+		args = []string{"exec", "-w", replayDir, "-e", "CI=true", "-e", "NODE_OPTIONS=--test-reporter=" + reporterDir + "/node-reporter.mjs --test-reporter-destination=" + outFile,
 			a, "timeout", secs, "npm", "test"}
 	case Vitest:
-		args = []string{"exec", "-w", replayDir, "-e", "REPLAY_OUT=" + outFile, a, "timeout", secs, "npm", "test", "--", "--reporter=" + reporterDir + "/vitest-reporter.mjs"}
+		args = []string{"exec", "-w", replayDir, "-e", "CI=true", "-e", "REPLAY_OUT=" + outFile, a, "timeout", secs, "npm", "test", "--", "--reporter=" + reporterDir + "/vitest-reporter.mjs"}
 	}
 	start := time.Now()
 	_, _ = d(args...)
