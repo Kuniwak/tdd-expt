@@ -26,4 +26,12 @@ if [ ! -f "$parser" ]; then
   rm -rf "$tmp"
 fi
 
+# Compile the Closure server once, so that starting it does not compile the
+# source each time.
+classes="vendor/closure-classes-$CLOSURE_VERSION"
+if [ ! -f "$classes/Closure.class" ]; then
+  mkdir -p "$classes"
+  javac -cp "$jar" -d "$classes" servers/Closure.java
+fi
+
 (cd servers && npm ci --ignore-scripts --no-audit --no-fund)

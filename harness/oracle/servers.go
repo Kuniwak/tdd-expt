@@ -43,6 +43,8 @@ func mustParseEnv(text string) map[string]string {
 var (
 	closureJar   = "vendor/closure-compiler-" + versions["CLOSURE_VERSION"] + ".jar"
 	jsduckParser = "vendor/jsduck-" + versions["JSDUCK_VERSION"] + "/type_parser.rb"
+	// closureClasses holds Closure.class, compiled by setup.sh.
+	closureClasses = "vendor/closure-classes-" + versions["CLOSURE_VERSION"]
 )
 
 const serversDir = "servers"
@@ -64,7 +66,7 @@ func Specs(dir string, rt Runtime) [len(stage.Dialects)]Spec {
 	}
 	return [len(stage.Dialects)]Spec{
 		stage.JSDoc:      spec("node", "catharsis.cjs"),
-		stage.Closure:    spec("java", "-cp", filepath.Join(dir, closureJar), "Closure.java"),
+		stage.Closure:    spec("java", "-cp", filepath.Join(dir, closureJar)+":"+filepath.Join(dir, closureClasses), "Closure"),
 		stage.JSDuck:     spec("ruby", "-E", "UTF-8:UTF-8", "--disable-gems", "jsduck.rb", filepath.Join(dir, jsduckParser)),
 		stage.TypeScript: spec("node", "typescript.cjs"),
 	}
