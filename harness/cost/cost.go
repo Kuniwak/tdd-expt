@@ -137,15 +137,61 @@ func (e Extrapolation) Cap(k int) float64 {
 }
 
 // Caps holds the extrapolations of both metrics. Time must be fitted with FitTime.
+// Scale multiplies both multipliers (DR-092); zero means 1.
 type Caps struct {
-	Tok  Extrapolation
-	Time Extrapolation
+	Tok   Extrapolation
+	Time  Extrapolation
+	Scale float64
+}
+
+func (c Caps) scale() float64 {
+	if c.Scale == 0 {
+		return 1
+	}
+	return c.Scale
 }
 
 // Reached reports whether the per-stage cost at stage k has reached B^m_k on
 // at least one metric, which truncates the trial (formal-plan.md 1.11).
 func (c Caps) Reached(k int, spent Cost) bool {
-	return spent.Tok >= c.Tok.Cap(k) || spent.Time.Seconds() >= c.Time.Cap(k)
+	s := c.scale()
+	return spent.Tok >= s*c.Tok.Cap(k) || spent.Time.Seconds() >= s*c.Time.Cap(k)
+}
+
+// TruncationRate returns the share of trials, given by their per-stage costs,
+// that the caps would truncate at some stage.
+func TruncationRate(c Caps, trials []map[int]Cost) float64 {
+	if len(trials) == 0 {
+		return 0
+	}
+	n := 0
+	for _, t := range trials {
+		for k, spent := range t {
+			if c.Reached(k, spent) {
+				n++
+				break
+			}
+		}
+	}
+	return float64(n) / float64(len(trials))
+}
+
+// Calibration limits of DR-092: the scale doubles while more than a fifth of
+// the calibration trials would be truncated, up to 8 (40 times c^_k at an
+// ordinary stage, 80 times at a milestone; assumptions-goal2.md G13).
+const (
+	maxTruncationRate = 0.2
+	maxScale          = 8
+)
+
+// Calibrate returns the caps with the smallest scale (1, 2, 4, 8) at which at
+// most a fifth of the calibration trials would be truncated, or scale 8.
+func Calibrate(c Caps, trials []map[int]Cost) Caps {
+	c.Scale = 1
+	for c.Scale < maxScale && TruncationRate(c, trials) > maxTruncationRate {
+		c.Scale *= 2
+	}
+	return c
 }
 
 // Limits that stop a pilot trial, which has no cost caps (formal-plan.md 1.11, DR-079).
