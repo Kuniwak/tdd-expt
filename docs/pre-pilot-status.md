@@ -26,6 +26,7 @@
 - ミューテーションテスト（変更したパッケージ）：済み（2026-11-22 夜、`docs/mutation-testing.md` の「測り直し」）。閾値を課す compliance 94%、cost 92%。
 - 故障注入テスト（inode の枯渇を加える）：済み（2026-11-22 夜、版 b32cc54、`runs/faults-3.txt`）。8 つのシナリオすべてに合格。
 - 最終版で連続 10 試行の試運転：済み（2026-11-22 夜、版 bb14e0a、`runs/shakedown/batch7`）。5 組の 10 試行がすべてハーネス側の故障なく段階 3 まで終わり、健全性チェックに合格した。記録には message_delta が残り、本文の差分は残っていない。
+- 組のやり直しの経路：組 9 の 1 回目で一方の試行のエージェントのコンテナを止めた（`runs/shakedown/retry-test`）。`pairs.sh` はハーネス側の故障と健全性チェックの失敗を記録して組をやり直し、2 回目を受け入れた（`done.txt` に `9 c attempt2`）。
 - 試行の後のツールを、この記録で通して動かした：`cmd/compliance`（10 試行で約 2 分、判定できない試行なし）、`cmd/delta`（出力は見ていない）、`cmd/metrics`、`cmd/testability`（1 試行の段階 3 だけ。固定のエージェントの費用 0.17 ドル、34 秒）、`cmd/dataset`（60 行）、`cmd/observe`。R の `read_trial`、`pair_scores`、`primary_data` で読み込めることを、推定値を表示せずに確かめた。
 - 品質レポートの形式版の書き直し
 
