@@ -18,13 +18,21 @@ func TestGenerator_shouldDefineUseUniquely(t *testing.T) {
 		maxSize = 4
 	}
 	// HARNESS_ENUM_SIZE runs the slow enumeration of a larger size once
-	// (assumption A7: size 6).
+	// (assumption A7: size 6), whose strings do not fit in memory.
+	find := func() []generator.Ambiguity { return generator.FindAmbiguities(stage.Mode, maxSize) }
 	if n, err := strconv.Atoi(os.Getenv("HARNESS_ENUM_SIZE")); err == nil {
 		maxSize = n
+		find = func() []generator.Ambiguity {
+			got, err := generator.FindAmbiguitiesOnDisk(stage.Mode, maxSize, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
 	}
 
 	// execute: stage 42 allows every element, including the "/" union.
-	got := generator.FindAmbiguities(stage.Mode, maxSize)
+	got := find()
 
 	// assert
 	for _, a := range got {
