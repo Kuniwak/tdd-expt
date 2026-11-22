@@ -169,6 +169,11 @@ func requestInputs(k int, cases []sample.Case) []input {
 	return out
 }
 
+// scoringMemory bounds each scoring container, so the parallel containers
+// fit in Docker's memory whatever its setting (assumption G44); the worker's
+// heap is limited to 512 MB inside it (G43).
+const scoringMemory = "1g"
+
 // parallel is the number of scoring containers that evaluate the inputs of
 // one snapshot at a time; each call that times out takes theta
 // (assumption G43).
@@ -232,7 +237,7 @@ func (t tool) evaluateChunk(gitDir, commit string, inputs []input, scratch strin
 	name := env.NewName()
 	p, err := scorer.Start(scorer.Spec{
 		Command: "docker",
-		Args: append([]string{"run", "-i", "--rm", "--name", name, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		Args: append([]string{"run", "-i", "--rm", "--name", name, "--memory", scoringMemory, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 			"-v", tree + ":/subject", "-v", filepath.Join(t.harness, "scorer", "server") + ":/server:ro", env.AgentImage, "node"},
 			scorer.ServerArgs("/server", "/subject", env.TypeScript, theta)...),
 		Kill: func(pgid int) { _ = exec.Command("docker", "kill", name).Run(); scorer.LocalKill(pgid) },
