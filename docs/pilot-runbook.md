@@ -5,7 +5,7 @@
 
 ## 準備（1 回だけ）
 
-1. Docker Desktop のメモリの上限を 4 GB 程度にし、Docker Desktop を再起動する。
+1. Docker Desktop のメモリの上限を、R13 で決めた値（4 GB 程度か、いまの約 7.9 GB）にし、Docker Desktop を再起動する。
 2. イメージを作る：`harness/env/build.sh`（エージェント）と `docker build -t tdd-expt-analysis:latest analysis/image`（解析）。
 3. オラクルを用意する：`harness/oracle/setup.sh`
 4. 単体テストと結合テストを通す：`cd harness && go test ./...`
@@ -63,8 +63,8 @@ go run ./cmd/observe ../runs/pilot                   # 計画 3.3 の観測（�
 オラクルのホストの版が凍結の記録（`docs/freeze.md`）と同じかを、群のラベルなしで確かめる（G41）：`cat ../runs/pilot/pair*/attempt*/?/host-versions.json | sort -u`。違っていれば利用者に伝える。
 
 `cmd/compliance` がある記録で失敗したら、`cmd/delta` を動かす前に G42 に従う。
-`bash scripts/check-snapshots.sh ../runs/pilot` で corrupt と出た組は `bash scripts/drop-pair.sh ../runs/pilot <組> <理由>` で欠測にし、次の番号の組で補う。すべて ok ならハーネスの欠陥として直し、やり直す。
-`cmd/compliance` は時間切れの入力ごとに 60 秒かかるので、長くかかることがある。途中で止めない（G43）。所要時間を記録する。
+`bash scripts/check-snapshots.sh ../runs/pilot` で corrupt と出た組は `bash scripts/drop-pair.sh ../runs/pilot <組> <理由>` で欠測にし、次の番号の組で補う。補った組が受け入れられたら、`cmd/compliance` から判定の手順をやり直す。すべて ok ならハーネスの欠陥として直し、やり直す。
+`cmd/compliance` は時間切れの入力ごとに 60 秒かかるので、長くかかることがある。途中で止めない（G43）。組ごとに、群のラベルなしで進み具合（呼び出しの数、時間切れの数、経過時間）を出すので、所要時間を記録する。経過時間が 48 時間を超えたら、止めずに利用者に伝える。
 
 判定の規則は `cmd/delta` が実装しており、その出力の「decision」に従う。規則は次のとおり（計画 2.5、DR-082、DR-097、G21、G33）。
 - **5 組の後**：Δ+ と Δ- のどちらかが 0.4 を超えれば本実験に進む。両方が 0.0 未満なら進まない。それ以外なら、組を足して受け入れた組を 10 組にし、10 組で判定する。足すときは、まだ使っていない次の番号から `scripts/pairs.sh pilot <次の番号> <次の番号 + 不足の数 - 1> …` で動かす（欠測が出たら、さらに次の番号で補う）。
