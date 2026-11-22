@@ -154,8 +154,15 @@ func (c Caps) scale() float64 {
 // Reached reports whether the per-stage cost at stage k has reached B^m_k on
 // at least one metric, which truncates the trial (formal-plan.md 1.11).
 func (c Caps) Reached(k int, spent Cost) bool {
-	s := c.scale()
-	return spent.Tok >= s*c.Tok.Cap(k) || spent.Time.Seconds() >= s*c.Time.Cap(k)
+	return spent.Tok >= c.TokCap(k) || spent.Time >= c.TimeCap(k)
+}
+
+// TokCap returns B^tok_k in dollars, scaled.
+func (c Caps) TokCap(k int) float64 { return c.scale() * c.Tok.Cap(k) }
+
+// TimeCap returns B^time_k, scaled.
+func (c Caps) TimeCap(k int) time.Duration {
+	return time.Duration(c.scale() * c.Time.Cap(k) * float64(time.Second))
 }
 
 // TruncationRate returns the share of trials, given by their per-stage costs,
