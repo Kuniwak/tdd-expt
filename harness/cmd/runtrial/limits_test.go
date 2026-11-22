@@ -98,7 +98,7 @@ func mainRun(t *testing.T, caps string) (*run, error) {
 	capsFile, token := filepath.Join(dir, "caps.json"), filepath.Join(dir, "token")
 	_ = os.WriteFile(capsFile, []byte(caps), 0o644)
 	_ = os.WriteFile(token, []byte("x"), 0o644)
-	return newRun("T", "a", 1, "main", filepath.Join(dir, "record"), token, ".", capsFile)
+	return newRun(options{group: "T", typ: "a", pair: 1, phase: "main", record: filepath.Join(dir, "record"), tokenFile: token, harness: ".", capsFile: capsFile})
 }
 
 func TestNewRun_shouldRefuseCapsWithoutAStageOneCap(t *testing.T) {

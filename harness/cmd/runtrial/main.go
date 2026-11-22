@@ -50,7 +50,7 @@ func main() {
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
-	r, err := newRun(*group, *typ, *pair, *phase, *record, *tokenFile, *harness, *capsFile)
+	r, err := newRun(options{group: *group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -119,20 +119,27 @@ type envFlags []string
 func (e *envFlags) String() string     { return strings.Join(*e, " ") }
 func (e *envFlags) Set(v string) error { *e = append(*e, v); return nil }
 
-func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness, capsFile string) (*run, error) {
-	r := &run{group: group, pair: pair, phase: phase, record: record}
-	switch group {
+// options are the command-line settings of a trial.
+type options struct {
+	group, typ                                  string
+	pair                                        uint64
+	phase, record, tokenFile, harness, capsFile string
+}
+
+func newRun(o options) (*run, error) {
+	r := &run{group: o.group, pair: o.pair, phase: o.phase, record: o.record}
+	switch o.group {
 	case "T", "C":
 	default:
 		return nil, fmt.Errorf("-group must be T or C")
 	}
 	types := map[string]stage.RequestType{"a": stage.TypeA, "b": stage.TypeB, "c": stage.TypeC}
-	t, ok := types[typ]
+	t, ok := types[o.typ]
 	if !ok {
 		return nil, fmt.Errorf("-type must be a, b, or c")
 	}
 	r.typ = t
-	switch phase {
+	switch o.phase {
 	case "survey":
 		// The survey of test frameworks runs stage 1 only (DR-091).
 		r.lastStage = 1
@@ -144,10 +151,10 @@ func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness, c
 	case "pilot":
 		r.lastStage = 5
 	case "main":
-		if capsFile == "" {
+		if o.capsFile == "" {
 			return nil, fmt.Errorf("-phase main needs -caps")
 		}
-		b, err := os.ReadFile(capsFile)
+		b, err := os.ReadFile(o.capsFile)
 		if err != nil {
 			return nil, err
 		}
@@ -162,23 +169,23 @@ func newRun(group, typ string, pair uint64, phase, record, tokenFile, harness, c
 	default:
 		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, calibration, or main")
 	}
-	if record == "" || tokenFile == "" {
+	if o.record == "" || o.tokenFile == "" {
 		return nil, fmt.Errorf("-record and -token-file are required")
 	}
-	if _, err := os.Stat(record); err == nil {
-		return nil, fmt.Errorf("record directory %s exists", record)
+	if _, err := os.Stat(o.record); err == nil {
+		return nil, fmt.Errorf("record directory %s exists", o.record)
 	}
-	tok, err := os.ReadFile(tokenFile)
+	tok, err := os.ReadFile(o.tokenFile)
 	if err != nil {
 		return nil, err
 	}
 	r.token = strings.TrimSpace(string(tok))
-	abs, err := filepath.Abs(harness)
+	abs, err := filepath.Abs(o.harness)
 	if err != nil {
 		return nil, err
 	}
 	r.harness = abs
-	return r, os.MkdirAll(record, 0o755)
+	return r, os.MkdirAll(o.record, 0o755)
 }
 
 func (r *run) path(name string) string { return filepath.Join(r.record, name) }
@@ -269,12 +276,7 @@ func (r *run) execute() (trial.Summary, error) {
 		TimeLeft:  r.timeLeft,
 		TokLeft:   r.tokLeft,
 		LastStage: r.lastStage,
-		Scope: func(k int) protocol.Scope {
-			if r.phase == "pilot" && k == 5 {
-				return protocol.Milestone
-			}
-			return protocol.ScopeOf(k)
-		},
+		Scope:     r.scope,
 		Log: func(e trial.Entry) error {
 			if err := r.appendJSON("turns.jsonl", e); err != nil {
 				return err
@@ -429,6 +431,15 @@ func (r *run) diskUsage(tr *env.Trial, k int) map[string]any {
 		u["work_kb"], u["harness_kb"], u["work_inodes"], u["harness_inodes"] = f[0], f[1], f[2], f[3]
 	}
 	return u
+}
+
+// scope picks the scored scope of stage k: stage 5 is a temporary milestone
+// in the pilot (formal-plan.md 3.1).
+func (r *run) scope(k int) protocol.Scope {
+	if r.phase == "pilot" && k == 5 {
+		return protocol.Milestone
+	}
+	return protocol.ScopeOf(k)
 }
 
 // calibrationRunLimit stops a calibration trial, which has no cost caps
