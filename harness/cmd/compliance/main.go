@@ -358,9 +358,13 @@ func (t tool) record(rec string, pair uint64) error {
 			keys[i] = append(keys[i], in.key())
 		}
 	}
-	classes, err := compliance.Judge(turns, ordered, events, keys, testChange, eval)
+	judgments, err := compliance.Judge(turns, ordered, events, keys, testChange, eval)
 	if err != nil {
 		return err
+	}
+	classes := make([]compliance.Class, len(judgments))
+	for i, j := range judgments {
+		classes[i] = j.Class
 	}
 	var results []eventResult
 	for i, e := range events {

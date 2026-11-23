@@ -39,7 +39,7 @@ func TestJudge_shouldTakeTheBaselineFromTheLastCallableSnapshotBeforeTheEvent(t 
 	got, err := compliance.Judge(turns, ordered, events, [][]string{{"x", "y"}}, map[string]bool{"c": true}, eval)
 
 	// assert
-	if err != nil || len(got) != 1 || got[0] != compliance.TestFirst {
+	if err != nil || len(got) != 1 || got[0].Class != compliance.TestFirst {
 		t.Errorf("want [test-first], got %v (%v)", got, err)
 	}
 }
@@ -59,7 +59,7 @@ func TestJudge_shouldLeaveOutSnapshotsOfLaterStages(t *testing.T) {
 	got, err := compliance.Judge(turns, ordered, events, [][]string{{"x"}}, map[string]bool{}, eval)
 
 	// assert
-	if err != nil || len(got) != 1 || got[0] != compliance.NoImplementation {
+	if err != nil || len(got) != 1 || got[0].Class != compliance.NoImplementation {
 		t.Errorf("want [no-implementation], got %v (%v)", got, err)
 	}
 }
@@ -75,7 +75,7 @@ func TestJudge_shouldClassifyAnEventWithoutInputsAsNoImplementation(t *testing.T
 	got, err := compliance.Judge(turns, ordered, []compliance.Event{{Turn: 0, Stage: 1}}, [][]string{nil}, map[string]bool{}, eval)
 
 	// assert
-	if err != nil || len(got) != 1 || got[0] != compliance.NoImplementation {
+	if err != nil || len(got) != 1 || got[0].Class != compliance.NoImplementation {
 		t.Errorf("want [no-implementation], got %v (%v)", got, err)
 	}
 }
@@ -95,7 +95,7 @@ func TestJudge_shouldRestrictTheAgreementToTheEventsInputs(t *testing.T) {
 	got, err := compliance.Judge(turns, ordered, events, [][]string{{"x"}, {"z"}}, map[string]bool{"b": true}, eval)
 
 	// assert: the first event's point is b, which changes tests (deemed)
-	if err != nil || len(got) != 2 || got[0] != compliance.DeemedTestFirst || got[1] != compliance.NoImplementation {
+	if err != nil || len(got) != 2 || got[0].Class != compliance.DeemedTestFirst || got[1].Class != compliance.NoImplementation {
 		t.Errorf("want [deemed-test-first no-implementation], got %v (%v)", got, err)
 	}
 }
@@ -124,7 +124,7 @@ func TestJudge_shouldFindTheImplementationPointOnAnyCounterexampleSentAtOnce(t *
 	got, err := compliance.Judge(turns, ordered, events, inputs, map[string]bool{"b": true}, eval)
 
 	// assert: the request has no inputs here; the counterexample event is test-first
-	want := []compliance.Class{compliance.NoImplementation, compliance.TestFirst}
+	want := []compliance.Judgment{{Class: compliance.NoImplementation}, {Class: compliance.TestFirst}}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("want %v, got %v (%v)", want, got, err)
 	}

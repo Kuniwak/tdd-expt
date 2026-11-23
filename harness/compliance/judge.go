@@ -17,11 +17,11 @@ type Evaluation struct {
 // parse at a snapshot on the inputs of a stage. The baseline of an event is
 // the last callable snapshot before it; the snapshots after it are those of
 // its turn and later turns at its stage.
-func Judge(turns []Turn, ordered []Snapshot, events []Event, inputs [][]string, testChange map[string]bool, eval func(Snapshot, int) (Evaluation, error)) ([]Class, error) {
-	var classes []Class
+func Judge(turns []Turn, ordered []Snapshot, events []Event, inputs [][]string, testChange map[string]bool, eval func(Snapshot, int) (Evaluation, error)) ([]Judgment, error) {
+	var classes []Judgment
 	for i, e := range events {
 		if len(inputs[i]) == 0 {
-			classes = append(classes, NoImplementation)
+			classes = append(classes, Judgment{Class: NoImplementation})
 			continue
 		}
 		baseline := map[string]bool{}
@@ -49,7 +49,7 @@ func Judge(turns []Turn, ordered []Snapshot, events []Event, inputs [][]string, 
 			}
 			after = append(after, Observed{TestChange: testChange[s.Commit], Callable: ev.Callable, Agreed: restrict(ev.Agreed, inputs[i])})
 		}
-		classes = append(classes, Classify(baseline, after))
+		classes = append(classes, ClassifyEvent(baseline, after))
 	}
 	return classes, nil
 }

@@ -1,5 +1,7 @@
 package compliance
 
+import "slices"
+
 // Class is the class of one harness event (formal-plan.md 1.12, DR-097).
 type Class int
 
@@ -40,28 +42,44 @@ type Observed struct {
 // that a refactoring broke is not a gain (assumptions-goal2.md G18). The
 // window is everything after the event and before that point.
 func Classify(baseline map[string]bool, after []Observed) Class {
+	return ClassifyEvent(baseline, after).Class
+}
+
+// Judgment is the classification of one event.
+type Judgment struct {
+	Class Class
+}
+
+// ClassifyEvent is Classify with the details of the judgment.
+func ClassifyEvent(baseline map[string]bool, after []Observed) Judgment {
+	p := point(baseline, after)
+	if p < 0 {
+		return Judgment{Class: NoImplementation}
+	}
+	switch {
+	case slices.ContainsFunc(after[:p], func(s Observed) bool { return s.TestChange }):
+		return Judgment{Class: TestFirst}
+	case after[p].TestChange:
+		return Judgment{Class: DeemedTestFirst}
+	}
+	return Judgment{Class: NotTestFirst}
+}
+
+// point returns the index of the implementation point in after, or -1.
+func point(baseline map[string]bool, after []Observed) int {
 	seen := map[string]bool{}
 	for x := range baseline {
 		seen[x] = true
 	}
-	testInWindow := false
-	for _, s := range after {
+	for i, s := range after {
 		if s.Callable && gained(seen, s.Agreed) {
-			switch {
-			case testInWindow:
-				return TestFirst
-			case s.TestChange:
-				return DeemedTestFirst
-			default:
-				return NotTestFirst
-			}
+			return i
 		}
-		testInWindow = testInWindow || s.TestChange
 		for x := range s.Agreed {
 			seen[x] = true
 		}
 	}
-	return NoImplementation
+	return -1
 }
 
 func gained(prev, cur map[string]bool) bool {
