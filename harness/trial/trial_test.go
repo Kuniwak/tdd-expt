@@ -699,8 +699,8 @@ func TestRun_shouldNotShortenThePauseToTheStagesTimeLeftWithAWaitBudget(t *testi
 
 func TestRun_shouldPassNoRetryBudgetWithoutAWaitBudget(t *testing.T) {
 	// setup: the pilot's retries count toward the run time, as the rest
-	// of the turn does (G115)
-	f := &fake{}
+	// of the turn does (G115); the first turn ends with an error
+	f := &fake{turns: map[int]session.Turn{0: {Error: "api_error: overloaded"}}}
 	cfg := f.config(never)
 	cfg.LastStage = 1
 
@@ -709,9 +709,9 @@ func TestRun_shouldPassNoRetryBudgetWithoutAWaitBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// assert
-	if f.retries[0] != 0 {
-		t.Errorf("want no retry budget, got %v", f.retries[0])
+	// assert: none, also after the errored turn and its pause
+	if want := []time.Duration{0, 0}; !slices.Equal(f.retries, want) {
+		t.Errorf("want no retry budget, got %v", f.retries)
 	}
 }
 
@@ -781,13 +781,14 @@ func TestRun_shouldCountTheRetriesTowardTheStageWithoutAWaitBudget(t *testing.T)
 	cfg.LastStage = 1
 
 	// execute
-	if _, err := cfg.Run(); err != nil {
-		t.Fatal(err)
-	}
+	sum, err := cfg.Run()
 
 	// assert
-	if checked[0] != time.Minute {
-		t.Errorf("want stage 1 checked with the whole minute, got %v", checked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked[0] != time.Minute || sum.RetryTime != 0 {
+		t.Errorf("want stage 1 checked with the whole minute and no retry time apart, got %v and %v", checked, sum.RetryTime)
 	}
 }
 
