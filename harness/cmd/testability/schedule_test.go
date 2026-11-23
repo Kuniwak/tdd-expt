@@ -134,3 +134,48 @@ func TestPairOf_shouldReadThePairNumberOrMinusOne(t *testing.T) {
 		}
 	}
 }
+
+func TestStepAt_shouldSkipAStageOutsideTheGivenStages(t *testing.T) {
+	// setup: the stop time has passed, but the stage is not measured anyway
+	at := time.Date(2026, 12, 18, 0, 0, 0, 0, time.Local)
+
+	// execute
+	got := stepAt(5, []int{19, 28}, at.Add(time.Hour), at)
+
+	// assert
+	if got != skipStage {
+		t.Errorf("want stage 5 skipped, got %v", got)
+	}
+}
+
+func TestStepAt_shouldStopTheRecordAtOrAfterTheStopTime(t *testing.T) {
+	at := time.Date(2026, 12, 18, 0, 0, 0, 0, time.Local)
+	for _, c := range []struct {
+		only []int
+		now  time.Time
+		want stageStep
+	}{
+		{nil, at.Add(-time.Second), measureStage},
+		{nil, at, stopRecord},
+		{[]int{19}, at.Add(-time.Second), measureStage},
+		{[]int{19}, at, stopRecord},
+	} {
+		// execute
+		got := stepAt(19, c.only, c.now, at)
+
+		// assert
+		if got != c.want {
+			t.Errorf("stepAt(19, %v, %v): want %v, got %v", c.only, c.now, c.want, got)
+		}
+	}
+}
+
+func TestStepAt_shouldMeasureEveryStageWithoutAStopTime(t *testing.T) {
+	// execute
+	got := stepAt(43, nil, time.Date(2030, 1, 1, 0, 0, 0, 0, time.Local), time.Time{})
+
+	// assert
+	if got != measureStage {
+		t.Errorf("want stage 43 measured, got %v", got)
+	}
+}
