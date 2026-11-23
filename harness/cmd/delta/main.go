@@ -37,12 +37,26 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	trials, err := readTrials(runs, accepted)
+	if err != nil {
+		fail(err)
+	}
+	gate := compliance.ComputeGate(trials)
+	fmt.Printf("judged T %d, C %d; unjudgeable T %d, C %d\n", gate.Judged["T"], gate.Judged["C"], gate.Unjudgeable["T"], gate.Unjudgeable["C"])
+	fmt.Printf("rho+: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTPlus, gate.PhiCPlus, gate.DeltaPlus)
+	fmt.Printf("rho-: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTMinus, gate.PhiCMinus, gate.DeltaMinus)
+	fmt.Println("decision:", gate.Decide(*extended))
+}
+
+// readTrials reads what the gate needs from the compliance.json of both
+// trials of each pair.
+func readTrials(runs string, accepted []dataset.Accepted) ([]compliance.TrialResult, error) {
 	var trials []compliance.TrialResult
 	for _, a := range accepted {
 		for _, g := range []string{"T", "C"} {
 			b, err := os.ReadFile(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "compliance.json"))
 			if err != nil {
-				fail(fmt.Errorf("run cmd/compliance first: %w", err))
+				return nil, fmt.Errorf("run cmd/compliance first: %w", err)
 			}
 			var c struct {
 				Unjudgeable bool `json:"unjudgeable"`
@@ -50,16 +64,12 @@ func main() {
 				Minus       bool `json:"did_tdd_minus"`
 			}
 			if err := json.Unmarshal(b, &c); err != nil {
-				fail(err)
+				return nil, err
 			}
 			trials = append(trials, compliance.TrialResult{Group: g, Unjudgeable: c.Unjudgeable, DidTDDPlus: c.Plus, DidTDDMinus: c.Minus})
 		}
 	}
-	gate := compliance.ComputeGate(trials)
-	fmt.Printf("judged T %d, C %d; unjudgeable T %d, C %d\n", gate.Judged["T"], gate.Judged["C"], gate.Unjudgeable["T"], gate.Unjudgeable["C"])
-	fmt.Printf("rho+: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTPlus, gate.PhiCPlus, gate.DeltaPlus)
-	fmt.Printf("rho-: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTMinus, gate.PhiCMinus, gate.DeltaMinus)
-	fmt.Println("decision:", gate.Decide(*extended))
+	return trials, nil
 }
 
 func fail(err error) {

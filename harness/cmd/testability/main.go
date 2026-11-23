@@ -70,11 +70,19 @@ func main() {
 			only = append(only, k)
 		}
 	}
-	for _, rec := range flag.Args() {
+	if err := t.run(flag.Args(), only); err != nil {
+		fail(err)
+	}
+}
+
+// run measures each record in turn and stops at the first error.
+func (t tool) run(recs []string, only []int) error {
+	for _, rec := range recs {
 		if err := t.record(rec, only); err != nil {
-			fail(fmt.Errorf("%s: %w", rec, err))
+			return fmt.Errorf("%s: %w", rec, err)
 		}
 	}
+	return nil
 }
 
 func fail(err error) {

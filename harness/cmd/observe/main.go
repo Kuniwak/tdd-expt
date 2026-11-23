@@ -54,57 +54,11 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	var contexts []int64
-	compactions, mentions, trials := 0, 0, 0
-	var mentionTrials []string
-	var o others
-	for _, a := range accepted {
-		for _, g := range []string{"T", "C"} {
-			trials++
-			if err := o.add(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)); err != nil {
-				fail(err)
-			}
-			path := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "transcript.jsonl")
-			tf, err := os.Open(path)
-			if err != nil {
-				fail(err)
-			}
-			sc := bufio.NewScanner(tf)
-			sc.Buffer(make([]byte, 1<<20), 1<<28)
-			var turnMax int64
-			found := false
-			for sc.Scan() {
-				var e event
-				if json.Unmarshal(sc.Bytes(), &e) != nil {
-					continue
-				}
-				switch {
-				case e.Type == "system" && strings.Contains(e.Subtype, "compact"):
-					compactions++
-				case e.Type == "assistant" && e.Message.Usage != nil:
-					u := e.Message.Usage
-					turnMax = max(turnMax, u.Input+u.CacheRead+u.CacheCreate)
-					for _, c := range e.Message.Content {
-						text := c.Text + string(c.Input)
-						for _, m := range machinery {
-							if strings.Contains(text, m) {
-								found = true
-							}
-						}
-					}
-				case e.Type == "result":
-					contexts = append(contexts, turnMax)
-					turnMax = 0
-				}
-			}
-			tf.Close()
-			if found {
-				mentions++
-				// The record is named without its group label.
-				mentionTrials = append(mentionTrials, filepath.Join("pair"+a.Pair, a.Attempt))
-			}
-		}
+	r, err := collect(runs, accepted)
+	if err != nil {
+		fail(err)
 	}
+	contexts, compactions, mentions, trials, mentionTrials, o := r.contexts, r.compactions, r.mentions, r.trials, r.mentionTrials, r.o
 	sort.Slice(contexts, func(i, j int) bool { return contexts[i] < contexts[j] })
 	q := func(p float64) int64 {
 		if len(contexts) == 0 {
@@ -117,6 +71,74 @@ func main() {
 	fmt.Printf("automatic compactions: %d\n", compactions)
 	fmt.Printf("trials mentioning the recording machinery: %d %v\n", mentions, mentionTrials)
 	o.print()
+}
+
+// pooled is what observe reads from the records, pooled over both groups.
+type pooled struct {
+	contexts                      []int64
+	compactions, mentions, trials int
+	mentionTrials                 []string
+	o                             others
+}
+
+// collect reads both trials of each accepted pair.
+func collect(runs string, accepted []dataset.Accepted) (pooled, error) {
+	var r pooled
+	for _, a := range accepted {
+		for _, g := range []string{"T", "C"} {
+			if err := r.add(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g), filepath.Join("pair"+a.Pair, a.Attempt)); err != nil {
+				return pooled{}, err
+			}
+		}
+	}
+	return r, nil
+}
+
+// add reads one record; name is the record without its group label.
+func (r *pooled) add(rec, name string) error {
+	r.trials++
+	if err := r.o.add(rec); err != nil {
+		return err
+	}
+	tf, err := os.Open(filepath.Join(rec, "transcript.jsonl"))
+	if err != nil {
+		return err
+	}
+	defer tf.Close()
+	sc := bufio.NewScanner(tf)
+	sc.Buffer(make([]byte, 1<<20), 1<<28)
+	var turnMax int64
+	found := false
+	for sc.Scan() {
+		var e event
+		if json.Unmarshal(sc.Bytes(), &e) != nil {
+			continue
+		}
+		switch {
+		case e.Type == "system" && strings.Contains(e.Subtype, "compact"):
+			r.compactions++
+		case e.Type == "assistant" && e.Message.Usage != nil:
+			u := e.Message.Usage
+			turnMax = max(turnMax, u.Input+u.CacheRead+u.CacheCreate)
+			for _, c := range e.Message.Content {
+				text := c.Text + string(c.Input)
+				for _, m := range machinery {
+					if strings.Contains(text, m) {
+						found = true
+					}
+				}
+			}
+		case e.Type == "result":
+			r.contexts = append(r.contexts, turnMax)
+			turnMax = 0
+		}
+	}
+	if found {
+		r.mentions++
+		// The record is named without its group label.
+		r.mentionTrials = append(r.mentionTrials, name)
+	}
+	return nil
 }
 
 // others pools the observations that come from the records besides the

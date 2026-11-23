@@ -24,16 +24,29 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	for _, rec := range flag.Args() {
-		rows, err := metrics.Trial(rec, *image, script)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, rec+":", err)
-			os.Exit(2)
-		}
-		if err := os.WriteFile(filepath.Join(rec, "design.tsv"), []byte(format(rows)), 0o644); err != nil {
-			panic(err)
+	if err := run(flag.Args(), *image, script); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+}
+
+// run measures each record in turn and stops at the first error.
+func run(recs []string, image, script string) error {
+	for _, rec := range recs {
+		if err := measure(rec, image, script); err != nil {
+			return fmt.Errorf("%s: %w", rec, err)
 		}
 	}
+	return nil
+}
+
+// measure writes design.tsv of one record.
+func measure(rec, image, script string) error {
+	rows, err := metrics.Trial(rec, image, script)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(rec, "design.tsv"), []byte(format(rows)), 0o644)
 }
 
 func format(rows []metrics.Row) string {

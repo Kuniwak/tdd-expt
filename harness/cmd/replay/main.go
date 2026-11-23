@@ -22,12 +22,20 @@ import (
 func main() {
 	harness := flag.String("harness", ".", "harness module directory")
 	flag.Parse()
-	for _, rec := range flag.Args() {
-		if err := replayRecord(*harness, rec); err != nil {
-			fmt.Fprintln(os.Stderr, rec+":", err)
-			os.Exit(2)
+	if err := run(*harness, flag.Args()); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+}
+
+// run replays each record in turn and stops at the first error.
+func run(harness string, recs []string) error {
+	for _, rec := range recs {
+		if err := replayRecord(harness, rec); err != nil {
+			return fmt.Errorf("%s: %w", rec, err)
 		}
 	}
+	return nil
 }
 
 func readDomains(path string) []string {
