@@ -339,3 +339,24 @@ compliance の生き残り 14 件は次のとおりで、どれも等価か、�
 
 覆わない 91 件のうち 65 件は `verify.go` の `switch` の `case` の式（テストが通る行でも gremlins が覆いに数えない）、14 件は前の記録と同じ `delta.go`、残りは `tally.go` の `case` の式と `transcript.go` の読み出しのエラーの経路である。
 `analysis/compliance.R` は gremlins の対象外で、合成の `compliance.json` を使う `analysis/check_compliance.R` と、合成の記録に対して `cmd/compliance` を動かした出力を `run_compliance.R` に通すことで確かめた。
+
+## DR-107、DR-108 の反映の後の測定（2026-11-23）
+
+G4（`metrics/static.mjs`）、G2（`metrics/within.go`）、G8（`session`、`testability`、`cmd/testability`、`cmd/style`）、A16（`stageend`、`cmd/stageend`、`sample.DrawSized`）、G29（`cost`、`cmd/paircount`）、予備実験 b の集計（`pilotb`、`cmd/pilotb`）を変えた後に、同じ方法（前の測定と同じ `gremlins` のバイナリ、`HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2`、パッケージごとに 1 つずつ）で測った。
+強さは gremlins の efficacy で、時間切れは殺したに数えない。
+
+| パッケージ | 測った版 | 殺した | 生き残った | 覆わない | 強さ | 判断 |
+|---|---|---|---|---|---|---|
+| cost | e244dcf | 69 | 1 | 25 | 98.57% | 合格（A17）。生き残りは前の記録と同じ、中央値の傾きがちょうど 0 のときの境界（`cost.go:123`）。今回足した `ExtraWindows` の変異はすべて殺した。覆わない 25 件は `paircount.go` の `switch` の `case` の式など（gremlins が `case` の行を覆いに数えない） |
+| pilotb | 0e79400 | 43 | 1 | 1 | 97.73% | 対象外。e244dcf では 81%（生き残り 7 件）。比がちょうど 1.2、偶数の数の中央値、試行のない作り、中央値 0、空行と複数行の読み出しのテストを足して殺した（a227772）。残りの `pilotb.go:86` は、打ち切られた段階が等しい場合を前の `case` が除いているので、`<` と `<=` が同じ |
+| stageend | e244dcf | 36（時間切れ 1） | 1 | 5 | 97.30% | 対象外。生き残りは前からある採点のディレクトリの並べ替えの境界（同じ段階と番号のディレクトリは 2 つない）。今回足した `ResidualRand`、`ResidualKey`、`DeclaresDependencies`、`restored` の列の変異はすべて殺した |
+| sample | e244dcf | 54（時間切れ 1） | 3 | 0 | 94.74% | 対象外。生き残りは前の記録と同じ抽出のループの制御（不正な入力を引く順序）で、`DrawSized` に移した行である |
+| session | e244dcf | 33 | 9 | 0 | 78.57% | 対象外。生き残りはすべて今回より前からある行（監視の周期と時間の境界）。今回足した `ResultSubtype` は代入だけで、変異の対象にならない |
+| testability | e244dcf | 27 | 0 | 62 | 100% | 対象外。覆わない 62 件はコンテナでの測定 |
+| metrics | 0e79400 | 152 | 17 | 49 | 89.94% | 対象外。e244dcf では 86%（`within.go` の生き残り 10 件）。行の位置の追い方のテスト（挿入と伸びた変更の後に、どの開始時の行に当たるか）を足して 7 件を殺した（0e79400）。`within.go` の残り 3 件は等価（`:52` の `OldCount > 0` を `>= 0` にしても、数が 0 の範囲には入る行がない。`:171` と `:181` は、たどるファイルがないか差分がないときに `git diff` や `Apply` を呼ぶかどうかだけが変わる）。`metrics.go` の 14 件は前の記録と同じ行 |
+| cmd/paircount | e244dcf | 1 | 0 | 64 | 100% | 対象外。覆わない 64 件は記録の読み出しと `main` |
+| cmd/style | e244dcf | 1 | 0 | 65 | 100% | 対象外。覆わない 65 件は記録の読み出し、コンテナ、Claude Code の呼び出し |
+
+`static.mjs`（G4）は gremlins の対象外で、手で数えたフィクスチャ（`testdata/mccabe`）と監査の 3 つの作りのフィクスチャを、コンテナを使うテストで確かめた。
+`cmd/testability`、`cmd/stageend`、`cmd/pilotb` は単体テストがない。`cmd/stageend` は偽の記録で動かして確かめた（G65）。`cmd/pilotb` は偽の記録で動かし、判定の部分は `pilotb` の単体テストで確かめた。
+`analysis/exclude.R`、`primary.R`、`design.R` の追加は gremlins の対象外で、`check_exclude.R`、`check_primary.R`、`check_design.R` で確かめた。
