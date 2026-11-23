@@ -1,6 +1,7 @@
 // Command paircount computes the main experiment's number of pairs |P|
 // (formal-plan.md 3.4, assumptions G26, G29, G35) from the calibration pair,
-// the caps, and the pilot's testability measurements. It prints only pooled
+// the caps, and the pilot's decision, with one testability measurement at
+// the fixed agent's limits (DR-115, decision 1). It prints only pooled
 // quantities.
 //
 // Usage: paircount -calibration <runs dir> -caps caps.json -pilot <runs dir>
@@ -42,7 +43,7 @@ func measuredPoints(c stage.Cut) int {
 func main() {
 	calibration := flag.String("calibration", "", "calibration runs directory")
 	capsFile := flag.String("caps", "", "caps.json from cmd/caps")
-	pilot := flag.String("pilot", "", "pilot runs directory (testability.jsonl)")
+	pilot := flag.String("pilot", "", "pilot runs directory (gate.json)")
 	start := flag.String("start", "", "the main experiment's first day; by default, and fixed, the day after the pilot's decision in <pilot>/gate.json (DR-110 addendum 1)")
 	deadline := flag.String("deadline", fixedValues["deadline"], "the study's deadline: one month from its start on 2026-11-21 (G35)")
 	fDays := flag.Float64("f-days", 3, "days kept for the testability measurement after the trials (G26)")
@@ -106,11 +107,10 @@ func main() {
 		}
 	}
 	perDollar := utilizationPerDollar(used, calCost, *windowScale)
+	// One testability measurement is estimated at the fixed agent's limits,
+	// not at the pilot's measurements, whose small code of stages 1 to 5
+	// underestimates the main experiment's (DR-115, decision 1).
 	f5, f5Hours := testabilityBound()
-	if !*deadlineTest {
-		f5, f5Hours, err = testabilityMeans(*pilot)
-		check(err)
-	}
 
 	var cuts []map[string]any
 	for _, cut := range estimatedCuts {
@@ -434,50 +434,4 @@ func sevenDayUse(runs string) (float64, error) {
 		return 0, fmt.Errorf("no seven-day utilization in the calibration transcripts")
 	}
 	return used, nil
-}
-
-// testabilityMeans returns the mean reported cost and the mean hours (the
-// fixed agent and the measuring) of one testability measurement over the
-// accepted pilot trials, pooled.
-func testabilityMeans(runs string) (float64, float64, error) {
-	f, err := os.Open(filepath.Join(runs, "done.txt"))
-	if err != nil {
-		return 0, 0, err
-	}
-	defer f.Close()
-	acc, err := dataset.ReadDone(f)
-	if err != nil {
-		return 0, 0, err
-	}
-	sum, secs, n := 0.0, 0.0, 0
-	for _, a := range acc {
-		recs, err := layout.Records(layout.Attempt(runs, a.Pair, a.Attempt))
-		if err != nil {
-			return 0, 0, err
-		}
-		for _, rec := range recs {
-			tf, err := os.Open(filepath.Join(rec, "testability.jsonl"))
-			if err != nil {
-				continue
-			}
-			sc := bufio.NewScanner(tf)
-			for sc.Scan() {
-				var r struct {
-					Cost    float64 `json:"reported_cost"`
-					Agent   float64 `json:"agent_wall_s"`
-					Measure float64 `json:"measure_wall_s"`
-				}
-				if json.Unmarshal(sc.Bytes(), &r) == nil {
-					sum += r.Cost
-					secs += r.Agent + r.Measure
-					n++
-				}
-			}
-			tf.Close()
-		}
-	}
-	if n == 0 {
-		return 0, 0, fmt.Errorf("no testability measurements in %s; run cmd/testability first", runs)
-	}
-	return sum / float64(n), secs / float64(n) / 3600, nil
 }

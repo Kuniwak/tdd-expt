@@ -267,6 +267,8 @@ go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json 
 本実験の開始日（`-start`）は渡さない。`cmd/paircount` が `../runs/pilot/gate.json`（`cmd/delta` が書いた判定の日付）の翌日を使い、出力の `start` に出す。`gate.json` がないか、判定が「進む」でなければ止まる。ほかの値（`-deadline` 2026-12-21、`-f-days` 3、`-window-scale` 2、`-five-hour-window` なし）も既定のまま渡さない。これらに既定と違う値を渡すと、`cmd/paircount` は標準エラーに警告を出し、出力の `deviations` にその値を並べる。予備実験の結果を見た後に値を選ぶ余地をなくすためである。`deviations` が空でない出力は使わず、既定の値で動かし直す。既定と違う値を使ってよいのは、外的な事実の訂正（プランの枠が公式に変わった場合など）に限る（DR-114 の決定 3 の Q4）。その場合も利用者が決め、訂正した事実の出どころ、コマンド、理由を `docs/freeze.md` に書く。予備実験の結果や、結果から見込んだ組の数を理由にはしない。
 出力の `command`（渡した引数）、`start`、`deviations`、`decision` を `docs/freeze.md` に追記する。
 
+テストのしやすさの測定 1 回あたりの費用と時間は、固定のエージェントの上限（20 ドル、8 時間）で見積もる（DR-115 の決定 1。出力の `testability_cost_per_measurement` と `testability_hours_per_measurement`）。予備実験の段階 1〜5 の小さなコードでの測定は本実験の費用を少なく見積もるので、予備実験の `testability.jsonl` は使わない。
+
 較正は Max プランで動かし、利用者は今 Ultra プランを使う（DR-108）。5 時間の枠はないものとして、W から利用上限の待ち時間を除く（DR-108 の追記の 5 の続き）。7 日間の枠の比は、Ultra プランの 7 日間の枠を Max プランの枠で割った値で、公式の料金ページから求めた 2 に固定する（`-window-scale` の既定。DR-108 の追記の 5、G69 への追記）。7 日間の枠のリセットは研究の期間に 1 回だけ使えるので、まだ使っていなければ `-resets 1`、使っていれば `-resets 0` とする（G69）。`-resets` は `pairs_with_reset` だけに効く。
 
 出力の `pairs` が目標の |P| で、7 日間の枠のリセットを含めない。`pairs_with_reset` は、リセットを使った場合の組の数で、参考として並べて出す（DR-108 の追記「独立した監査の後の決定」の 1）。`decision` が次のどれかを示す（計画 3.4、G35）。
