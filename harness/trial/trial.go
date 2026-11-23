@@ -81,6 +81,10 @@ type Config struct {
 	Scope func(k int) protocol.Scope
 	// Log receives one entry per turn.
 	Log func(Entry) error
+	// Next, when set, gives the step after a scored turn at stage k in place
+	// of the plan's next stage (protocol.NextIn): the merged stages of the
+	// pilot b (docs/pilot-b-plan.md 8.4) go two stages on.
+	Next func(k int, r protocol.Result) protocol.Step
 }
 
 // Outcome is how a trial ended.
@@ -239,13 +243,21 @@ func (c Config) Run() (Summary, error) {
 				return sum, nil
 			}
 		}
-		step := protocol.NextIn(c.Plan, c.Type, k, result)
+		step := c.next(k, result)
 		if step.Done || result.Counterexample == nil && k == c.LastStage {
 			sum.Outcome, sum.Stage = Completed, k
 			return sum, nil
 		}
 		k, msg = step.Stage, step.Message
 	}
+}
+
+// next returns the step after a scored turn at stage k.
+func (c Config) next(k int, r protocol.Result) protocol.Step {
+	if c.Next != nil {
+		return c.Next(k, r)
+	}
+	return protocol.NextIn(c.Plan, c.Type, k, r)
 }
 
 // tokenCost prices every model's tokens at the fixed prices (formal-plan.md

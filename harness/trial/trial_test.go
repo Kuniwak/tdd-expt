@@ -440,3 +440,36 @@ func TestRun_shouldNotCheckTheComponentsWithoutAnError(t *testing.T) {
 		t.Errorf("want no check and no pause, got %v, %d checks, pauses %v", err, f.checks, f.paused)
 	}
 }
+
+func TestRun_shouldTakeTheNextStepFromNextWhenGiven(t *testing.T) {
+	// setup: the merged stages of the pilot b (docs/pilot-b-plan.md 8.4) go
+	// from 11 to 13 and end after 13; the scoring of the first turn fails
+	f := &fake{failAt: map[int]bool{0: true}}
+	cfg := f.config(never)
+	cfg.FirstStage, cfg.FirstMessage, cfg.LastStage = 11, "opening", 14
+	var seen []int
+	cfg.Next = func(k int, r protocol.Result) protocol.Step {
+		seen = append(seen, k)
+		switch {
+		case r.Counterexample != nil:
+			return protocol.Step{Stage: k, Message: "again"}
+		case k == 13:
+			return protocol.Step{Stage: k, Done: true}
+		}
+		return protocol.Step{Stage: k + 2, Message: "pair 13"}
+	}
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.messages, []string{"opening", "again", "pair 13"}) || !slices.Equal(seen, []int{11, 11, 13}) {
+		t.Errorf("messages %q, stages %v", f.messages, seen)
+	}
+	if sum.Outcome != trial.Completed || sum.Stage != 13 || len(sum.PerStage) != 2 || sum.SendBacks[11] != 1 {
+		t.Errorf("got %+v", sum)
+	}
+}
