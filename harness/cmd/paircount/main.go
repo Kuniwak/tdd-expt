@@ -30,7 +30,7 @@ import (
 
 // measuredPoints is the number of testability measurements per trial assumed
 // for |P|: the ends of the schools the cut leaves, four with every stage
-// (formal-plan.md 3.4, DR-023, G78). Whether every stage can be measured is
+// (formal-plan.md 3.4, DR-023, G79). Whether every stage can be measured is
 // reported separately.
 func measuredPoints(c stage.Cut) int {
 	return len(stage.PlanOf(c).Dialects())

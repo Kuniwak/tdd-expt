@@ -113,6 +113,7 @@
 - 盲検化のテスト：`pairs.sh` が起こすプロセスの引数と環境変数に群が出ないこと（`cmd/runtrial` の `TestPairsScript_*`、偽の `runtrial` と `docker` で動かす）と、`CLAUDE.md` を両群で同じコマンドで置くこと（`env` の `TestPutFiles_*`）。これらは `go test ./...` に含まれる（`HARNESS_UNIT_ONLY` では飛ばす）。連続 10 試行の試運転では、試行の後に `groups.tsv` が所有者だけが読める（`stat -f %Lp` が 600）ことを、中身を開かずに確かめる（DR-109、G78）。
 - `generator/`、`sample/`、`oracle/`、`requirement/`、`stage/` を変えたら、標本を作り直す（runbook の準備の手順 5。古い `runs/samples` は消してから作る）。
 - `env/` を変えたら、イメージを作り直す（runbook の準備の手順 2）。
+- 段階の列（`stage/stageplan.go`）と、それを受け取るパッケージ（`requirement/`、`sample/`、`scorer/`、`protocol/`、`trial/`、`cost/`、試行の後のツール）を変えたら、削った段階の列の結合テスト（`scorer/cut_e2e_test.go`、`sample/cut_oracle_test.go`、`generator/cut_test.go`）を本物のオラクルで通す（`HARNESS_UNIT_ONLY` を付けずに `go test ./...`）。試運転（段階 1〜3）は段階 42 に届かないので、削った後のモードと削除の段階は、この結合テストで確かめる（DR-109 の決定 1、G79）。
 
 ## 4. 凍結
 
@@ -126,6 +127,8 @@
 - オラクルが使うホストの Node、JDK、Ruby の版（`node --version; java -version; ruby --version`）。凍結の後は更新しない（G41）。
 
 凍結の対象のコミットの `scripts/` と `cmd/runtrial` に `-group` の引数が残っていないこと（`grep -rn -- '-group ' harness/scripts harness/cmd/runtrial/main.go` が何も出さないこと）を確かめる（DR-109 の決定 2）。
+
+段階を削る仕組み（DR-109 の決定 1、G79）は凍結の対象のコミットに含まれ、凍結の後に変えない。段階を削るかは、予備実験の後に `cmd/paircount -write-stage-plan` が機械的に決める（計画 3.4、G35、G77）。本実験を始める前に、書かれた `runs/main/stage-plan.txt` の中身（1 行目の `# cut:` の行）と sha256 を `freeze.md` に追記する。これはコードの変更ではない。
 
 凍結の後は、遵守の判定の規則（`compliance/`、`cmd/compliance/`、生成器、標本）、`oracle/`、イメージ、ホストのオラクルの実行環境を変えない。
 ハーネスの故障を直す変更は許すが、判定の結果を変えないことを単体テストで確かめ、コミットと理由を `docs/freeze.md` に追記する。

@@ -158,8 +158,10 @@ go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration > ../run
 ## 本実験の組の数（計画 3.4、G26、G29、G35）
 
 ```sh
+mkdir -p ../runs/main
 go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot -start <本実験の開始日> \
-  -resets <残っている 7 日間の枠のリセットの回数> [-window-scale <今の 7 日間の枠 ÷ 較正のときの枠。既定は 2>]
+  -resets <残っている 7 日間の枠のリセットの回数> [-window-scale <今の 7 日間の枠 ÷ 較正のときの枠。既定は 2>] \
+  -write-stage-plan ../runs/main/stage-plan.txt
 ```
 
 較正は Max プランで動かしたが、利用者は 2026-11-22 に Ultra プランに上げた（DR-108）。5 時間の枠はないものとして、W から利用上限の待ち時間を除く（DR-108 の追記の 5 の続き。前の見積もりに戻すには `-five-hour-window`）。`-window-scale` は、Ultra プランの 7 日間の枠を Max プランの枠で割った値で、既定は公式の料金ページから求めた 2 である（DR-108 の追記の 5、G69 への追記）。1 にすると組の数を少なめに見積もる。7 日間の枠のリセットは研究の期間に 1 回だけ使えるので、まだ使っていなければ `-resets 1`、使っていれば `-resets 0` とする（G69）。`-resets` は `pairs_with_reset` だけに効く。
@@ -171,7 +173,9 @@ go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json 
 - どれも 8 組未満：本実験を行わない。
 期限は延ばさない（同 2）。上位プランへの切り替えは尋ねない（すでに Ultra プランである）。
 
-`cuts` に、段階を削らない場合と、計画 3.4 の 2 通りの削り方の組の数が出る。選んだ削り方の `testability_every_stage`（リセットを使ったなら `testability_every_stage_with_reset`）が false なら、テストのしやすさは各流派の最後の段階の 4 時点で測る（G38）。
+`-write-stage-plan` は、`decision` が選んだ段階の列を `../runs/main/stage-plan.txt` に書く（段階を削らないときも全段階の列を書く。本実験を行わないときは書かずに止まる）。この後の標本の事前生成、`pairs.sh`、`cmd/caps -table`、解析は、このファイルを使う（計画 3.4、G79）。ファイルは手で書き換えない。
+
+`cuts` に、段階を削らない場合と、計画 3.4 の 2 通りの削り方の組の数が出る。削り方ごとの見積もりは、その段階の列で試行が当たる上限（振り直した番号で外挿。計画 1.11）と、残った流派の最後の段階の数（4、3、2 時点）のテストのしやすさの測定で求める（G79）。選んだ削り方の `testability_every_stage`（リセットを使ったなら `testability_every_stage_with_reset`）が false なら、テストのしやすさは各流派の最後の段階の 4 時点で測る（G38）。
 
 ## MDE（計画 3.5、G23、G38）
 
@@ -182,7 +186,7 @@ cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs:ro -e
 ```
 
 群を 0 にしてばらつきを推定するので、群の効果は出ない。
-段階を削ると決めたら（計画 3.4）、`<|P|>` の後に `200 n=<削った後の n>` を足す。中心と節目は計画 3.4 の表の値になる（G75）。シードは 1 に固定している（計画 7 章）。
+`<|P|>` の後に `200 stage_plan=/runs/main/stage-plan.txt` を足し、`cmd/paircount` が選んだ段階の列の $n$ と節目で模擬する（全段階なら足さなくても同じ）。中心と節目は計画 3.4 の表の値になる（G75、G79）。シードは 1 に固定している（計画 7 章）。
 `<|P|>` を 10 にしてもう一度動かし、両方の MDE を報告する。`cmd/paircount` の |P| は多めに出るからである（G40）。
 
 ## 本実験の開始
@@ -190,8 +194,16 @@ cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs:ro -e
 本実験の組の番号は 1001 から付ける（G35）。標本を作ってから始める。
 
 ```sh
-go run ./cmd/pregen -dir ../runs/samples-main -first-pair 1001 -last-pair <1000 + |P|> -last-stage 43 -scorings 10 -phase main
+go run ./cmd/pregen -dir ../runs/samples-main -first-pair 1001 -last-pair <1000 + |P|> -last-stage 43 -scorings 10 -phase main -stage-plan ../runs/main/stage-plan.txt
 caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トークンのファイル> ../runs/samples-main ../runs/caps.json
 ```
 
+`pairs.sh` は、本実験では `../runs/main/stage-plan.txt` がなければ始めない。各試行に `-stage-plan` で渡し、試行の記録にも `stage-plan.txt` が残る（G79）。前に全段階で作った標本のうち、構文の段階の標本は段階を削っても同じなのでそのまま使われ、モードと削除の段階の標本だけが段階の列ごとに引き直される（`pregen` が上書きする）。
+
 期限に達したら止め、受け入れた組だけを解析に入れる（G29）。
+
+段階を削った場合の試行の後の計測と解析（G79）：
+- 試行の後のツール（`cmd/stageend`、`cmd/compliance`、`cmd/testability`、`cmd/subjecttests`、`cmd/missing`、`cmd/dataset`）は、記録の `stage-plan.txt` を読む。引数は変わらない。テストのしやすさを各流派の最後の段階で測るときは、`-stages` に残った流派の最後の段階を元の番号で渡す（TypeScript を削れば `19,28,32`、さらに JSDuck を削れば `19,28`）。
+- `cmd/dataset` は段階を走らせる順に振り直して書く（モードの段階は 33 か 29）。解析の記録の読み込み（`design.R`、`compliance.R`、`prior.R`）も記録の `stage-plan.txt` で振り直す。
+- 上限の表は `go run ./cmd/caps -caps ../runs/caps.json -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps.tsv` で作る。
+- 解析のスクリプトには `stage_plan=/runs/main/stage-plan.txt` を渡す（`run_primary.R`、`run_secondary.R`、`run_mde.R`、`run_design.R`、`run_compliance.R`、`run_prior.R`）。`n=` と `milestones=` は一緒に渡さない。
