@@ -32,10 +32,12 @@ func TestMergedOpening_shouldIntroduceTheProjectBeforeTheMergedRequest(t *testin
 
 func TestCheckMerge_shouldNeedPairsOfStages(t *testing.T) {
 	// execute and assert
-	if err := pilotb.CheckMerge(11, 20); err != nil {
-		t.Errorf("11..20: %v", err)
+	for _, r := range [][2]int{{11, 20}, {11, 12}, {13, 16}, {39, 40}} {
+		if err := pilotb.CheckMerge(r[0], r[1]); err != nil {
+			t.Errorf("%v: %v", r, err)
+		}
 	}
-	for _, r := range [][2]int{{11, 19}, {12, 20}, {11, 11}, {20, 21}} {
+	for _, r := range [][2]int{{11, 19}, {12, 20}, {11, 11}, {20, 21}, {9, 10}, {41, 42}, {11, 10}, {13, 13}, {13, 15}} {
 		if pilotb.CheckMerge(r[0], r[1]) == nil {
 			t.Errorf("%v: want an error", r)
 		}
