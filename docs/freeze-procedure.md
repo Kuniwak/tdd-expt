@@ -182,12 +182,12 @@ find ../runs/samples-main -type f | sort | xargs shasum -a 256 | shasum -a 256  
 
 ```sh
 go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot \
-  -resets <残っている 7 日間の枠のリセットの回数> -write-stage-plan ../runs/main/stage-plan.txt
+  -resets 1 -write-stage-plan ../runs/main/stage-plan.txt
 ```
 
 本実験の開始日は、`cmd/delta` が `runs/pilot/gate.json` に書いた予備実験 a の判定の日の翌日で、`cmd/paircount` がそこから決める。ほかの値（`-deadline`、`-f-days`、`-window-scale`、`-five-hour-window`、`-start`）は渡さない。出力の `command`、`start`、`deviations`（空であること）、`decision` を `freeze.md` に追記する。`deviations` が空でない（既定と違う値を渡した）出力を使えるのは、外的な事実の訂正（プランの枠が公式に変わった場合など）に限る（DR-114 の決定 3 の Q4）。その場合は、利用者が決めたうえで、訂正した事実の出どころ、そのコマンドと理由も `freeze.md` に書く。
 
-7 日間の枠のリセットは、組の数の見込みによらず、本実験の途中で 7 日間の枠が初めて尽きた時点で、利用者が使う（計画 3.4、DR-117 の決定 1）。Claude は `/usage` でその時点に気づいたら利用者に知らせ、利用者はリセットの後に `runs/usage-reset` に触れて、利用上限を待っている試行を起こす（runbook の「本実験の開始」、G124）。リセットを使った日時を `freeze.md` に追記する。この規則は凍結の対象のコミットに含まれ、凍結の後に変えない。
+7 日間の枠のリセットは、組の数の見込みによらず、本実験の途中で 7 日間の枠が初めて尽きた時点で、利用者が使う（計画 3.4、DR-117 の決定 1）。本実験の前（予備実験 a、予備実験 b とその段階 42 の測定、凍結の前の実行）の途中で枠が尽きたら、リセットを使わず、試行は解除の時刻まで待つ（DR-108、G128）。そのため、本実験の開始の時点で残っているリセットは 1 回で、`cmd/paircount` には `-resets 1` を渡す。Claude は `/usage` でその時点に気づいたら利用者に知らせ、利用者はリセットの後に `runs/usage-reset` に触れて、利用上限を待っている試行を起こす（runbook の「本実験の開始」、G124）。リセットを使った日時を `freeze.md` に追記する。この規則は凍結の対象のコミットに含まれ、凍結の後に変えない。
 
 本実験の止め方と解析に入れる組は、計画 3.4 のとおりである（DR-116 の決定 2）。新しい組とやり直しの attempt は、期限の 6 日前（2026-12-15）までしか始めない（`pairs.sh` が機械的に守る）。その時点で動いている組は、上限か完了まで続け、受け入れられたら解析に入れる。テストのしやすさの測定は、受け入れた組を組の番号の順に測り、期限の 3 日前（2026-12-18）に止める（`cmd/testability -stop-on 2026-12-18`）。測れなかった組は欠測とし、その数を報告する。これらの日付は凍結の対象のコミットに含まれ、凍結の後に変えない。
 
