@@ -19,7 +19,7 @@
   - Q3：予備実験 b で差が見えなかったときに題材を強める案（2 段階を 1 段階にまとめる）の細部を `pilot-b-plan.md` 8.4 節に書いた。凍結の後でもコードを変えずに動かせるように、`runtrial -merge`、`trial.Config.Next`、`pilotb` のまとめた段階、`pilot-b.sh` の `PILOT_B_MERGE` を足した。この分岐は DR-115 の決定 3 で取り下げ、手順から外した（仕組みはコードに残る）。
   - Q4：組の数で既定と違う値を使えるのを、外的な事実の訂正に限った（計画 3.4、runbook、`freeze-procedure.md`）。
   - Q5：予備実験の間も `backup-runs.sh` で Drive に保存し、Drive のアーカイブは開かずダウンロードもしないことを、runbook の許可リストに書いた。
-  - Q6：計画 2.7 の λ の解析を作った（`analysis/lambda.R`、`run_lambda.R`、`check_lambda.R`）。追加の実験には、モデルの指定とモデルごとの料金表での値付けをハーネスに足す必要がある。
+  - Q6：計画 2.7 の λ の解析を作った（`analysis/lambda.R`、`run_lambda.R`、`check_lambda.R`）。追加の実験の準備（モデルの指定、モデルごとの料金表での値付け、モデルごとの上限の決め方）は、本実験の後に作る（DR-115 の決定 4）。
   - G63-3：判定できる出来事のない段階の率は、もとから欠測だった。抜けた段階の数（`UnjudgedStages`）と、要約の行ごとの欠測の組の数（`missing`）を足した。
 
 ### 凍結の前に残ること（`freeze-procedure.md` 1 章の「凍結の前に残るもの」と同じ）
