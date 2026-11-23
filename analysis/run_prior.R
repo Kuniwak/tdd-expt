@@ -1,5 +1,5 @@
 # The metrics added after comparing with prior TDD studies (formal-plan.md
-# 2.6, DR-106 metrics 1, 2, 3 and 8; assumption G63). Writes into <out dir>:
+# 2.6, DR-106 metrics 1, 2, 3 and 8; assumption G64). Writes into <out dir>:
 #   prior-groups.tsv    each group's median and quartiles per metric and time point
 #   prior-pairs.tsv     every pair's T, C and difference per metric and stage
 #   prior-summary.tsv   median difference and pair bootstrap interval per metric and time point

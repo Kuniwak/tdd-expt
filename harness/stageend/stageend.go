@@ -4,7 +4,7 @@
 // whether an input uses the element the stage added (DR-106 metric 1).
 //
 // Measuring after the trial on the stage-end copies is provisional until
-// the owner decides how q_r(k) is measured (assumption G63).
+// the owner decides how q_r(k) is measured (assumption G64).
 package stageend
 
 import (
@@ -27,7 +27,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
-// Class is how an input stands to stage k (assumption G63).
+// Class is how an input stands to stage k (assumption G64).
 type Class int
 
 const (
@@ -213,7 +213,7 @@ func CountCounterexamples(sent []Sent) []StageCounts {
 }
 
 // Row is q_r(k) at one completed stage. LoadError marks a stage-end copy
-// whose module could not be loaded; its q_r(k) is missing (assumption G63).
+// whose module could not be loaded; its q_r(k) is missing (assumption G64).
 type Row struct {
 	Stage int
 	Tally

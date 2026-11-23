@@ -1,5 +1,5 @@
 # Metrics added after comparing with prior TDD studies (DR-106 metrics 1,
-# 2, 3 and 8; formal-plan.md 2.6; assumption G63). All exploratory: values,
+# 2, 3 and 8; formal-plan.md 2.6; assumption G64). All exploratory: values,
 # within-pair differences with a pair bootstrap interval, group
 # descriptions and scatter plots against cost; no wins, no p values.
 #
@@ -35,7 +35,7 @@ read_tsv <- function(path) {
   d
 }
 
-# The rates of the subject's own tests (G63): a stage end without test
+# The rates of the subject's own tests (G64): a stage end without test
 # files has no coverage (cov_*) or coverage 0 (cov_*0); tests npm test
 # cannot run, and coverage without counters, are NA either way.
 subject_test_rates <- function(path) {

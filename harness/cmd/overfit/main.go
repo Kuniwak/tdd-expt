@@ -1,5 +1,5 @@
 // Command overfit detects counterexamples written into the body (DR-106
-// metric 3, quantitative part; assumption G63): at every completed stage of
+// metric 3, quantitative part; assumption G64): at every completed stage of
 // trial records, whether the inputs sent as counterexamples up to the stage
 // appear as literals of the body (G1). It writes overfit.tsv (counts per
 // stage) and overfit-matches.tsv (the matched inputs) into each record.

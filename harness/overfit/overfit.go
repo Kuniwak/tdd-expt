@@ -1,5 +1,5 @@
 // Package overfit detects counterexamples written into the body (DR-106
-// metric 3, quantitative part; assumption G63): whether an input the
+// metric 3, quantitative part; assumption G64): whether an input the
 // harness sent as a counterexample appears in the body of a later stage end
 // as a literal, as written or after dropping whitespace.
 package overfit

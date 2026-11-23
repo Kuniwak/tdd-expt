@@ -1,5 +1,5 @@
 // Command subjecttests measures the quality of the subject's own tests at
-// the completed stages of trial records (DR-106 metric 2, assumption G63):
+// the completed stages of trial records (DR-106 metric 2, assumption G64):
 // the statement and branch coverage of the body (G1) by the subject's tests
 // (measured as in G9), and the correctness of what the tests expect of
 // parse: among the calls of parse made in passing tests, the share whose

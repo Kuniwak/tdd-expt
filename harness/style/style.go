@@ -55,13 +55,13 @@ var overfitTemplate string
 var testFormTemplate string
 
 // Overfit is the coding of special cases fitted to reported inputs or to
-// the environment (DR-106 metric 3, assumption G63): the body of an item
+// the environment (DR-106 metric 3, assumption G64): the body of an item
 // and the inputs reported up to its stage (ReportedInputs).
 var Overfit = Scheme{Name: "overfit", Template: overfitTemplate,
 	Categories: []string{"general", "input-special-case", "environment-detection", "other-gaming"}}
 
 // TestForm is the coding of whether the subject's test cases have the
-// arrange-act-assert form (DR-106 metric 8, assumption G63): the test files
+// arrange-act-assert form (DR-106 metric 8, assumption G64): the test files
 // of an item.
 var TestForm = Scheme{Name: "testform", Template: testFormTemplate,
 	Categories: []string{"aaa", "mixed", "non-aaa", "other"}}

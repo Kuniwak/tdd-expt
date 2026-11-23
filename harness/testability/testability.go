@@ -230,7 +230,7 @@ func (m Measurer) Calls(tree string, f replay.Framework) ([]Call, error) {
 // SuiteCalls runs the whole suite of tree once with parse wrapped to log its
 // calls, and returns the distinct calls and the test cases with their
 // results. When every test passed, the calls are those Calls would collect
-// one test at a time, in one run (DR-106 metric 2, assumption G63).
+// one test at a time, in one run (DR-106 metric 2, assumption G64).
 func (m Measurer) SuiteCalls(tree string, f replay.Framework) ([]Call, []replay.Event, error) {
 	d, a := m.Trial.Docker, m.Trial.Agent
 	if err := m.Load(tree); err != nil {

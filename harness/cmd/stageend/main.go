@@ -3,7 +3,7 @@
 // subject copy of each completed stage (scoring/<k>-<n>/subject of the
 // stage's last scoring), and splits it and the counterexamples by whether
 // an input uses the element the stage added (DR-106 metric 1). Measuring
-// after the trial is provisional until the owner decides (assumption G63).
+// after the trial is provisional until the owner decides (assumption G64).
 //
 // For every accepted pair of a runs directory it writes, into each trial
 // record, stage-end.tsv (q_r(k) by class) and counterexamples.tsv (the

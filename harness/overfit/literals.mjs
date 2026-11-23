@@ -1,5 +1,5 @@
 // Lists the literals of body files for the detection of counterexamples
-// written into the body (DR-106 metric 3, assumption G63): string literals
+// written into the body (DR-106 metric 3, assumption G64): string literals
 // (their value, escapes resolved), the text pieces of template literals,
 // and regular expression literals (as written, /source/flags). Comments are
 // not literals.
