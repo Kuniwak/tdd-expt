@@ -5,7 +5,8 @@
 // inputs (stage-end.tsv), with the trial's residual defect rate
 // (residual.tsv), last stage, completion, interventions and usage-limit
 // stops (dataset.Row). Run cmd/stageend first for the rates; without them
-// they are NA.
+// they are NA. The stages are numbered in the order each record's plan
+// (stage-plan.txt) runs them, 1..n after a cut (formal-plan.md 3.4, G75).
 // With -unrecovered it writes instead, over every attempt, the number of
 // records stopped by a turn that resending did not recover, per kind of
 // error and group (DR-093); -pooled sums the groups for the pilot.

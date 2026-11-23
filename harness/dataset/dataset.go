@@ -20,11 +20,15 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/layout"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
 // Row is the cost of one stage of one trial in one metric. Cens is true for
 // the stage a trial was truncated at; its cost is then a lower bound.
+// Stage and Reached number the stages in the order the trial's plan runs
+// them: the stages' own numbers with every stage, 1..n after a cut
+// (formal-plan.md 3.4, G75).
 //
 // Metric is "tok" (dollars at the price table) or "time" (seconds), and,
 // when the trial's turns are read, the token cost by kind (formal-plan.md
@@ -71,6 +75,11 @@ type Quality struct {
 // kind per stage (nil when the turns were not read), the stage-end rates
 // per stage and the residual defect rate (NaN when not measured).
 type Extra struct {
+	// Plan is the plan of stages the trial ran (its stage-plan.txt); the
+	// rows number the stages in the order it runs them, the k of the
+	// analysis after a cut (formal-plan.md 3.4, G75). The zero value is
+	// stage.Full, whose order is the stages' numbers.
+	Plan      stage.Plan
 	Breakdown map[int]Kinds
 	StageEnd  map[int]Quality
 	Residual  float64
@@ -137,9 +146,9 @@ func RowsWith(pair, typ, group string, s trial.Summary, x Extra) []Row {
 		if !ok {
 			q = Quality{Q: math.NaN(), QOld: math.NaN()}
 		}
-		base := Row{Pair: pair, Trial: pair + "-" + group, Group: g, Type: typ, Stage: k,
+		base := Row{Pair: pair, Trial: pair + "-" + group, Group: g, Type: typ, Stage: x.Plan.Position(k),
 			Cens: s.Outcome == trial.TruncatedAt && k == s.Stage, SendBacks: s.SendBacks[k], Q: q.Q, QOld: q.QOld,
-			Residual: x.Residual, Reached: s.Stage, Completed: s.Outcome == trial.Completed,
+			Residual: x.Residual, Reached: x.Plan.Position(s.Stage), Completed: s.Outcome == trial.Completed,
 			Interventions: s.Interventions, UsageLimits: s.UsageLimits}
 		metric := func(m string, v float64) Row { r := base; r.Metric, r.Cost = m, v; return r }
 		out = append(out, metric("tok", c.Tok), metric("time", c.Time.Seconds()))
@@ -299,6 +308,9 @@ func loadRecord(rec string, a Accepted, g string) ([]Row, error) {
 		return nil, err
 	}
 	var x Extra
+	if x.Plan, err = stage.RecordPlan(rec); err != nil {
+		return nil, err
+	}
 	if x.Breakdown, err = ReadBreakdown(filepath.Join(rec, "turns.jsonl"), cost.Opus55); err != nil {
 		return nil, err
 	}
