@@ -51,7 +51,7 @@ func main() {
 	fiveHour := flag.Bool("five-hour-window", defaultFiveHourWindow, "the account has a five-hour window: W keeps the calibration pair's usage-limit waits (the old estimate of G29). DR-108 found none, so by default the waits are left out of W")
 	windowScale := flag.Float64("window-scale", defaultWindowScale, "the current plan's seven-day window over the one at calibration (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
 	planOut := flag.String("write-stage-plan", "", "write the plan of stages of the decision to this file (stage-plan.txt) for pregen, pairs.sh, runtrial and the analysis")
-	deadlineTest := flag.Bool("deadline-test", false, "the deadline test of the pilot b (docs/pilot-b-plan.md 8.4): from the calibration alone, uncapped and with the testability measurement at its limits, whether the remaking of the subject, the pilot a and 10 pairs fit; -start is today, the day of the decision of the pilot b, and the main experiment starts remakeDays later. Takes no -caps, -pilot or -write-stage-plan")
+	deadlineTest := flag.Bool("deadline-test", false, "for reference only: the deadline test of the pilot b, whose stronger subject DR-115 (decision 3) withdrew, so that the subject stays whatever it says (docs/pilot-b-plan.md 8.4); from the calibration alone, uncapped and with the testability measurement at its limits, whether the remaking of the subject, the pilot a and 10 pairs fit; -start is today, the day of the decision of the pilot b, and the main experiment starts remakeDays later. Takes no -caps, -pilot or -write-stage-plan")
 	flag.Parse()
 
 	// The command of plan 3.4 is fixed (DR-110, the addendum after the

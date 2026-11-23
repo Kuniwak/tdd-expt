@@ -9,16 +9,18 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/testability"
 )
 
-// The deadline test of the pilot b (docs/pilot-b-plan.md 8.4; DR-110, the
-// addendum after the second audit, 2): when the pilot b sees no difference,
-// the stronger subject is tried only if the remaking, the pilot a and a
-// main experiment of at least 10 pairs fit before the deadline. There is no
-// pilot a yet, so the estimate runs on the calibration alone: its costs
-// uncapped and the testability measurement at the fixed agent's limits,
-// both of which err toward fewer pairs.
+// The deadline test of the pilot b (DR-110, the addendum after the second
+// audit, 2) estimated whether the remaking of a stronger subject, the pilot
+// a and a main experiment of at least 10 pairs fit before the deadline.
+// DR-115 (decision 3) withdrew the stronger subject: whatever the pilot b
+// shows, the pilot a goes on with the current subject (pilot-b-plan.md
+// 8.4), and the test is left for reference only. There is no pilot a yet,
+// so the estimate runs on the calibration alone: its costs uncapped and the
+// testability measurement at the fixed agent's limits, both of which err
+// toward fewer pairs.
 
 // remakeDays is the days from the decision of the pilot b to the start of
-// the main experiment with a stronger subject: remaking the subject, the
+// the main experiment with a stronger subject, had it been tried: remaking the subject, the
 // pilot b on it, the checks of the freeze procedure, and the pilot a up to
 // its decision (assumption G83).
 const remakeDays = 7
@@ -63,10 +65,13 @@ func fitsTenPairs(cuts []map[string]any) bool {
 	return false
 }
 
-// deadlineVerdict is the deadline_test line of the output of -deadline-test.
+// deadlineVerdict is the deadline_test line of the output of -deadline-test:
+// whether the remaking, the pilot a and 10 pairs would fit, for reference
+// only, since the subject stays as it is either way (DR-115, decision 3).
 func deadlineVerdict(fits bool) string {
+	would := "would not fit"
 	if fits {
-		return "the remaking, the pilot a and at least 10 pairs fit before the deadline: try the stronger subject (pilot-b-plan.md 8.4)"
+		would = "would fit"
 	}
-	return "the remaking, the pilot a and at least 10 pairs do not fit before the deadline: go on to the pilot a with the current subject and report it as a limitation (pilot-b-plan.md 8.4)"
+	return "the remaking, the pilot a and at least 10 pairs " + would + " before the deadline; for reference only: go on to the pilot a with the current subject and, if the pilot b saw no difference, report it as a limitation (pilot-b-plan.md 8.4, DR-115 decision 3)"
 }

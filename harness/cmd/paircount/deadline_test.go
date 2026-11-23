@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -51,5 +52,32 @@ func TestFitsTenPairs_shouldTakeTheResetAndTheCuts(t *testing.T) {
 func TestMainStartAfterRemaking_shouldAddTheDaysOfTheRemakingAndThePilotA(t *testing.T) {
 	if got, err := mainStartAfterRemaking("2026-11-26"); err != nil || got != "2026-12-03" {
 		t.Errorf("want 2026-12-03 (%d days later), got %q, %v", remakeDays, got, err)
+	}
+}
+
+func TestDeadlineVerdict_shouldKeepTheSubjectWhetherOrNotTenPairsFit(t *testing.T) {
+	// setup: DR-115 decision 3 withdrew the stronger subject after the
+	// pilot b; the deadline test is for reference only
+	for _, fits := range []bool{true, false} {
+		// execute
+		got := deadlineVerdict(fits)
+
+		// assert
+		if strings.Contains(got, "stronger") || strings.Contains(got, "try") {
+			t.Errorf("fits %v: want no stronger subject to try, got %q", fits, got)
+		}
+		if !strings.Contains(got, "current subject") || !strings.Contains(got, "DR-115") {
+			t.Errorf("fits %v: want the current subject kept by DR-115, got %q", fits, got)
+		}
+	}
+}
+
+func TestDeadlineVerdict_shouldTellWhetherTenPairsFit(t *testing.T) {
+	// execute
+	fit, notFit := deadlineVerdict(true), deadlineVerdict(false)
+
+	// assert
+	if !strings.Contains(fit, "would fit") || !strings.Contains(notFit, "would not fit") {
+		t.Errorf("want whether 10 pairs fit, got %q and %q", fit, notFit)
 	}
 }
