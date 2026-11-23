@@ -1,0 +1,131 @@
+# Checks of secondary.R on hand-made and simulated data in the format of
+# harness/cmd/dataset.
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "secondary.R"))
+failures <- character()
+check <- function(ok, what) { ok <- isTRUE(ok); cat(if (ok) "PASS" else "FAIL", what, "\n"); if (!ok) failures <<- c(failures, what) }
+near <- function(a, b, tol = 1e-9) isTRUE(all.equal(a, b, tolerance = tol))
+
+# A trial's rows in the format of cmd/dataset: tok and the breakdown in
+# fixed shares, time 100 times tok; cens on the truncated stage.
+trial_rows <- function(pair, g, tok, sendbacks = rep(0, length(tok)), truncated = FALSE, n = 4, residual = NA, interventions = 0, usage_limits = 0) {
+  k <- seq_along(tok)
+  base <- data.frame(pair = as.character(pair), trial = paste0(pair, "-", g), group = as.integer(g == "T"), type = "a", stage = k,
+                     cens = as.integer(truncated & k == length(k)), sendbacks = sendbacks, q = NA, q_old = NA, residual = residual,
+                     reached = length(k), completed = as.integer(!truncated), interventions = interventions, usage_limits = usage_limits,
+                     stringsAsFactors = FALSE)
+  shares <- c(tok = 1, time = 100, tok_nocw = 0.6, tok_nocr = 0.7, tok_input = 0.1, tok_output = 0.2, tok_cache_read = 0.3, tok_cache_write = 0.4)
+  do.call(rbind, lapply(names(shares), function(m) { r <- base; r$metric <- m; r$cost <- tok * shares[[m]]; r }))
+}
+
+# ---- stage and trial frames ----
+tsv <- rbind(
+  trial_rows(1, "T", c(2, 4, 8), sendbacks = c(1, 0, 5), truncated = TRUE, interventions = 2),
+  trial_rows(1, "C", c(1, 1, 1, 1), sendbacks = c(0, 2, 0, 1), residual = 0.01, usage_limits = 1),
+  trial_rows(2, "T", c(3, 3, 3, 3), residual = 0.02),
+  trial_rows(2, "C", c(1, 2, 3, 4), sendbacks = c(0, 0, 3, 0), residual = 0.05))
+sf <- stage_frame(tsv)
+s <- sf[sf$trial == "1-T", ]
+check(identical(s$cum_tok, c(2, 6, 14)) && identical(s$cum_sendbacks, c(1, 1, 6)) && near(s$tok_cache_write, c(0.8, 1.6, 3.2)), "stage frame: cumulative cost and send-backs, the breakdown")
+tf <- trial_frame(tsv, n = 4)
+t1 <- tf[tf$trial == "1-T", ]; c1 <- tf[tf$trial == "1-C", ]
+check(t1$final_tok == 14 && t1$final_bound && t1$startup_bound && !t1$stage1_bound && t1$reached == 3 && t1$completed == 0,
+      "trial frame: a trial truncated at stage 3 has lower bounds for the final and start-up sums")
+check(c1$final_tok == 4 && c1$startup_tok == 3 && c1$stage1_tok == 1 && c1$completed == 1 && !c1$final_bound && c1$sendbacks_total == 3,
+      "trial frame: a completed trial's sums, completion and send-backs")
+check(near(c1$final_tok_nocw, 2.4) && c1$usage_limits == 1 && t1$interventions == 2 && c1$residual == 0.01, "trial frame: breakdown sums and the trial's counts")
+check(trial_frame(tsv, n = 5)$completed[tf$trial == "1-C"] == 0, "completion needs stage n")
+tp <- trial_pairs(tf)
+r <- tp[tp$pair == "1" & tp$metric == "final_tok", ]
+check(near(r$diff, log(14 / 4)) && r$bound, "the pair's final ratio, marked as a lower bound")
+r <- tp[tp$pair == "2" & tp$metric == "residual", ]
+check(near(r$diff, -0.03) && !r$bound, "the residual defect rate as T - C")
+r <- tp[tp$pair == "1" & tp$metric == "completed", ]
+check(r$diff == -1, "completion as T - C")
+summ <- trial_summary(tp, B = 50, B_perm = 100)
+check(summ$stat[summ$metric == "completed"] == "mean" && near(summ$estimate[summ$metric == "completed"], -0.5), "completion: the difference of the rates (mean)")
+check(summ$bound[summ$metric == "final_tok"] == 1 && summ$bound[summ$metric == "stage1_tok"] == 0, "the pairs with a lower bound are counted")
+check(!is.na(summ$p[summ$metric == "stage1_tok"]) && all(is.na(summ$p[summ$metric != "stage1_tok" & summ$metric != "stage1_time"])), "only the stage 1 ratio has a p value")
+g <- trial_groups(tf)
+check(near(g$mean[g$group == "T" & g$metric == "completed"], 0.5) && g$n[g$group == "C" & g$metric == "residual"] == 2, "group distributions")
+rt <- reached_table(tf)
+check(rt$trials[rt$group == "T" & rt$reached == 3] == 1 && sum(rt$trials) == 4, "the stage reached per group")
+
+# ---- the permutation test of the stage 1 ratio ----
+check(near(sign_flip_test(c(1, 2, 3)), 2 / 8), "exact sign flips: 3 positive differences give p = 2 / 8")
+check(near(sign_flip_test(c(1, -1, 2, -2)), 1), "symmetric differences give p = 1")
+p <- sign_flip_test(rnorm(15, 2, 1), B_perm = 200)
+check(p > 0 && p < 0.02, "a large effect over 15 pairs has a small p from random flips")
+check(is.na(sign_flip_test(c(1))) && sign_flip_test(c(0, 0, 0)) == 1, "too few pairs give NA; no difference gives 1")
+
+# ---- truncation sensitivity and the person's time ----
+caps <- data.frame(stage = 1:4, tok = c(10, 20, 30, 40), time = c(100, 200, 300, 400))
+fl <- fill_truncated(tsv, caps, n = 4)
+s <- fl[fl$trial == "1-T" & fl$metric == "tok", ]
+s <- s[order(s$stage), ]
+check(identical(s$stage, 1:4) && s$cost[4] == 40 && s$cost[3] == 8 && all(s$cens == 0), "truncated trial: the stages after it at the cap, all uncensored")
+check(nrow(fl[fl$metric == "tok_input", ]) == nrow(tsv[tsv$metric == "tok_input", ]) && nrow(fl[fl$trial == "2-C" & fl$metric == "time", ]) == 4,
+      "other metrics and completed trials stay")
+hcaps <- data.frame(stage = 1:4, tok = 1e9, time = c(1000, 1000, 1000, 1000))
+hd <- human_data(tsv, 5, hcaps, n = 4)
+s <- hd[hd$trial == "2-C", ]
+# 2-C: time 100 200 300 400 + 300 * (0 0 3 0) = 100 200 1200 -> truncated at stage 3 at the cap
+check(identical(s$stage, 1:3) && s$cost[3] == 1000 && s$cens[3] == 1 && s$metric[1] == "h5", "c^h reaching its cap truncates the trial there")
+s <- hd[hd$trial == "1-T", ]
+# 1-T: 200 + 300, 400, 800 + 1500 = 2300 -> c^h reaches the cap only at its real truncation, which stays with c^h as the bound
+check(nrow(s) == 3 && s$cens[3] == 1 && s$cost[3] == 2300, "a real truncation stays where it was, with c^h as its lower bound")
+check(attr(hd, "post_hoc_truncations") == 1 && attr(hd, "kept_truncations") == 1, "the truncations are counted")
+hd <- human_data(tsv, 5, data.frame(stage = 1:4, tok = 1e9, time = c(400, 1e9, 1e9, 1e9)), n = 4)
+s <- hd[hd$trial == "1-T", ]
+check(nrow(s) == 1 && s$cens == 1 && s$cost == 400 && attr(hd, "kept_truncations") == 0, "a cap reached before the real truncation truncates there, at the cap")
+hd <- human_data(tsv, 0, data.frame(stage = 1:4, tok = 1e9, time = 1e9), n = 4)
+check(attr(hd, "kept_truncations") == 1 && attr(hd, "post_hoc_truncations") == 0 && near(hd$cost[hd$trial == "2-C"], c(100, 200, 300, 400)),
+      "h = 0 under high caps keeps the experiment's truncation and the time")
+
+# ---- simulated data: variation and the models ----
+sim_tsv <- function(n_pairs, gamma, su0_t, seed) {
+  beta <- c(intercept = 0, l = 0.8, group = gamma, group_l = 0, type_b = 0, type_c = 0, milestone = 0.3)
+  d <- simulate_data(n_pairs, beta, sv = 0.2, su0 = 0.3, su1 = 0.1, rho = 0, se = 0.3, phi = 0.3, stages = 1:12, seed = seed)
+  set.seed(seed)
+  # widen the T trials' intercepts
+  for (tr in unique(d$trial[d$group == 1])) d$y[d$trial == tr] <- d$y[d$trial == tr] + rnorm(1, 0, su0_t)
+  rows <- lapply(split(d, d$trial), function(s) {
+    g <- if (s$group[1] == 1) "T" else "C"
+    r <- trial_rows(s$pair[1], g, exp(s$y), sendbacks = rpois(nrow(s), 2), n = 12)
+    r$type <- s$type[1]
+    r
+  })
+  do.call(rbind, rows)
+}
+sim <- sim_tsv(8, -0.8, 1.2, 3)
+v <- variation_table(sim, "tok", n = 12, B_perm = 39, with_model = FALSE)
+check(identical(v$measure, c("sd_centre", "top10")) && !v$exact[1] && all(v$p > 0 & v$p <= 1) && v$centre_stage[1] == centre_stage(12),
+      "variation without the model: two ratios with permutation p values")
+check(v$ratio[v$measure == "sd_centre"] > 1, "the wider T trials have the larger SD at the centre stage")
+check(centre_stage(43) == 20, "the stage nearest l_k = 0 is 20 for n = 43")
+vs <- variation_stats(sim, "tok", n = 12, with_model = TRUE)
+check(all(c("var_u0", "var_u1") %in% names(vs)) && vs[["var_u0"]] > 0, "the T trials' intercept variance is the larger")
+
+t0 <- proc.time()[["elapsed"]]
+models <- secondary_models(sim, n = 12, caps = data.frame(stage = 1:12, tok = 1e3, time = 1e5),
+                           human = list("5" = data.frame(stage = 1:12, tok = 1e9, time = 1e9)), B_perm = 9, B_boot = 9)
+cat(sprintf("models: %.0f seconds\n", proc.time()[["elapsed"]] - t0))
+check(identical(unique(models$analysis), c("stages 2..n", "tok_nocw", "tok_nocr", "truncation at the caps", "person's time h = 5")),
+      "every model-based analysis is there")
+g <- models[models$analysis == "stages 2..n" & models$metric == "tok" & models$param == "gamma", ]
+check(g$estimate < -0.3 && g$lo < g$estimate && g$estimate < g$hi && g$se_boot > 0, "stages 2..n recover the large effect with an interval and a bootstrap SE")
+check(near(models$estimate[models$analysis == "tok_nocw" & models$param == "gamma"], models$estimate[models$analysis == "stages 2..n" & models$param == "gamma" & models$metric == "tok"], 1),
+      "the cost without cache writes is a fixed share here, so its gamma is near that of tok")
+check(grepl("added 0", models$note[models$analysis == "person's time h = 5"][1]), "the person's time notes its truncations")
+
+# ---- figures ----
+pf <- tempfile(fileext = ".pdf")
+sd2 <- stage_diffs(stage_frame(sim), stage_kinds)
+pd2 <- point_diffs(sd2, integer())
+plot_design(sd2, pd2, design_summary(pd2, B = 20, kinds = stage_kinds), pf, kinds = stage_kinds)
+check(file.exists(pf), "the per-stage figures")
+tf2 <- trial_frame(sim, 12); tp2 <- trial_pairs(tf2)
+plot_trials(tp2, trial_summary(tp2, B = 20, B_perm = 50), pf)
+check(file.exists(pf), "the per-trial figures")
+
+if (length(failures) > 0) quit(status = 1)
+cat("all checks passed\n")

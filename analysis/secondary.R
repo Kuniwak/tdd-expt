@@ -1,0 +1,382 @@
+# Secondary outcomes of formal-plan.md 2.6, all exploratory and without a
+# correction for multiplicity (assumption G72):
+#
+#   stage 1 ratio (the instruction's initial cost, DR-081), with the p value
+#     of a within-pair permutation test;
+#   start-up ratio (stages 1..3, DR-084);
+#   the primary model on stages 2..n, on the token cost without cache writes
+#     (DR-067) and without cache reads (4.2, condition 2);
+#   the final cumulative cost ratio C_T(n) / C_C(n) (a truncated trial at its
+#     lower bound; 4.2, condition 3);
+#   completion and the stage reached;
+#   the truncation sensitivity analysis (stages after the truncation at the
+#     cap B^m_k);
+#   the time with the person's time c^h = c^time + h f_r(k), re-truncated at
+#     the caps B^h_k (h in 0, 2, 5, 15 minutes);
+#   variation: the group variances of the trial random effects, the
+#     between-trial SD at the stage nearest l_k = 0, the top 10% of the
+#     cumulative cost, with permutation p values of the ratios;
+#   the token cost by kind and the send-backs f_r(k), per stage and over
+#     the trial;
+#   the residual defect rate (DR-074);
+#   interventions and usage-limit stops;
+#   the pair bootstrap standard errors of the effects (se_boot of
+#     primary_metric).
+#
+# They are shown as DR-102 shows the design metrics: the within-pair
+# difference (log(T / C) for costs, log((T + 1) / (C + 1)) for counts,
+# T - C for shares and stages), every pair as a point, the course over the
+# stages, and the median with a pair bootstrap 95% interval. The stage-end
+# disagreement rate and its old inputs (regression) are in prior.R.
+#
+# Input: the TSV of harness/cmd/dataset; the caps of harness/cmd/caps -table.
+
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "primary.R"))
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "design.R"))
+
+breakdown_metrics <- c("tok_nocw", "tok_nocr", "tok_input", "tok_output", "tok_cache_read", "tok_cache_write")
+
+# How the within-pair difference of each per-stage value is taken (G49).
+stage_kinds <- c(
+  tok = "ratio", time = "ratio", tok_nocw = "ratio", tok_nocr = "ratio",
+  tok_input = "ratio", tok_output = "ratio", tok_cache_read = "ratio", tok_cache_write = "ratio",
+  sendbacks = "count", cum_tok = "ratio", cum_time = "ratio", cum_sendbacks = "count"
+)
+
+# ... and of each per-trial value.
+trial_kinds <- c(
+  stage1_tok = "ratio", stage1_time = "ratio", startup_tok = "ratio", startup_time = "ratio",
+  final_tok = "ratio", final_time = "ratio",
+  setNames(rep("ratio", length(breakdown_metrics)), paste0("final_", breakdown_metrics)),
+  reached = "diff", completed = "diff", sendbacks_total = "count",
+  interventions = "count", usage_limits = "count", residual = "diff"
+)
+
+key_of <- function(d) paste(d$trial, d$stage)
+
+# One row per trial and stage with every metric as a column and the
+# cumulative cost and send-backs up to the stage.
+stage_frame <- function(tsv) {
+  base <- tsv[tsv$metric == "tok", c("pair", "trial", "group", "type", "stage", "cens", "sendbacks")]
+  for (m in intersect(c("tok", "time", breakdown_metrics), unique(tsv$metric))) {
+    s <- tsv[tsv$metric == m, ]
+    base[[m]] <- s$cost[match(key_of(base), key_of(s))]
+  }
+  base <- base[order(base$trial, base$stage), ]
+  for (v in c("tok", "time", "sendbacks")) base[[paste0("cum_", v)]] <- ave(base[[v]], base$trial, FUN = cumsum)
+  rownames(base) <- NULL
+  base
+}
+
+# One row per trial: the stage 1, start-up (stages 1..3) and final costs
+# (every stage observed; a truncated trial's sum is a lower bound), the stage
+# reached, completion (passed stage n), and the trial's counts. *_bound
+# marks a sum that is a lower bound.
+trial_frame <- function(tsv, n = last_stage) {
+  sf <- stage_frame(tsv)
+  first <- function(x) x[1]
+  rows <- lapply(split(seq_len(nrow(sf)), sf$trial), function(i) {
+    s <- sf[i, ]
+    t <- tsv[tsv$trial == s$trial[1] & tsv$metric == "tok", ]
+    truncated <- any(s$cens == 1)
+    out <- data.frame(pair = as.character(s$pair[1]), type = s$type[1], group = s$group[1], trial = s$trial[1],
+                      reached = max(t$reached), completed = as.integer(first(t$completed) == 1 && max(t$reached) >= n && !truncated),
+                      truncated = truncated, stringsAsFactors = FALSE)
+    for (m in c("tok", "time")) {
+      out[[paste0("stage1_", m)]] <- if (1 %in% s$stage) s[[m]][s$stage == 1] else NA_real_
+      out[[paste0("startup_", m)]] <- if (1 %in% s$stage) sum(s[[m]][s$stage <= 3]) else NA_real_
+    }
+    for (m in intersect(c("tok", "time", breakdown_metrics), names(s))) out[[paste0("final_", m)]] <- sum(s[[m]])
+    out$stage1_bound <- truncated && max(s$stage) == 1
+    out$startup_bound <- truncated && max(s$stage) <= 3
+    out$final_bound <- truncated
+    out$sendbacks_total <- sum(s$sendbacks)
+    out$interventions <- first(t$interventions)
+    out$usage_limits <- first(t$usage_limits)
+    out$residual <- first(t$residual)
+    out
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+# Every pair's T, C and difference of each per-trial value; bound is TRUE
+# when either side is a lower bound.
+trial_pairs <- function(tf, kinds = trial_kinds) {
+  out <- list()
+  for (p in unique(tf$pair)) {
+    t <- tf[tf$pair == p & tf$group == 1, ]; c <- tf[tf$pair == p & tf$group == 0, ]
+    if (nrow(t) != 1 || nrow(c) != 1) next
+    for (m in intersect(names(kinds), names(tf))) {
+      b <- sub("_.*$", "", m)
+      bound <- if (b %in% c("stage1", "startup", "final")) isTRUE(t[[paste0(b, "_bound")]] || c[[paste0(b, "_bound")]]) else FALSE
+      out[[length(out) + 1]] <- data.frame(pair = p, type = t$type, metric = m, T = t[[m]], C = c[[m]],
+                                           diff = pair_diff(t[[m]], c[[m]], kinds[[m]]), bound = bound, stringsAsFactors = FALSE)
+    }
+  }
+  do.call(rbind, out)
+}
+
+# Studentized permutation test of a within-pair difference (formal-plan.md
+# 2.3 applied to the paired differences, assumption G72): relabelling a pair
+# flips the sign of its difference; the statistic is mean / (sd / sqrt(n)).
+# Every relabelling once when 2^n <= B_perm (p = b / 2^n), otherwise B_perm
+# random ones (p = (b + 1) / (B_perm + 1)). An undefined statistic (all
+# differences 0 after the flip) counts against the hypothesis.
+sign_flip_test <- function(d, B_perm = 2000, seed = 1) {
+  d <- d[!is.na(d)]
+  n <- length(d)
+  if (n < 2) return(NA_real_)
+  stat <- function(x) { s <- sd(x); if (s == 0) { if (mean(x) == 0) NA_real_ else sign(mean(x)) * Inf } else mean(x) / (s / sqrt(n)) }
+  obs <- stat(d)
+  if (is.na(obs)) return(1)
+  count <- function(z) is.na(z) || abs(z) >= abs(obs)
+  set.seed(seed)
+  if (2^n <= B_perm) {
+    b <- 0
+    for (m in 0:(2^n - 1)) {
+      s <- ifelse(bitwAnd(m, bitwShiftL(1L, seq_len(n) - 1L)) != 0, -1, 1)
+      b <- b + count(stat(s * d))
+    }
+    return(b / 2^n)
+  }
+  b <- 0
+  for (i in seq_len(B_perm)) b <- b + count(stat(sample(c(-1, 1), n, replace = TRUE) * d))
+  (b + 1) / (B_perm + 1)
+}
+
+# The mean of the differences and its pair bootstrap percentile interval,
+# for completion (a difference of rates).
+mean_interval <- function(x, B = 1000, level = 0.95) {
+  x <- x[!is.na(x)]
+  if (length(x) == 0) return(c(n = 0, median = NA, lo = NA, hi = NA))
+  boot <- vapply(seq_len(B), function(b) mean(sample(x, length(x), replace = TRUE)), numeric(1))
+  q <- quantile(boot, c((1 - level) / 2, (1 + level) / 2), names = FALSE)
+  c(n = length(x), median = mean(x), lo = q[1], hi = q[2])
+}
+
+# The table of the per-trial values: per metric the pairs used, the median
+# of the differences (the mean for completion) with its pair bootstrap
+# interval, the pairs with a lower bound, and for the stage 1 ratio the p
+# value of sign_flip_test.
+trial_summary <- function(tp, B = 1000, B_perm = 2000, seed = 1, kinds = trial_kinds) {
+  set.seed(seed)
+  out <- lapply(intersect(names(kinds), unique(tp$metric)), function(m) {
+    s <- tp[tp$metric == m, ]
+    mean_stat <- m == "completed"
+    r <- if (mean_stat) mean_interval(s$diff, B) else median_interval(s$diff, B)
+    p <- if (m %in% c("stage1_tok", "stage1_time")) sign_flip_test(s$diff, B_perm, seed) else NA_real_
+    data.frame(metric = m, kind = kinds[[m]], stat = if (mean_stat) "mean" else "median", n = r[["n"]],
+               estimate = r[["median"]], lo = r[["lo"]], hi = r[["hi"]], bound = sum(s$bound[!is.na(s$diff)]), p = p,
+               stringsAsFactors = FALSE)
+  })
+  do.call(rbind, out)
+}
+
+# Each group's distribution of the per-trial values: trials, median,
+# quartiles, and for completion the share.
+trial_groups <- function(tf, metrics = intersect(names(trial_kinds), names(tf))) {
+  out <- list()
+  for (g in c(1, 0)) for (m in metrics) {
+    x <- tf[[m]][tf$group == g]; x <- x[!is.na(x)]
+    out[[length(out) + 1]] <- data.frame(group = if (g == 1) "T" else "C", metric = m, n = length(x),
+      mean = if (length(x)) mean(x) else NA_real_, median = if (length(x)) median(x) else NA_real_,
+      q1 = if (length(x)) quantile(x, 0.25, names = FALSE) else NA_real_, q3 = if (length(x)) quantile(x, 0.75, names = FALSE) else NA_real_,
+      stringsAsFactors = FALSE)
+  }
+  do.call(rbind, out)
+}
+
+# How many trials of each group reached each stage.
+reached_table <- function(tf) {
+  out <- aggregate(list(trials = rep(1L, nrow(tf))), by = list(group = ifelse(tf$group == 1, "T", "C"), reached = tf$reached), FUN = sum)
+  out[order(out$group, out$reached), ]
+}
+
+# ---- models ----
+
+# The truncation sensitivity analysis (2.6): a truncated trial's stages
+# after the truncation get the cost of their cap B^m_k, uncensored; the
+# truncated stage keeps its lower bound, now uncensored (G72). caps is the
+# TSV of cmd/caps -table (stage, tok, time).
+fill_truncated <- function(tsv, caps, n = last_stage, metrics = c("tok", "time")) {
+  out <- list(tsv[!(tsv$metric %in% metrics), ])
+  for (m in metrics) {
+    d <- tsv[tsv$metric == m, ]
+    add <- list()
+    for (i in which(d$cens == 1)) {
+      j <- d$stage[i]
+      d$cens[i] <- 0
+      if (j < n) {
+        r <- d[rep(i, n - j), ]
+        r$stage <- (j + 1):n
+        r$cost <- caps[[m]][match(r$stage, caps$stage)]
+        add[[length(add) + 1]] <- r
+      }
+    }
+    out <- c(out, list(d), add)
+  }
+  res <- do.call(rbind, out)
+  rownames(res) <- NULL
+  res
+}
+
+# The time with the person's time (2.6, DR-070, DR-073): c^h = c^time +
+# h * 60 * f_r(k) seconds, re-truncated at the caps B^h_k of cmd/caps
+# -human-minutes h -table: at the first stage where c^h reaches its cap, the
+# trial is truncated with the cap as its lower bound and the stages after it
+# dropped. A trial truncated in the experiment stays truncated where it was
+# unless c^h reaches a cap before (G72). Returns rows of metric "h<h>" with
+# the counts in attributes.
+human_data <- function(tsv, h, caps, n = last_stage) {
+  d <- tsv[tsv$metric == "time" & tsv$stage <= n, ]
+  d$cost <- d$cost + h * 60 * d$sendbacks
+  d$metric <- paste0("h", h)
+  kept <- 0L; post <- 0L
+  rows <- lapply(split(d, d$trial), function(s) {
+    s <- s[order(s$stage), ]
+    cap <- caps$time[match(s$stage, caps$stage)]
+    over <- which(!is.na(cap) & s$cost >= cap)
+    real <- which(s$cens == 1)
+    if (length(over) > 0 && (length(real) == 0 || over[1] < real[1])) {
+      j <- over[1]
+      s <- s[seq_len(j), ]
+      s$cost[j] <- cap[j]; s$cens <- c(integer(j - 1), 1L)
+      post <<- post + 1L
+    } else if (length(real) > 0) kept <<- kept + 1L
+    s
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  attr(out, "kept_truncations") <- kept
+  attr(out, "post_hoc_truncations") <- post
+  out
+}
+
+# A row of the models table.
+model_rows <- function(analysis, tab, extra = "") {
+  tab$analysis <- analysis
+  tab$note <- extra
+  tab[, c("analysis", "metric", "param", "estimate", "lo", "hi", "se_boot", "p", "exact", "pairs", "note")]
+}
+
+# The model-based secondary outcomes: the primary model on stages 2..n, on
+# tok_nocw and tok_nocr, the truncation sensitivity analysis (with caps)
+# and the time with the person's time (human: a named list "<h>" = caps).
+# p values are those of 2.3, unadjusted.
+secondary_models <- function(tsv, n = last_stage, caps = NULL, human = list(), B_perm = 2000, B_boot = 1000, se = "model", seed = 1) {
+  run <- function(data, metric, stages = first_stage:n) primary_metric(data, metric, B_perm = B_perm, B_boot = B_boot, se = se, seed = seed, stages = stages)
+  out <- list()
+  for (m in c("tok", "time")) out[[length(out) + 1]] <- model_rows("stages 2..n", run(tsv, m, 2:n))
+  for (m in intersect(c("tok_nocw", "tok_nocr"), unique(tsv$metric))) out[[length(out) + 1]] <- model_rows(m, run(tsv, m))
+  if (!is.null(caps)) {
+    filled <- fill_truncated(tsv, caps, n)
+    trunc <- length(unique(tsv$trial[tsv$cens == 1 & tsv$metric == "tok"]))
+    for (m in c("tok", "time")) out[[length(out) + 1]] <- model_rows("truncation at the caps", run(filled, m), sprintf("%d truncated trials", trunc))
+  }
+  for (h in names(human)) {
+    d <- human_data(tsv, as.numeric(h), human[[h]], n)
+    note <- sprintf("h = %s min; truncations kept %d, added %d", h, attr(d, "kept_truncations"), attr(d, "post_hoc_truncations"))
+    out[[length(out) + 1]] <- model_rows(paste0("person's time h = ", h), run(d, paste0("h", h)), note)
+  }
+  res <- do.call(rbind, out)
+  rownames(res) <- NULL
+  res
+}
+
+# ---- variation ----
+
+# The variances of the trial random intercept and slope of one group, from
+# the model of 2.1 fitted to that group alone. With one trial per pair in a
+# group, the pair effect cannot be told from the trial intercept and is left
+# out (it goes into the intercept's variance in both groups alike; G72). AR
+# and then the slope are dropped when the fit does not converge.
+group_variances <- function(d) {
+  d$group <- 0
+  prepared <- prepare(d)
+  for (flags in list(c(use_ar = 1, use_slope = 1, use_pair = 0, use_int = 1), c(use_ar = 0, use_slope = 1, use_pair = 0, use_int = 1),
+                     c(use_ar = 0, use_slope = 0, use_pair = 0, use_int = 1))) {
+    f <- tryCatch(fit_model(d, flags, prepared), error = function(e) NULL)
+    if (!is.null(f) && isTRUE(f$converged)) {
+      get <- function(name) if (name %in% names(f$par)) exp(f$par[[name]])^2 else NA_real_
+      return(c(u0 = get("log_su0"), u1 = get("log_su1")))
+    }
+  }
+  c(u0 = NA_real_, u1 = NA_real_)
+}
+
+# The stage whose l_k is nearest 0 among first_stage..n (20 for n = 43).
+centre_stage <- function(n = last_stage) {
+  k <- first_stage:n
+  k[which.min(abs(log(k) - mean(log(k))))]
+}
+
+# The log ratios T / C of the variation measures of 2.6: the variances of
+# u0 and u1 (with_model), the between-trial SD of log c(k*) at the centre
+# stage, and the 90th percentile of the final cumulative cost.
+variation_stats <- function(tsv, metric, n = last_stage, with_model = TRUE) {
+  d <- primary_data(tsv, metric, first_stage:n)
+  k <- centre_stage(n)
+  tf <- trial_frame(tsv, n)
+  final <- tf[[paste0("final_", metric)]]
+  out <- c(
+    sd_centre = log(sd(d$y[d$stage == k & d$group == 1]) / sd(d$y[d$stage == k & d$group == 0])),
+    top10 = log(quantile(final[tf$group == 1], 0.9, names = FALSE) / quantile(final[tf$group == 0], 0.9, names = FALSE)))
+  if (with_model) {
+    vt <- group_variances(d[d$group == 1, ]); vc <- group_variances(d[d$group == 0, ])
+    out <- c(var_u0 = log(vt[["u0"]] / vc[["u0"]]), var_u1 = log(vt[["u1"]] / vc[["u1"]]), out)
+  }
+  out
+}
+
+# Swaps the group labels of the trials of the pairs in flip, in every row.
+flip_pairs <- function(tsv, flip) {
+  tsv$group <- ifelse(tsv$pair %in% flip, 1 - tsv$group, tsv$group)
+  tsv
+}
+
+# The variation table: per measure the ratio T / C and the permutation p
+# value of its log (2.3's relabelling within pairs; the log ratio itself is
+# the statistic, not studentized; G72). A statistic that cannot be computed
+# counts against the hypothesis.
+variation_table <- function(tsv, metric, n = last_stage, B_perm = 2000, with_model = TRUE, seed = 1) {
+  set.seed(seed)
+  obs <- variation_stats(tsv, metric, n, with_model)
+  pairs <- unique(tsv$pair)
+  b <- numeric(length(obs))
+  count <- function(z) { z[is.na(z)] <- Inf; as.numeric(abs(z) >= abs(obs)) }
+  exact <- 2^length(pairs) <= B_perm
+  if (exact) {
+    for (m in 0:(2^length(pairs) - 1)) {
+      flip <- pairs[bitwAnd(m, bitwShiftL(1L, seq_along(pairs) - 1L)) != 0]
+      b <- b + count(variation_stats(flip_pairs(tsv, flip), metric, n, with_model))
+    }
+    p <- b / 2^length(pairs)
+  } else {
+    for (i in seq_len(B_perm)) b <- b + count(variation_stats(flip_pairs(tsv, pairs[runif(length(pairs)) < 0.5]), metric, n, with_model))
+    p <- (b + 1) / (B_perm + 1)
+  }
+  data.frame(metric = metric, measure = names(obs), ratio = exp(unname(obs)), p = p, exact = exact,
+             centre_stage = centre_stage(n), stringsAsFactors = FALSE)
+}
+
+# ---- figures ----
+
+# Every pair's difference of each per-trial value with the median (mean for
+# completion) and its interval; a lower bound is an open circle.
+plot_trials <- function(tp, summary, file) {
+  pdf(file, width = 7, height = 4.5)
+  on.exit(dev.off())
+  for (m in intersect(names(trial_kinds), unique(tp$metric))) {
+    s <- tp[tp$metric == m & !is.na(tp$diff), ]
+    if (nrow(s) == 0) next
+    label <- switch(trial_kinds[[m]], ratio = "log(T / C)", count = "log((T + 1) / (C + 1))", diff = "T - C")
+    plot(jitter(rep(1, nrow(s)), 3), s$diff, xlim = c(0.5, 1.5), xaxt = "n", xlab = "", ylab = label, main = m,
+         pch = ifelse(s$bound, 1, 16), col = "#2a78d6a0")
+    abline(h = 0, col = "grey")
+    r <- summary[summary$metric == m, ]
+    if (nrow(r) == 1 && !is.na(r$estimate)) { segments(1.2, r$lo, 1.2, r$hi, lwd = 2); points(1.2, r$estimate, pch = 18, cex = 2) }
+  }
+  invisible(file)
+}
