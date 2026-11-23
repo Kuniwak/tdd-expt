@@ -495,3 +495,17 @@ cmd/paircount は、足した `startFromGate`、`deviations`、`sameValue`、`no
 cmd/runtrial は、抜き出した `checkBaseline` と `withoutPath` の変異をすべて殺した。覆わないのは、コンテナと Claude Code を使う `probe` の本体である。
 cmd/classify の `report` には、gremlins が変異を作る演算子（比較、算術、否定）がない。記録のパスと基準の名前の置き換えは、`TestReport_*` の 5 つの場合で確かめた。
 `scripts/pilot-b.sh` と `scripts/measure42-starts.py` は gremlins の対象外で、偽の `runtrial` と合成の記録で動かすテスト（`TestPilotBScript_*`、`TestMeasure42Starts_*`）で確かめた。
+
+## 読んだ割合の道具を足した後の測定（2026-11-23、DR-112、G85）
+
+新しいパッケージ `reading` と `cmd/reading` を、これまでと同じ方法（`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ順に）で測った。測った版は 79c12d2 である。強さは殺した ÷（殺した + 生き残った）である。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| reading | 51 | 3 | 8 | 94.44% | 対象外 |
+| cmd/reading | 8 | 0 | 2 | 100% | 対象外 |
+
+reading の初回は 88.89%（6 件）だった。自分の Edit が足した行を次の編集で見ていたと数えること（`c.Path == p` の否定）と、2 回目の自動要約を段階ごとに 1 回だけ数えること（`c.Compactions - forgotten` の算術）のテストを足し、殺した。
+残る 3 件はすべて `measure.go:75` の `len(hunks) > 0 || len(deleted) > 0` の境界と否定で、差分が空のスナップショットでも本体をたどるようにするだけの変異である。差分が空なら `touches` が偽を返すので結果は変わらず、等価である（遅くなるだけ）。
+覆わない 8 件は、`measure.go` と `transcript.go` の値のない `switch` の `case` の条件である。単体テスト（Read、Write、Grep、失敗した呼び出し、tool_use と tool_result）はこれらの枝を通っており、gremlins がこの形の `case` の条件を被覆の区間に対応づけられないためと見ている。cmd/reading の覆わない 2 件は `main` の引数の数の検査である。
+`analysis/reading.R` と `run_reading.R` は gremlins の対象外で、`check_reading.R`（手で作った記録の読み込み、2 つの記録の形、真の交互作用がある合成データで区間が 0 より上に出ること、ないときに 0 を含むこと、5 つのシードでの再現、群を外した場合、推定できない場合、補助の記述、`run_reading.R` を両方のモードで動かすこと）で確かめた。
