@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -119,5 +120,41 @@ func TestScanTranscript_shouldCountTheCapturedAutomaticCompaction(t *testing.T) 
 	// assert: observe and compliance count it, and the context does not fall unexplained
 	if err != nil || cerr != nil || got.compactions == 0 || len(turns) != got.compactions || got.drops != 0 {
 		t.Errorf("got %+v, %v; compliance %v, %v; want the compactions counted alike and no unexplained drop", got, err, turns, cerr)
+	}
+}
+
+func TestAdd_shouldPoolTheFallsOfTheContextAndTheSubtypesOverTrials(t *testing.T) {
+	// setup: two records; the context falls twice in the first, not in the second
+	var r pooled
+	records := []string{
+		strings.Join([]string{assistant(100000, ""), assistant(10000, ""), `{"type":"system","subtype":"status"}`, assistant(100000, ""), assistant(10000, "")}, "\n"),
+		strings.Join([]string{assistant(10000, ""), `{"type":"system","subtype":"status"}`, assistant(20000, "")}, "\n"),
+	}
+	for i, tr := range records {
+		rec := filepath.Join(t.TempDir(), fmt.Sprint(i))
+		for _, name := range []string{"npm-proxy.log", filepath.Join("harness", "hook-times.tsv"), "turns.jsonl", "usage.jsonl"} {
+			writeRecordFile(t, filepath.Join(rec, name), "")
+		}
+		writeRecordFile(t, filepath.Join(rec, "transcript.jsonl"), tr)
+
+		// execute
+		if err := r.add(rec, "pair1/attempt1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// assert
+	if r.drops != 2 || r.dropTrials != 1 || r.subtypes["status"] != 2 || r.trials != 2 {
+		t.Errorf("got %+v; want 2 drops in 1 trial and the status events of both", r)
+	}
+}
+
+func writeRecordFile(t *testing.T, path, s string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
