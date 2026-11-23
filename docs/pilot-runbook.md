@@ -20,7 +20,7 @@
 これまでの破れ（`docs/blinding-log.md`）から、次を守る。
 - 試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数（`-group`）を表示しない。
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
-- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`summary.json`、`compliance.json`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`framework-survey.mjs`）を使う。
+- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`residual.tsv`、`summary.json`、`compliance.json`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`framework-survey.mjs`）を使う。
 破れたら `docs/blinding-log.md` に記録する。
 
 ## 実行
@@ -125,7 +125,8 @@ cd harness   # 以降は harness で動かす
 ```sh
 recs=$(bash scripts/accepted.sh ../runs/pilot)
 go run ./cmd/metrics -harness . $recs                                       # 設計の指標 F1〜F4 と F6（design.tsv。DR-102）
-go run ./cmd/testability -token-file <トークンのファイル> $recs              # F5（testability.jsonl）。1 回あたりの費用と時間を測る
+go run ./cmd/testability -token-file <トークンのファイル> $recs              # F5（testability.jsonl）。1 回あたりの費用と時間、上限（20 ドル、8 時間）で止まったか（limit_hit）を測る
+go run ./cmd/stageend -harness . -samples ../runs/samples-stageend ../runs/pilot   # 段階の終わりの不一致率と残っている欠陥の率（stage-end.tsv、residual.tsv。A16）
 go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ
 ```
 
@@ -145,8 +146,11 @@ go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration > ../run
 ## 本実験の組の数（計画 3.4、G26、G29、G35）
 
 ```sh
-go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot -start <本実験の開始日>
+go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot -start <本実験の開始日> \
+  -resets <残っている 7 日間の枠のリセットの回数> -window-scale <較正のときの 7 日間の枠 ÷ 今の枠>
 ```
+
+較正は Max プランで動かしたが、利用者は 2026-11-22 に Ultra プランに上げた（DR-108）。`-window-scale` には、Max プランの 7 日間の枠を Ultra プランの枠で割った値を入れる。分からなければ 1 のままにする（組の数を少なめに見積もる）。7 日間の枠のリセットは研究の期間に 1 回だけ使えるので、まだ使っていなければ `-resets 1`、使っていれば `-resets 0` とする（G65）。
 
 出力の `pairs` が |P| である。`decision` が次のどれかを示す。
 - 10 組以上：その組の数で本実験を行う。
