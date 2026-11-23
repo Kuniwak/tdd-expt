@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -32,11 +33,13 @@ type Trial struct {
 	Tok, Time float64
 	// Tok11 and Time11 add stage 11 (reported next to the main quantity).
 	Tok11, Time11 float64
-	// Truncated is set when the trial stopped at TruncatedStage (12..20).
+	// Truncated is set when the trial stopped at TruncatedStage (11..20).
+	// A trial truncated at stage 11 observed none of stages 12..20: it
+	// ranks highest, tied with the others truncated there, and enters the
+	// medians as +Inf (DR-108, addendum 1).
 	Truncated      bool
 	TruncatedStage int
-	// Missing is set for a trial truncated at stage 11, which observed none
-	// of stages 12..20, and for a trial recorded in missing.txt.
+	// Missing is set for a trial recorded in missing.txt.
 	Missing bool
 }
 
@@ -44,9 +47,6 @@ type Trial struct {
 func FromSummary(s trial.Summary) Trial {
 	var t Trial
 	if s.Outcome == trial.TruncatedAt {
-		if s.Stage <= takeover {
-			return Trial{Missing: true}
-		}
 		t.Truncated, t.TruncatedStage = true, s.Stage
 	}
 	for k, c := range s.PerStage {
@@ -73,11 +73,19 @@ var (
 	Minutes Metric = func(t Trial) float64 { return t.Time }
 )
 
+// unobserved reports whether the trial was truncated before stage 12.
+func unobserved(t Trial) bool { return t.Truncated && t.TruncatedStage <= takeover }
+
 // Costlier reports whether a ranks strictly above b (8.2): a truncated
 // trial ranks above every trial that was not; of two truncated trials the
 // earlier truncation ranks higher, and at the same stage the larger sum.
+// Trials truncated at stage 11 are tied (DR-108, addendum 1).
 func Costlier(a, b Trial, m Metric) bool {
 	switch {
+	case unobserved(a):
+		return !unobserved(b)
+	case unobserved(b):
+		return false
 	case a.Truncated && !b.Truncated:
 		return true
 	case !a.Truncated && b.Truncated:
@@ -90,8 +98,10 @@ func Costlier(a, b Trial, m Metric) bool {
 
 // Comparison is the outcome of comparing two styles (8.1, step 3).
 type Comparison struct {
-	// Medians of the sums (a truncated trial at its lower bound) and the
-	// larger over the smaller (NaN when a median is not positive).
+	// Medians of the sums (a trial truncated at 12..20 at its lower bound,
+	// one truncated at stage 11 as +Inf) and the larger over the smaller
+	// (NaN when a median is not positive or both are infinite; +Inf, "at or
+	// above the cap", when only the larger is infinite).
 	Medians [2]float64
 	Ratio   float64
 	// Apart is set when every trial of one style ranks above every trial of
@@ -147,6 +157,9 @@ func median(ts []Trial, m Metric) float64 {
 	v := make([]float64, len(ts))
 	for i, t := range ts {
 		v[i] = m(t)
+		if unobserved(t) {
+			v[i] = math.Inf(1)
+		}
 	}
 	sort.Float64s(v)
 	if len(v)%2 == 1 {

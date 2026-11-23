@@ -33,14 +33,56 @@ func TestFromSummary_shouldSumStages12To20AndLeaveOutStage11(t *testing.T) {
 	}
 }
 
-func TestFromSummary_shouldMarkATrialTruncatedAtStage11Missing(t *testing.T) {
+func TestFromSummary_shouldKeepATrialTruncatedAtStage11AsTruncated(t *testing.T) {
+	// DR-108, addendum 1: a trial truncated at stage 11 is not missing; it
+	// ranks highest.
 	got := pilotb.FromSummary(summary(11, map[int]float64{11: 50}))
-	if !got.Missing {
-		t.Errorf("want missing, got %+v", got)
+	if got.Missing || !got.Truncated || got.TruncatedStage != 11 || got.Tok != 0 || got.Tok11 != 50 {
+		t.Errorf("want truncated at 11, not missing, got %+v", got)
 	}
 	got = pilotb.FromSummary(summary(15, map[int]float64{11: 1, 12: 2, 15: 4}))
 	if got.Missing || !got.Truncated || got.TruncatedStage != 15 || got.Tok != 6 {
 		t.Errorf("want truncated at 15 with the lower bound 6, got %+v", got)
+	}
+}
+
+func TestCostlier_shouldTieTrialsTruncatedAtStage11AndPutThemOnTop(t *testing.T) {
+	at11 := pilotb.Trial{Tok11: 50, Truncated: true, TruncatedStage: 11}
+	at11More := pilotb.Trial{Tok11: 90, Time11: 90, Truncated: true, TruncatedStage: 11}
+	early := pilotb.Trial{Tok: 5, Truncated: true, TruncatedStage: 12}
+	done := pilotb.Trial{Tok: 1000, Time: 1000}
+	for _, m := range []pilotb.Metric{pilotb.Tokens, pilotb.Minutes} {
+		if pilotb.Costlier(at11, at11More, m) || pilotb.Costlier(at11More, at11, m) {
+			t.Error("want two trials truncated at stage 11 tied")
+		}
+		if !pilotb.Costlier(at11, early, m) || pilotb.Costlier(early, at11, m) || !pilotb.Costlier(at11, done, m) {
+			t.Error("want a trial truncated at stage 11 above the others")
+		}
+	}
+}
+
+func TestCompare_shouldTakeStage11TruncationsAsInfiniteInTheMedians(t *testing.T) {
+	at11 := pilotb.Trial{Tok11: 50, Truncated: true, TruncatedStage: 11}
+	// setup: X's median is a stage-11 truncation, so it is infinite; the
+	// ranges are apart and the ratio is at or above any cap.
+	x := append(trials(20, 21), at11, at11, at11)
+
+	// execute
+	got := pilotb.Compare(trials(10, 11, 12, 13, 14), x, pilotb.Tokens)
+
+	// assert
+	if !math.IsInf(got.Medians[1], 1) || !math.IsInf(got.Ratio, 1) || !got.Apart || !got.Differs || got.Missing[1] != 0 || got.N[1] != 5 {
+		t.Errorf("want an infinite median and ratio, apart, got %+v", got)
+	}
+	// the median stays finite while fewer than half are stage-11 truncations
+	got = pilotb.Compare(trials(10, 11, 12, 13, 14), append(trials(20, 21, 22), at11), pilotb.Tokens)
+	if got.Medians[1] != 21.5 {
+		t.Errorf("want the median 21.5, got %+v", got.Medians)
+	}
+	// both medians infinite: no ratio, and tied ranks overlap
+	got = pilotb.Compare([]pilotb.Trial{at11, at11, at11}, []pilotb.Trial{at11, at11}, pilotb.Tokens)
+	if !math.IsNaN(got.Ratio) || got.Apart || got.Differs {
+		t.Errorf("want no ratio and overlapping ranges, got %+v", got)
 	}
 }
 

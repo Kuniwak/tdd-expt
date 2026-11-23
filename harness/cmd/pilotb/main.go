@@ -39,7 +39,7 @@ func main() {
 		"tokens": map[string]any{"R_vs_X": view(d.RX), "R_vs_A": view(d.RA)},
 		"minutes": map[string]any{"R_vs_X": view(pilotb.Compare(by["R"], by["X"], pilotb.Minutes)),
 			"R_vs_A": view(pilotb.Compare(by["R"], by["A"], pilotb.Minutes))},
-		"note": "a truncated trial ranks above every completed one; its median enters at the lower bound, so the ratio is conservative",
+		"note": "a truncated trial ranks above every completed one and enters the median at its lower bound, so the ratio is conservative; trials truncated at stage 11 rank highest, tied, and enter the median as infinite (DR-108 addendum 1): an infinite ratio is at or above the cap",
 	}
 	b, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
@@ -49,10 +49,14 @@ func main() {
 	fmt.Println(string(b))
 }
 
-// view makes a comparison printable as JSON, which has no NaN: an undefined
-// median or ratio is null.
+// view makes a comparison printable as JSON, which has neither NaN nor
+// infinity: an undefined median or ratio is null, an infinite one (stage-11
+// truncations, DR-108 addendum 1) is "infinite".
 func view(c pilotb.Comparison) map[string]any {
 	num := func(x float64) any {
+		if math.IsInf(x, 1) {
+			return "infinite"
+		}
 		if math.IsNaN(x) || math.IsInf(x, 0) {
 			return nil
 		}
