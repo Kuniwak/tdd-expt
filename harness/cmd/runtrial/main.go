@@ -436,7 +436,7 @@ func (r *run) execute() (trial.Summary, error) {
 		}
 	}
 	first, opening := r.opening()
-	hooks := hookClock{tr: tr}
+	hooks := newHookClock(tr)
 	cfg := trial.Config{
 		Plan: r.plan, Type: r.typ, Prices: cost.Opus55,
 		Turn: spec.RunLimited,
@@ -578,14 +578,31 @@ func writeJSONFile(path string, v any) error {
 
 // hookClock reads the hook times the snapshot hook appends in the container.
 type hookClock struct {
-	tr   *env.Trial
+	// read returns the contents of hook-times.tsv.
+	read func() (string, error)
 	seen int
 }
 
+// newHookClock reads the hook times of the trial's agent container.
+func newHookClock(tr *env.Trial) *hookClock {
+	return &hookClock{read: func() (string, error) {
+		return tr.Docker("exec", tr.Agent, "cat", env.HarnessDir+"/hook-times.tsv")
+	}}
+}
+
+// since returns the time of the hooks appended since the last call.
 func (h *hookClock) since() time.Duration {
-	out, err := h.tr.Docker("exec", h.tr.Agent, "cat", env.HarnessDir+"/hook-times.tsv")
+	total, n := h.after()
+	h.seen = n
+	return total
+}
+
+// after returns the time of the hooks appended since the last call of since,
+// and the number of lines read; nothing when the file cannot be read.
+func (h *hookClock) after() (time.Duration, int) {
+	out, err := h.read()
 	if err != nil {
-		return 0
+		return 0, h.seen
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	var total time.Duration
@@ -599,8 +616,7 @@ func (h *hookClock) since() time.Duration {
 		fmt.Sscan(f[3], &end)
 		total += time.Duration(end - start)
 	}
-	h.seen = len(lines)
-	return total
+	return total, len(lines)
 }
 
 func (r *run) collect(tr *env.Trial) {
