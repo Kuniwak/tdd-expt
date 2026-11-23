@@ -10,18 +10,23 @@
 # most 3 times; a trial failing a fourth time is recorded as missing. The
 # script can be started again after it stopped: done and missing trials are
 # skipped, and a stopped trial goes on from its next attempt.
-# Usage: pilot-b.sh <runs dir> <token file> <first stage> <last stage> <reps> <type> <name>=<start dir>... [samples dir via PILOT_B_SAMPLES]
+# Usage: pilot-b.sh <runs dir> <token file> <first stage> <last stage> <reps> <type> [<name>=<start dir>...] [samples dir via PILOT_B_SAMPLES]
+# Without starts, the three starts of the pilot b, pilotb/start/{R,X,A}
+# (DR-104), are used.
 # Paths are relative to harness/, as for pairs.sh. PILOT_B_BIN, a directory
 # with runtrial, classify and health, exists for the tests.
 set -u
 cd "$(dirname "$0")/.."
-if [ $# -lt 7 ]; then
-  echo "usage: pilot-b.sh <runs dir> <token file> <first stage> <last stage> <reps> <type> <name>=<start dir>..." >&2
+if [ $# -lt 6 ]; then
+  echo "usage: pilot-b.sh <runs dir> <token file> <first stage> <last stage> <reps> <type> [<name>=<start dir>...]" >&2
   exit 2
 fi
 runs=$1 token=$2 first=$3 last=$4 reps=$5 type=$6
 shift 6
 starts=("$@")
+if [ ${#starts[@]} -eq 0 ]; then
+  starts=(R=pilotb/start/R X=pilotb/start/X A=pilotb/start/A)
+fi
 samples=${PILOT_B_SAMPLES:-}
 for s in "${starts[@]}"; do
   if [ "${s#*=}" = "$s" ] || [ ! -d "${s#*=}" ]; then echo "pilot-b.sh: $s is not <name>=<start dir>" >&2; exit 2; fi

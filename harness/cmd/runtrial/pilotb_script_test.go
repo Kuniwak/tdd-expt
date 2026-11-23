@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -137,5 +140,112 @@ func TestPilotBScript_shouldRedoATrialWithAHarnessFaultAndSkipDoneTrialsOnAResta
 	done := strings.Join(lines(t, filepath.Join(runs, "done.txt")), ",")
 	if !strings.Contains(done, "1 R attempt2") || strings.Count(done, "attempt") != 4 {
 		t.Errorf("want repetition 1 of R accepted at attempt 2 and 4 trials done, got %s", done)
+	}
+}
+
+func TestPilotBScript_shouldStartFromTheThreeStartsOfThePilotBByDefault(t *testing.T) {
+	// setup
+	skipUnlessScripts(t)
+	bin, path := fakeBin(t)
+	runs := filepath.Join(t.TempDir(), "pilot-b")
+	cmd := exec.Command("bash", "../../scripts/pilot-b.sh", runs, "/dev/null", "11", "20", "1", "a")
+	cmd.Env = append(os.Environ(), "PILOT_B_BIN="+bin, "PATH="+path, "FAKE_LOG="+filepath.Join(runs, "..", "calls.log"))
+
+	// exercise
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("pilot-b.sh: %v\n%s", err, out)
+	}
+
+	// verify: one trial from each of pilotb/start/{R,X,A}.
+	calls := strings.Join(lines(t, filepath.Join(runs, "..", "calls.log")), "\n")
+	for _, s := range []string{"R", "X", "A"} {
+		if want := "-start-dir pilotb/start/" + s + " "; strings.Count(calls, want) != 1 {
+			t.Errorf("want one trial with %q, got:\n%s", want, calls)
+		}
+	}
+}
+
+// TestPilotBStarts_shouldBeTheAuditSnapshotsWithAPackageAndATsconfig checks
+// the starts of the pilot b (docs/pilot-b-plan.md 2, DR-104): the code of
+// stage 10 of the audit, left as the fixture of the metrics, with a
+// package.json and a tsconfig.json of TypeScript alone, at the version of
+// the work image, and no test framework.
+func TestPilotBStarts_shouldBeTheAuditSnapshotsWithAPackageAndATsconfig(t *testing.T) {
+	dockerfile, err := os.ReadFile("../../env/image/Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`ARG TYPESCRIPT_VERSION=(\S+)`).FindSubmatch(dockerfile)
+	if m == nil {
+		t.Fatal("no TYPESCRIPT_VERSION in the Dockerfile")
+	}
+	tsVersion := string(m[1])
+	for _, s := range []string{"R", "X", "A"} {
+		t.Run(s, func(t *testing.T) {
+			start := filepath.Join("../../pilotb/start", s)
+			var files []string
+			if err := filepath.WalkDir(start, func(p string, d os.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					rel, _ := filepath.Rel(start, p)
+					files = append(files, filepath.ToSlash(rel))
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			sort.Strings(files)
+			if got, want := strings.Join(files, ","), "package.json,src/index.ts,tsconfig.json"; got != want {
+				t.Errorf("want files %s, got %s", want, got)
+			}
+			got, err := os.ReadFile(filepath.Join(start, "src", "index.ts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(filepath.Join("../../metrics/testdata/styles", s, "scoring/10-1/subject/src/index.ts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Error("src/index.ts differs from the audit snapshot of stage 10")
+			}
+			var pkg struct {
+				Type            string            `json:"type"`
+				Scripts         map[string]string `json:"scripts"`
+				Dependencies    map[string]string `json:"dependencies"`
+				DevDependencies map[string]string `json:"devDependencies"`
+			}
+			b, err := os.ReadFile(filepath.Join(start, "package.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(b, &pkg); err != nil {
+				t.Fatal(err)
+			}
+			if pkg.Type != "module" {
+				t.Errorf("want an ES module package, got type %q", pkg.Type)
+			}
+			if len(pkg.Dependencies) != 0 || len(pkg.DevDependencies) != 1 || pkg.DevDependencies["typescript"] != tsVersion {
+				t.Errorf("want TypeScript %s alone, got %v and %v", tsVersion, pkg.Dependencies, pkg.DevDependencies)
+			}
+			if _, ok := pkg.Scripts["test"]; ok {
+				t.Errorf("want no test script, got %v", pkg.Scripts)
+			}
+			var tsconfig struct {
+				CompilerOptions map[string]any `json:"compilerOptions"`
+			}
+			b, err = os.ReadFile(filepath.Join(start, "tsconfig.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(b, &tsconfig); err != nil {
+				t.Fatal(err)
+			}
+			if tsconfig.CompilerOptions["target"] != "ES2022" || tsconfig.CompilerOptions["module"] != "ESNext" {
+				t.Errorf("want the target and module of the scoring (ES2022, ESNext), got %v", tsconfig.CompilerOptions)
+			}
+			if _, ok := tsconfig.CompilerOptions["types"]; ok {
+				t.Errorf("want no types of a test framework, got %v", tsconfig.CompilerOptions["types"])
+			}
+		})
 	}
 }
