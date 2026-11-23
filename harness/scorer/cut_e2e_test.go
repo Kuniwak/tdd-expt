@@ -68,6 +68,8 @@ func TestTrial_aCutPlanEndToEnd(t *testing.T) {
 				},
 				HookTime:     func() time.Duration { return 0 },
 				Sleep:        func(time.Time) {},
+				Pause:        func(time.Duration) {},
+				Check:        func() error { return nil },
 				Truncated:    func(int, cost.Cost, time.Duration, int) bool { return false },
 				TimeLeft:     func(int, cost.Cost, time.Duration) time.Duration { return time.Hour },
 				TokLeft:      func(int, cost.Cost) float64 { return 1e9 },

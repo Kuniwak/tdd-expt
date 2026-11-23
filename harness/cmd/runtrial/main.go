@@ -405,6 +405,10 @@ func (r *run) execute() (trial.Summary, error) {
 		},
 		HookTime: hooks.since,
 		Sleep:    func(until time.Time) { r.sleep(until, time.Now, time.Sleep) },
+		Pause:    func(d time.Duration) { r.pause(d, time.Now, time.Sleep) },
+		// A turn that ended with an error is sent again only while the
+		// containers run (formal-plan.md 3.6, DR-114, G87).
+		Check: tr.Running,
 		Truncated: func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
 			return r.truncated(k, spent, run, sendBacks)
 		},
@@ -657,6 +661,12 @@ const stopPoll = 30 * time.Second
 // and wait stand for the clock.
 func (r *run) sleep(until time.Time, now func() time.Time, wait func(time.Duration)) {
 	r.waitUntil(until.Add(time.Minute), now, wait)
+}
+
+// pause waits before a turn that ended with an error is sent again
+// (trial.ResendPause), or until the stop file appears.
+func (r *run) pause(d time.Duration, now func() time.Time, wait func(time.Duration)) {
+	r.waitUntil(now().Add(d), now, wait)
 }
 
 // waitUntil waits until end, or until the stop file appears.

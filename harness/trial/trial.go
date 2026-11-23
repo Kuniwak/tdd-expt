@@ -4,8 +4,8 @@
 package trial
 
 import (
+	"errors"
 	"fmt"
-	"regexp"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
@@ -28,6 +28,14 @@ type HookTime func() time.Duration
 
 // Sleep waits until the time.
 type Sleep func(until time.Time)
+
+// Pause waits for the duration before a turn that ended with an error is
+// sent again.
+type Pause func(d time.Duration)
+
+// Check returns an error when a component of the harness the turns depend
+// on (the containers) has stopped, which is a harness-side fault.
+type Check func() error
 
 // TokLeft returns the token cost in dollars the next turn at stage k may
 // spend before the stage reaches its cap (formal-plan.md 1.11), or +Inf
@@ -55,6 +63,8 @@ type Config struct {
 	Score     ScoreTurn
 	HookTime  HookTime
 	Sleep     Sleep
+	Pause     Pause
+	Check     Check
 	Truncated Truncated
 	TimeLeft  TimeLeft
 	TokLeft   TokLeft
@@ -83,12 +93,15 @@ const (
 
 // Entry records one turn.
 type Entry struct {
-	Stage       int
-	Message     string
-	Turn        session.Turn
-	Cost        cost.Cost
-	Result      *protocol.Result // nil when the turn was not scored
-	UsageWait   time.Duration
+	Stage     int
+	Message   string
+	Turn      session.Turn
+	Cost      cost.Cost
+	Result    *protocol.Result // nil when the turn was not scored
+	UsageWait time.Duration
+	// ResendWait is the pause after a turn that ended with an error, before
+	// it was sent again.
+	ResendWait  time.Duration
 	Interrupted bool
 }
 
@@ -104,15 +117,32 @@ type Summary struct {
 	// times the usage limit stopped a turn.
 	Interventions int
 	UsageLimits   int
-	// Resends counts the turns sent again after ending without completing;
-	// ErrorTime is their time, excluded from the time cost (DR-093).
-	Resends   int
-	ErrorTime time.Duration
+	// Resends counts the turns sent again after ending with an error;
+	// ErrorTime is the time of the turns that ended with an error, excluded
+	// from the time cost, and ResendWait the pauses before sending them
+	// again (DR-093, DR-114).
+	Resends    int
+	ErrorTime  time.Duration
+	ResendWait time.Duration
+	// TruncatedAtError is true when the trial was truncated at a turn that
+	// ended with an error, while it was being sent again (DR-114).
+	TruncatedAtError bool
 }
 
-// MaxResends is how many times in a row a turn that ends without completing
-// is sent again before the trial stops with a harness-side fault (DR-093).
-const MaxResends = 3
+// LongestPause is the longest pause before a turn that ended with an error
+// is sent again (assumption G87).
+const LongestPause = 30 * time.Minute
+
+// ResendPause is the pause before sending again a turn that ended with an
+// error, the n-th in a row (n >= 1): a minute, doubled each time up to
+// LongestPause (assumption G87).
+func ResendPause(n int) time.Duration {
+	d := time.Minute
+	for i := 1; i < n && d < LongestPause; i++ {
+		d *= 2
+	}
+	return min(d, LongestPause)
+}
 
 // Run runs the trial.
 func (c Config) Run() (Summary, error) {
@@ -144,8 +174,13 @@ func (c Config) Run() (Summary, error) {
 		// A turn stopped at the token cap truncates the trial even if the
 		// final usage came in below the running estimate.
 		if turn.TokenCapped || c.Truncated(k, sum.PerStage[k], run, sum.SendBacks[k]) {
-			sum.Outcome, sum.Stage = TruncatedAt, k
+			sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, incomplete
 			return sum, c.Log(e)
+		}
+		if !incomplete {
+			// The pauses start over after any turn that did not end with
+			// an error, the usage limit included.
+			failures = 0
 		}
 		if turn.LimitedUntil != nil {
 			sum.UsageLimits++
@@ -161,19 +196,22 @@ func (c Config) Run() (Summary, error) {
 			}
 		}
 		if incomplete {
-			if err := c.Log(e); err != nil {
-				return sum, err
+			// Sent again without a limit on the number, until the turn
+			// recovers or a cap truncates the trial (DR-114), unless a
+			// component of the harness has stopped (formal-plan.md 3.6).
+			if err := c.Check(); err != nil {
+				return sum, errors.Join(c.Log(e), fmt.Errorf("trial: turn at stage %d ended with an error (%s), and the harness is broken: %w", k, turn.Error, err))
 			}
 			failures++
-			if failures > MaxResends {
-				// Not recovered by resending: a harness-side fault
-				// (formal-plan.md 3.6).
-				return sum, unrecovered(k, failures, turn.Error)
+			e.ResendWait = ResendPause(failures)
+			c.Pause(e.ResendWait)
+			sum.ResendWait += e.ResendWait
+			if err := c.Log(e); err != nil {
+				return sum, err
 			}
 			sum.Resends++
 			continue
 		}
-		failures = 0
 		if turn.Interrupted {
 			sum.Interventions++
 			e.Interrupted = true
@@ -218,30 +256,4 @@ func (c Config) tokenCost(t session.Turn) float64 {
 		total += tok.Cost(c.Prices)
 	}
 	return total
-}
-
-// unrecoveredRE matches the harness fault of a turn that resending did not
-// recover, as unrecovered writes it.
-var unrecoveredRE = regexp.MustCompile(`(?s)trial: turn at stage \d+ ended without completing \d+ times in a row \((.*)\)$`)
-
-// unrecovered is the harness fault of a turn that ended without completing
-// MaxResends + 1 times in a row; reason is the last turn's error.
-func unrecovered(k, failures int, reason string) error {
-	return fmt.Errorf("trial: turn at stage %d ended without completing %d times in a row (%s)", k, failures, reason)
-}
-
-// UnrecoveredKind returns the kind of error of a turn that resending did not
-// recover (DR-093), from a harness fault message such as the error of
-// summary.json: the last turn's error as Claude Code gave it (its terminal
-// reason and API error), or "unknown" when it gave none. ok is false for
-// any other fault.
-func UnrecoveredKind(msg string) (kind string, ok bool) {
-	m := unrecoveredRE.FindStringSubmatch(msg)
-	if m == nil {
-		return "", false
-	}
-	if m[1] == "" {
-		return "unknown", true
-	}
-	return m[1], true
 }

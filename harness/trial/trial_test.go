@@ -1,6 +1,9 @@
 package trial_test
 
 import (
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +22,9 @@ type fake struct {
 	failAt   map[int]bool         // scoring index -> counterexample
 	scorings int
 	slept    []time.Time
+	paused   []time.Duration
+	checks   int
+	broken   error // returned by the check of the harness's components
 }
 
 func (f *fake) config(truncated trial.Truncated) trial.Config {
@@ -46,8 +52,13 @@ func (f *fake) config(truncated trial.Truncated) trial.Config {
 			}
 			return protocol.Result{}, nil
 		},
-		HookTime:     func() time.Duration { return 0 },
-		Sleep:        func(until time.Time) { f.slept = append(f.slept, until) },
+		HookTime: func() time.Duration { return 0 },
+		Sleep:    func(until time.Time) { f.slept = append(f.slept, until) },
+		Pause:    func(d time.Duration) { f.paused = append(f.paused, d) },
+		Check: func() error {
+			f.checks++
+			return f.broken
+		},
 		Truncated:    truncated,
 		TimeLeft:     func(int, cost.Cost, time.Duration) time.Duration { return time.Hour },
 		TokLeft:      func(_ int, spent cost.Cost) float64 { return 100 - spent.Tok },
@@ -194,23 +205,6 @@ func TestRun_shouldResendAfterATurnThatEndsWithoutCompleting(t *testing.T) {
 	}
 }
 
-func TestRun_shouldFailAfterThreeResends(t *testing.T) {
-	// setup: every turn ends with an error.
-	turns := map[int]session.Turn{}
-	for i := 0; i < 10; i++ {
-		turns[i] = session.Turn{Error: "api_error: connection_failed"}
-	}
-	f := &fake{turns: turns}
-
-	// execute
-	_, err := f.config(never).Run()
-
-	// assert
-	if err == nil || len(f.messages) != 4 {
-		t.Errorf("want a harness fault after the request and 3 resends, got %v after %d messages", err, len(f.messages))
-	}
-}
-
 func TestRun_shouldPassTheTokenBudgetLeftAtTheStage(t *testing.T) {
 	// setup: every turn costs 1 dollar; the first stage is sent back once.
 	f := &fake{failAt: map[int]bool{0: true}}
@@ -304,63 +298,145 @@ func TestRun_shouldRunATrialOfOneStage(t *testing.T) {
 	}
 }
 
-func TestUnrecoveredKind_shouldGiveTheErrorOfATurnThatResendingDidNotRecover(t *testing.T) {
-	// setup: every turn ends with the same error; the harness fault is
-	// written into summary.json, possibly wrapped (DR-093: report the count
-	// per kind of error)
-	turns := map[int]session.Turn{}
-	for i := 0; i < 10; i++ {
-		turns[i] = session.Turn{Error: "api_error: overloaded"}
+// failing returns n turns that end with the error, from message index from.
+func failing(turns map[int]session.Turn, from, n int, reason string) map[int]session.Turn {
+	if turns == nil {
+		turns = map[int]session.Turn{}
 	}
-	_, err := (&fake{turns: turns}).config(never).Run()
-
-	// execute
-	kind, ok := trial.UnrecoveredKind("run: " + err.Error())
-
-	// assert
-	if !ok || kind != "api_error: overloaded" {
-		t.Errorf("got %q, %v from %v", kind, ok, err)
+	for i := from; i < from+n; i++ {
+		turns[i] = session.Turn{Error: reason}
 	}
+	return turns
 }
 
-func TestUnrecoveredKind_shouldNameAnErrorWithoutAReasonUnknown(t *testing.T) {
-	// setup: a turn that ended without completing and without an error text
-	turns := map[int]session.Turn{}
-	for i := 0; i < 10; i++ {
-		turns[i] = session.Turn{}
-	}
-	_, err := (&fake{turns: turns}).config(never).Run()
+func TestRun_shouldResendWithoutALimitUntilTheTurnRecovers(t *testing.T) {
+	// setup: the first 12 turns end with an error (DR-114: no limit on resends)
+	f := &fake{turns: failing(nil, 0, 12, "api_error: overloaded")}
 
 	// execute
-	kind, ok := trial.UnrecoveredKind(err.Error())
+	sum, err := f.config(never).Run()
 
 	// assert
-	if !ok || kind != "unknown" {
-		t.Errorf("got %q, %v from %v", kind, ok, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestUnrecoveredKind_shouldNotTakeOtherFaults(t *testing.T) {
-	for _, msg := range []string{"", "session: no session id in the transcript (exit: 1)", "scorer: worker died"} {
-		if kind, ok := trial.UnrecoveredKind(msg); ok {
-			t.Errorf("%q: got %q", msg, kind)
+	first := stage.Request(stage.TypeA, 1)
+	for i := 0; i <= 12; i++ {
+		if f.messages[i] != first {
+			t.Fatalf("want the request sent 13 times, got %q at %d", f.messages[i], i)
 		}
 	}
+	if sum.Outcome != trial.Completed || sum.Resends != 12 || f.checks != 12 || sum.SendBacks[1] != 0 || sum.PerStage[1].Time != time.Second {
+		t.Errorf("want 12 resends after 12 checks, no send-back, and the errored turns' time excluded, got %+v after %d checks", sum, f.checks)
+	}
 }
 
-func TestUnrecoveredKind_shouldKeepAReasonOverSeveralLines(t *testing.T) {
-	// setup: an API error message may span lines
-	turns := map[int]session.Turn{}
-	for i := 0; i < 10; i++ {
-		turns[i] = session.Turn{Error: "api_error: overloaded\nretry later"}
-	}
-	_, err := (&fake{turns: turns}).config(never).Run()
+func TestRun_shouldPauseLongerBetweenResendsUpToTheLongestPause(t *testing.T) {
+	// setup: 7 turns in a row end with an error, then one completes, then
+	// one more ends with an error
+	f := &fake{turns: failing(failing(nil, 0, 7, "api_error: overloaded"), 8, 1, "api_error: overloaded")}
 
 	// execute
-	kind, ok := trial.UnrecoveredKind(err.Error())
+	sum, err := f.config(never).Run()
 
 	// assert
-	if !ok || kind != "api_error: overloaded\nretry later" {
-		t.Errorf("got %q, %v", kind, ok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := time.Minute
+	want := []time.Duration{m, 2 * m, 4 * m, 8 * m, 16 * m, trial.LongestPause, trial.LongestPause, m}
+	if !slices.Equal(f.paused, want) || sum.ResendWait != 30*m+31*m+31*m {
+		t.Errorf("want pauses %v and their sum, got %v and %v", want, f.paused, sum.ResendWait)
+	}
+}
+
+func TestRun_shouldTruncateAtTheCapWhileResending(t *testing.T) {
+	// setup: every turn ends with an error and costs 1 dollar; the token cap
+	// of stage 1 is 3 dollars
+	f := &fake{turns: failing(nil, 0, 20, "api_error: overloaded")}
+	truncated := func(k int, spent cost.Cost, _ time.Duration, _ int) bool { return spent.Tok >= 3 }
+
+	// execute
+	sum, err := f.config(truncated).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || !sum.TruncatedAtError || len(f.messages) != 3 || sum.Resends != 2 || len(f.paused) != 2 {
+		t.Errorf("want truncation at the third errored turn without a pause after it, got %+v after %d messages, pauses %v", sum, len(f.messages), f.paused)
+	}
+}
+
+func TestRun_shouldNotCountResendsAsSendBacks(t *testing.T) {
+	// setup: the pilot stops at the second send-back at a stage; between the
+	// two failed scorings, three turns end with an error
+	f := &fake{failAt: map[int]bool{0: true, 1: true}, turns: failing(nil, 1, 3, "api_error: overloaded")}
+	truncated := func(_ int, _ cost.Cost, _ time.Duration, sendBacks int) bool { return sendBacks >= 2 }
+
+	// execute
+	sum, err := f.config(truncated).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	counterexample := (&protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "x"}).Message()
+	if sum.Outcome != trial.TruncatedAt || sum.TruncatedAtError || sum.SendBacks[1] != 2 || sum.Resends != 3 || len(f.messages) != 5 ||
+		f.messages[2] != counterexample || f.messages[4] != counterexample {
+		t.Errorf("want the send-back resent 3 times and truncation at the second send-back, got %+v after %q", sum, f.messages)
+	}
+}
+
+func TestRun_shouldWaitForTheUsageLimitWhileResending(t *testing.T) {
+	// setup: an errored turn, then the resent turn stops at the usage limit,
+	// then the resumed turn ends with an error, then the turn completes
+	reset := time.Unix(1795315800, 0)
+	turns := failing(nil, 0, 1, "api_error: overloaded")
+	turns[1] = session.Turn{LimitedUntil: &reset}
+	turns = failing(turns, 2, 1, "api_error: overloaded")
+	f := &fake{turns: turns}
+
+	// execute
+	sum, err := f.config(never).Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := stage.Request(stage.TypeA, 1)
+	want := []string{first, first, protocol.Resume, protocol.Resume, stage.Request(stage.TypeA, 2)}
+	if !slices.Equal(f.messages[:5], want) {
+		t.Errorf("want messages %q, got %q", want, f.messages[:5])
+	}
+	// The usage-limit wait starts the pauses over: it is not an error.
+	if len(f.slept) != 1 || !f.slept[0].Equal(reset) || sum.UsageLimits != 1 || !slices.Equal(f.paused, []time.Duration{time.Minute, time.Minute}) || sum.Resends != 2 {
+		t.Errorf("want one wait for the usage limit and two pauses of a minute, got slept %v, paused %v, %+v", f.slept, f.paused, sum)
+	}
+}
+
+func TestRun_shouldStopWithAHarnessFaultWhenAComponentStoppedBeforeAResend(t *testing.T) {
+	// setup: the turn ends with an error because the netguard stopped
+	f := &fake{turns: failing(nil, 0, 5, "api_error: connection_failed"), broken: errors.New("env: the netguard container is not running")}
+
+	// execute
+	sum, err := f.config(never).Run()
+
+	// assert
+	if err == nil || !strings.Contains(err.Error(), "netguard") || len(f.messages) != 1 || sum.Resends != 0 {
+		t.Errorf("want a harness fault before any resend, got %v after %d messages, %+v", err, len(f.messages), sum)
+	}
+}
+
+func TestRun_shouldNotCheckTheComponentsWithoutAnError(t *testing.T) {
+	// setup
+	f := &fake{}
+
+	// execute
+	_, err := f.config(never).Run()
+
+	// assert
+	if err != nil || f.checks != 0 || len(f.paused) != 0 {
+		t.Errorf("want no check and no pause, got %v, %d checks, pauses %v", err, f.checks, f.paused)
 	}
 }

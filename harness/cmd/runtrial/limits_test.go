@@ -234,3 +234,17 @@ func TestSleep_shouldWakeEarlyOnceTheStopFileExists(t *testing.T) {
 		t.Errorf("want to wake 10 to 11 minutes in, got %v", waited)
 	}
 }
+
+func TestPause_shouldWaitForTheGivenDurationBeforeAResend(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: time.Unix(0, 0)}
+	start := clock.t
+
+	// execute
+	(&run{phase: "pilot"}).pause(4*time.Minute, clock.now, clock.wait)
+
+	// assert: unlike the usage limit, no minute is added (G87)
+	if waited := clock.t.Sub(start); waited != 4*time.Minute {
+		t.Errorf("want to wait 4 minutes, got %v", waited)
+	}
+}
