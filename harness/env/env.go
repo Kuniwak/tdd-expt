@@ -176,6 +176,27 @@ func (t *Trial) CopyOut(src, dst string) error {
 	return err
 }
 
+// Running returns an error unless the netguard, the proxy and the agent's
+// containers all run. A turn that ended with an error is sent again only
+// while they run; a stopped container is a harness-side fault
+// (formal-plan.md 3.6, DR-114, assumption G87).
+func (t *Trial) Running() error {
+	out, err := t.Docker("inspect", "-f", "{{.State.Running}}", t.Net, t.Proxy, t.Agent)
+	if err != nil {
+		return fmt.Errorf("env: containers: %w", err)
+	}
+	states := strings.Fields(out)
+	if len(states) != 3 {
+		return fmt.Errorf("env: containers: want 3 states, got %q", out)
+	}
+	for i, role := range []string{"netguard", "proxy", "agent"} {
+		if states[i] != "true" {
+			return fmt.Errorf("env: the %s container is not running", role)
+		}
+	}
+	return nil
+}
+
 // Down removes the containers.
 func (t *Trial) Down() error {
 	var errs []error
