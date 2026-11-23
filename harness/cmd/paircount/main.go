@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/blind"
@@ -42,14 +43,30 @@ func main() {
 	calibration := flag.String("calibration", "", "calibration runs directory")
 	capsFile := flag.String("caps", "", "caps.json from cmd/caps")
 	pilot := flag.String("pilot", "", "pilot runs directory (testability.jsonl)")
-	start := flag.String("start", time.Now().Format("2006-01-02"), "the main experiment's first day")
-	deadline := flag.String("deadline", "2026-12-21", "the study's deadline: one month from its start on 2026-11-21 (G35)")
+	start := flag.String("start", "", "the main experiment's first day; by default, and fixed, the day after the pilot's decision in <pilot>/gate.json (DR-110 addendum 1)")
+	deadline := flag.String("deadline", fixedValues["deadline"], "the study's deadline: one month from its start on 2026-11-21 (G35)")
 	fDays := flag.Float64("f-days", 3, "days kept for the testability measurement after the trials (G26)")
 	resets := flag.Float64("resets", 1, "resets of the seven-day window still available to the main experiment (DR-108: one in the study); used only for pairs_with_reset, the reserve below 10 pairs")
 	fiveHour := flag.Bool("five-hour-window", defaultFiveHourWindow, "the account has a five-hour window: W keeps the calibration pair's usage-limit waits (the old estimate of G29). DR-108 found none, so by default the waits are left out of W")
 	windowScale := flag.Float64("window-scale", defaultWindowScale, "the current plan's seven-day window over the one at calibration (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
 	planOut := flag.String("write-stage-plan", "", "write the plan of stages of the decision to this file (stage-plan.txt) for pregen, pairs.sh, runtrial and the analysis")
 	flag.Parse()
+
+	// The command of plan 3.4 is fixed (DR-110, the addendum after the
+	// second audit, 1): the start is the day after the pilot's decision and
+	// the other values are the defaults. Other values are warned about and
+	// must be recorded with their reason in docs/freeze.md.
+	fixedStart, err := startFromGate(*pilot)
+	check(err)
+	if *start == "" {
+		*start = fixedStart
+	}
+	set := map[string]string{}
+	flag.Visit(func(f *flag.Flag) { set[f.Name] = f.Value.String() })
+	devs := deviations(set, fixedStart)
+	for _, d := range devs {
+		fmt.Fprintf(os.Stderr, "warning: %s differs from the fixed command of plan 3.4; record this command and the reason in docs/freeze.md (DR-110 addendum 1)\n", d)
+	}
 
 	var caps cost.Caps
 	b, err := os.ReadFile(*capsFile)
@@ -109,6 +126,7 @@ func main() {
 		check(writeStagePlan(*planOut, chosen))
 	}
 	out := map[string]any{
+		"command": strings.Join(os.Args[1:], " "), "start": *start, "deviations": devs,
 		"days_D": days, "resets": *resets, "window_scale": *windowScale, "five_hour_window": *fiveHour, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
 		"testability_cost_per_measurement": f5, "testability_hours_per_measurement": f5Hours,
 		"cuts": cuts, "decision": msg,
