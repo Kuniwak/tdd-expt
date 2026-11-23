@@ -167,22 +167,45 @@ func (c Caps) Reached(k int, spent Cost) bool {
 
 // TokCap returns B^tok_k in dollars, scaled.
 func (c Caps) TokCap(k int) float64 {
+	return stageFactor(k) * c.ordinaryTokCap(k)
+}
+
+// TimeCap returns B^time_k, scaled.
+func (c Caps) TimeCap(k int) time.Duration {
+	return time.Duration(stageFactor(k) * float64(c.ordinaryTimeCap(k)))
+}
+
+// stageFactor returns how many times the cap of the ordinary rule B^m_k is
+// at stage k.
+func stageFactor(int) float64 {
+	return 1
+}
+
+// ordinaryTokCap returns the cap of the ordinary rule in dollars, scaled.
+func (c Caps) ordinaryTokCap(k int) float64 {
 	if k == 1 {
 		return c.scale() * ordinaryMultiplier * c.Stage1.Tok
 	}
 	return c.scale() * c.Tok.Cap(k)
 }
 
-// TimeCap returns B^time_k, scaled.
-func (c Caps) TimeCap(k int) time.Duration {
+// ordinaryTimeCap returns the cap of the ordinary rule, scaled.
+func (c Caps) ordinaryTimeCap(k int) time.Duration {
 	if k == 1 {
 		return time.Duration(c.scale() * ordinaryMultiplier * float64(c.Stage1.Time))
 	}
 	return time.Duration(c.scale() * c.Time.Cap(k) * float64(time.Second))
 }
 
+// reachedOrdinary reports whether the per-stage cost at stage k has reached
+// the cap of the ordinary rule, which the calibration predicts truncations
+// with (formal-plan.md 1.11, step 4).
+func (c Caps) reachedOrdinary(k int, spent Cost) bool {
+	return spent.Tok >= c.ordinaryTokCap(k) || spent.Time >= c.ordinaryTimeCap(k)
+}
+
 // TruncationRate returns the share of trials, given by their per-stage costs,
-// that the caps would truncate at some stage.
+// that the caps of the ordinary rule would truncate at some stage.
 func TruncationRate(c Caps, trials []map[int]Cost) float64 {
 	if len(trials) == 0 {
 		return 0
@@ -190,7 +213,7 @@ func TruncationRate(c Caps, trials []map[int]Cost) float64 {
 	n := 0
 	for _, t := range trials {
 		for k, spent := range t {
-			if c.Reached(k, spent) {
+			if c.reachedOrdinary(k, spent) {
 				n++
 				break
 			}
