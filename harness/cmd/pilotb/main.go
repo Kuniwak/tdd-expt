@@ -1,6 +1,7 @@
 // Command pilotb prints the main quantity of every trial of pilot b and the
 // decision of docs/pilot-b-plan.md 8 (DR-104, G57): R against X and R
-// against A on the token sums of stages 12 to 20, with the same comparison
+// against A on the token sums of stages 12 to 20 (13 to 20 when the trials
+// merged pairs of stages, 8.4), with the same comparison
 // on the time sums next to it (not used for the decision). Pilot b has no
 // groups, so its values may be seen.
 //
@@ -26,7 +27,16 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Println("style\ttok_12_20\tminutes_12_20\ttok_11_20\tminutes_11_20\ttruncated_at\tmissing")
+	// The merged stages of docs/pilot-b-plan.md 8.4 count from stage 13.
+	from := pilotb.FirstCounted
+	for _, ts := range by {
+		for _, t := range ts {
+			if t.Merged {
+				from = pilotb.FirstCountedMerged
+			}
+		}
+	}
+	fmt.Printf("style\ttok_%d_20\tminutes_%d_20\ttok_11_20\tminutes_11_20\ttruncated_at\tmissing\n", from, from)
 	for _, name := range []string{"R", "X", "A"} {
 		for _, t := range by[name] {
 			fmt.Printf("%s\t%g\t%g\t%g\t%g\t%d\t%v\n", name, t.Tok, t.Time, t.Tok11, t.Time11, t.TruncatedStage, t.Missing)

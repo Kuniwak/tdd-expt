@@ -237,3 +237,30 @@ func TestReadRuns_shouldSkipBlankLinesAndReadEveryLine(t *testing.T) {
 		t.Errorf("want two X and one A, got %v, %v", by, err)
 	}
 }
+
+func TestReadRuns_shouldCountFrom13WhenTheTrialsMergedStages(t *testing.T) {
+	// setup: one merged trial (start.json says so) and one that is not
+	dir := t.TempDir()
+	write := func(p, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("done.txt", "1 R attempt1\n1 X attempt1\n")
+	write("rep1/R/attempt1/summary.json", `{"summary":{"Outcome":0,"Stage":19,"PerStage":{"11":{"Tok":5},"13":{"Tok":2}}}}`)
+	write("rep1/R/attempt1/start.json", `{"first_stage":11,"merged":true}`)
+	write("rep1/X/attempt1/summary.json", `{"summary":{"Outcome":0,"Stage":20,"PerStage":{"11":{"Tok":5},"12":{"Tok":3}}}}`)
+	write("rep1/X/attempt1/start.json", `{"first_stage":11}`)
+
+	// execute
+	by, err := pilotb.ReadRuns(dir)
+
+	// assert
+	if err != nil || len(by["R"]) != 1 || by["R"][0].Tok != 2 || !by["R"][0].Merged || by["X"][0].Tok != 3 || by["X"][0].Merged {
+		t.Errorf("got %+v (%v)", by, err)
+	}
+}

@@ -1,6 +1,7 @@
 // Package pilotb computes the main quantity and the decision of pilot b
 // (docs/pilot-b-plan.md 5 and 8, DR-104, assumption G57): per trial, the sum
-// of the per-stage token costs of stages 12 to 20; per pair of styles (R
+// of the per-stage token costs of stages 12 to 20 (13 to 20 with the merged
+// stages of 8.4, merge.go); per pair of styles (R
 // against X, R against A), whether the ratio of the medians is 1.2 or more
 // and the ranges of the five trials do not overlap.
 package pilotb
@@ -41,11 +42,31 @@ type Trial struct {
 	TruncatedStage int
 	// Missing is set for a trial recorded in missing.txt.
 	Missing bool
+	// Merged is set for a trial that merged pairs of stages (8.4,
+	// MergedScorer); its stages are named by the first of each pair.
+	Merged bool
+	// firstCounted is the first stage of the main quantity: FirstCounted,
+	// or FirstCountedMerged for a merged trial; 0 is FirstCounted.
+	firstCounted int
+}
+
+// counted returns the first stage of the main quantity of the trial.
+func (t Trial) counted() int {
+	if t.firstCounted == 0 {
+		return FirstCounted
+	}
+	return t.firstCounted
 }
 
 // FromSummary reads a trial from its summary.
 func FromSummary(s trial.Summary) Trial {
-	var t Trial
+	return FromSummaryFrom(s, FirstCounted)
+}
+
+// FromSummaryFrom reads a trial whose main quantity sums the stages from
+// first to LastStage: FirstCounted, or FirstCountedMerged for merged stages.
+func FromSummaryFrom(s trial.Summary, first int) Trial {
+	t := Trial{firstCounted: first, Merged: first == FirstCountedMerged}
 	if s.Outcome == trial.TruncatedAt {
 		t.Truncated, t.TruncatedStage = true, s.Stage
 	}
@@ -56,7 +77,7 @@ func FromSummary(s trial.Summary) Trial {
 		min := c.Time.Minutes()
 		t.Tok11 += c.Tok
 		t.Time11 += min
-		if k >= FirstCounted {
+		if k >= first {
 			t.Tok += c.Tok
 			t.Time += min
 		}
@@ -73,8 +94,9 @@ var (
 	Minutes Metric = func(t Trial) float64 { return t.Time }
 )
 
-// unobserved reports whether the trial was truncated before stage 12.
-func unobserved(t Trial) bool { return t.Truncated && t.TruncatedStage <= takeover }
+// unobserved reports whether the trial was truncated before the first stage
+// of its main quantity.
+func unobserved(t Trial) bool { return t.Truncated && t.TruncatedStage < t.counted() }
 
 // Costlier reports whether a ranks strictly above b (8.2): a truncated
 // trial ranks above every trial that was not; of two truncated trials the
@@ -204,7 +226,11 @@ func ReadRuns(dir string) (map[string][]Trial, error) {
 		if err := json.Unmarshal(b, &s); err != nil {
 			return err
 		}
-		by[f[1]] = append(by[f[1]], FromSummary(s.Summary))
+		first, err := firstCountedOf(filepath.Join(dir, "rep"+f[0], f[1], f[2], "start.json"))
+		if err != nil {
+			return err
+		}
+		by[f[1]] = append(by[f[1]], FromSummaryFrom(s.Summary, first))
 		return nil
 	})
 	if err != nil {
@@ -218,6 +244,28 @@ func ReadRuns(dir string) (map[string][]Trial, error) {
 		return nil
 	})
 	return by, err
+}
+
+// firstCountedOf reads whether the trial merged stages from its start.json
+// (written by runtrial); a trial without one did not.
+func firstCountedOf(path string) (int, error) {
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return FirstCounted, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var st struct {
+		Merged bool `json:"merged"`
+	}
+	if err := json.Unmarshal(b, &st); err != nil {
+		return 0, err
+	}
+	if st.Merged {
+		return FirstCountedMerged, nil
+	}
+	return FirstCounted, nil
 }
 
 // eachLine calls fn with the fields of each non-empty line; a missing file
