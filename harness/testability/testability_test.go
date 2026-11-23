@@ -29,6 +29,14 @@ func TestBranches_shouldMergeRunsOntoTheBaseline(t *testing.T) {
 	}
 }
 
+func TestBranches_shouldCountOnlyPathsTakenAtLeastOnce(t *testing.T) {
+	base := map[string]testability.FileCoverage{"x.ts": {B: map[string][]int{"0": {0, 0, 0}}}}
+	runs := []map[string]testability.FileCoverage{{"x.ts": {B: map[string][]int{"0": {5, 0, 0}}}}}
+	if covered, total := testability.Branches(base, runs); covered != 1 || total != 3 {
+		t.Errorf("want 1 of 3, got %d of %d", covered, total)
+	}
+}
+
 func TestStatements_shouldMergeRunsOntoTheBaseline(t *testing.T) {
 	// setup: a.ts has 3 statements, b.ts (never loaded) 2
 	base := map[string]testability.FileCoverage{"a.ts": {S: map[string]int{"0": 0, "1": 0, "2": 0}}, "b.ts": {S: map[string]int{"0": 0, "1": 0}}}
