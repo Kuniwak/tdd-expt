@@ -94,3 +94,20 @@ func TestCollect_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
 		t.Errorf("want an error naming pair 4 attempt1 only, got %v", err)
 	}
 }
+
+func TestMentionLine_shouldGiveOnlyTheCountUnlessAskedForTheTrials(t *testing.T) {
+	// setup: during the pilot only the count is looked at; the trials are
+	// read after the decision and the parameters (G25; independent audit)
+	r := pooled{mentions: 2, mentionTrials: []string{"pair1/attempt1", "pair3/attempt2"}}
+
+	// execute
+	count, list := mentionLine(r, false), mentionLine(r, true)
+
+	// assert
+	if strings.Contains(count, "pair1") || !strings.Contains(count, "2") {
+		t.Errorf("got %q", count)
+	}
+	if !strings.Contains(list, "pair1/attempt1") || !strings.Contains(list, "pair3/attempt2") {
+		t.Errorf("got %q", list)
+	}
+}

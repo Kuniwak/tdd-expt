@@ -23,6 +23,8 @@
 - 試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数（`-group`）を表示しない。
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
 - 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`stage-end-restore.txt`、`residual.tsv`、`summary.json`、`compliance.json`、`compliance-secondary.json`、`subject-tests.jsonl`、`overfit.tsv`、`overfit-matches.tsv`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`cmd/missing`、`framework-survey.mjs`）を使う。
+- 試行のディレクトリ（`runs/pilot/pair*/attempt*/` とその下）を、時刻や大きさが出る形（`ls -l`、`ls -t`、`du`、`stat`、`find -ls` など）で列挙しない。T と C の更新時刻や大きさの違いから、試行の長さやコードの量が群ごとに分かるためである。件数を確かめるときは `ls -d ... | wc -l` のように数だけを出す。
+- 記録の仕組みに言及した試行を読むこと（G25）は、予備実験の判定（`cmd/delta`）とパラメータの決定（上限、組の数、MDE）の後に回す。予備実験の間は、`cmd/observe` の件数だけを見る（`cmd/observe` は既定で件数だけを出す。試行の名前は、判定とパラメータの決定の後に `-list-mentions` で出す）。
 破れたら `docs/blinding-log.md` に記録する。
 
 ## 実行

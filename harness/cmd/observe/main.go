@@ -4,12 +4,13 @@
 // machinery, denied npm fetches, snapshot hook times, interventions, usage
 // limits, the time of one call of parse, and the peak work directory. It
 // prints no group labels and no costs.
-// Usage: observe <runs dir>
+// Usage: observe [-list-mentions] <runs dir>
 package main
 
 import (
 	"bufio"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,7 +46,9 @@ type event struct {
 }
 
 func main() {
-	runs := os.Args[1]
+	listMentions := flag.Bool("list-mentions", false, "also name the trials mentioning the recording machinery (only after the pilot's decision and parameters, G25)")
+	flag.Parse()
+	runs := flag.Arg(0)
 	f, err := os.Open(filepath.Join(runs, "done.txt"))
 	if err != nil {
 		fail(err)
@@ -59,7 +62,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	contexts, compactions, mentions, trials, mentionTrials, o := r.contexts, r.compactions, r.mentions, r.trials, r.mentionTrials, r.o
+	contexts, compactions, trials, o := r.contexts, r.compactions, r.trials, r.o
 	sort.Slice(contexts, func(i, j int) bool { return contexts[i] < contexts[j] })
 	q := func(p float64) int64 {
 		if len(contexts) == 0 {
@@ -70,8 +73,20 @@ func main() {
 	fmt.Printf("trials %d, turns %d\n", trials, len(contexts))
 	fmt.Printf("largest input of one API call per turn (tokens): median %d, 90%% %d, max %d\n", q(0.5), q(0.9), q(1))
 	fmt.Printf("automatic compactions: %d\n", compactions)
-	fmt.Printf("trials mentioning the recording machinery: %d %v\n", mentions, mentionTrials)
+	fmt.Println(mentionLine(r, *listMentions))
 	o.print()
+}
+
+// mentionLine reports the trials mentioning the recording machinery: their
+// count, and their names (pair and attempt, no group) only when list is set.
+// During the pilot only the count is looked at; the trials are read after
+// the decision and the parameters (G25, the runbook's blinding rules).
+func mentionLine(r pooled, list bool) string {
+	line := fmt.Sprintf("trials mentioning the recording machinery: %d", r.mentions)
+	if list {
+		line += fmt.Sprintf(" %v", r.mentionTrials)
+	}
+	return line
 }
 
 // pooled is what observe reads from the records, pooled over both groups.
