@@ -38,19 +38,40 @@ func TestWriteSynthetic_shouldLeaveStage1ToFinish(t *testing.T) {
 	}
 }
 
-func TestWriteSynthetic_shouldTruncateTheFirstTurnOfEveryLaterStage(t *testing.T) {
-	// setup: a turn of a cent and a second, less than any real turn
-	spent := cost.Cost{Tok: 0.01, Time: time.Second}
+func TestWriteSynthetic_shouldTruncateTheFirstTurnOfEveryLaterStageAtTheTokenCap(t *testing.T) {
+	// setup: the first API call of a turn, far less than any real one (a
+	// hundred input tokens at the Opus 5.5 price)
+	tok := cost.Tokens{Input: 100}.Cost(cost.Opus55)
 	for _, cut := range []stage.Cut{stage.NoCut, stage.CutTypeScript, stage.CutTypeScriptAndJSDuck} {
 		c := synthetic(t)
 		c.Plan = stage.PlanOf(cut)
 		for _, k := range c.Plan.Stages()[1:] {
 			// execute
-			got := c.Reached(k, spent)
+			got := tok >= c.TokCap(k)
 
 			// assert
 			if !got {
-				t.Errorf("cut %v, stage %d: want the turn truncated, got the caps %v dollars and %v", cut, k, c.TokCap(k), c.TimeCap(k))
+				t.Errorf("cut %v, stage %d: want the turn stopped at the token cap, got the cap %v dollars", cut, k, c.TokCap(k))
+			}
+		}
+	}
+}
+
+func TestWriteSynthetic_shouldLeaveTheTurnTimeToTheTokenCap(t *testing.T) {
+	// setup: Claude Code starts and makes its first API call well within
+	// ten minutes, even after a few of its own retries; a turn stopped at
+	// the time cap before it starts has no session and is a harness fault
+	spent := 10 * time.Minute
+	for _, cut := range []stage.Cut{stage.NoCut, stage.CutTypeScript, stage.CutTypeScriptAndJSDuck} {
+		c := synthetic(t)
+		c.Plan = stage.PlanOf(cut)
+		for _, k := range c.Plan.Stages()[1:] {
+			// execute
+			got := c.TimeCap(k)
+
+			// assert
+			if got < time.Hour || c.Reached(k, cost.Cost{Time: spent}) {
+				t.Errorf("cut %v, stage %d: want a time cap of an hour or more, got %v", cut, k, got)
 			}
 		}
 	}

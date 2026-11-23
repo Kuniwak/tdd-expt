@@ -58,3 +58,46 @@ func TestClassify_shouldTakeATruncationWhileResendingForTheAgentSide(t *testing.
 		t.Errorf("want the agent side, truncated while resending, got %v, %q", got, reason)
 	}
 }
+
+func TestClassify_shouldNameATruncationAtATurnStoppedAtTheTokenCap(t *testing.T) {
+	// setup: the last turn was stopped in its middle at the token cap
+	// (formal-plan.md 1.11), the main experiment's path that the check
+	// before the freeze runs (G107, G114)
+	dir := t.TempDir()
+	summary := `{"summary":{"Outcome":1},"error":""}`
+	turns := `{"Stage":1,"Turn":{"Completed":true}}` + "\n" + `{"Stage":2,"Turn":{"TokenCapped":true}}` + "\n"
+	for name, body := range map[string]string{"summary.json": summary, "turns.jsonl": turns} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// execute
+	got, reason := fault.Classify(dir)
+
+	// assert
+	if got != fault.AgentSide || reason != "truncated at a turn stopped at the token cap" {
+		t.Errorf("want the agent side, at the token cap, got %v, %q", got, reason)
+	}
+}
+
+func TestClassify_shouldNotNameTheTokenCapForATruncationAfterTheTurn(t *testing.T) {
+	// setup: an earlier turn was stopped at the token cap, but the trial
+	// was truncated after its last turn, which was not
+	dir := t.TempDir()
+	summary := `{"summary":{"Outcome":1},"error":""}`
+	turns := `{"Stage":2,"Turn":{"TokenCapped":true}}` + "\n" + `{"Stage":3,"Turn":{"Completed":true}}` + "\n"
+	for name, body := range map[string]string{"summary.json": summary, "turns.jsonl": turns} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// execute
+	got, reason := fault.Classify(dir)
+
+	// assert
+	if got != fault.AgentSide || reason != "truncated" {
+		t.Errorf("want the agent side, truncated, got %v, %q", got, reason)
+	}
+}

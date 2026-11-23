@@ -15,8 +15,9 @@
 // -stage-plan (after a cut of formal-plan.md 3.4) the table lists the
 // plan's stages numbered in the order they run, the k of the analysis, with
 // the caps the trials of the plan run under (cost.Caps.Plan). -synthetic
-// prints caps that truncate a trial at its first turn of stage 2, for the
-// check of the main experiment's path with a real agent before the freeze.
+// prints caps that stop a trial at the token cap in its first turn of stage
+// 2, for the check of the main experiment's path with a real agent before
+// the freeze.
 package main
 
 import (
@@ -44,7 +45,7 @@ func main() {
 	capsFile := flag.String("caps", "", "with -table: caps.json to print instead of computing the caps")
 	n := flag.Int("n", stage.Count, "with -table: the last stage")
 	planFile := flag.String("stage-plan", "", "with -table: the plan of stages (stage-plan.txt of cmd/paircount) instead of -n")
-	synthetic := flag.Bool("synthetic", false, "print synthetic caps instead, for the check of the main experiment's path before the freeze (pilot-runbook.md): stage 1 at 100 dollars and 10 hours, every later stage at almost nothing, so that a trial is truncated at its first turn of stage 2. Takes no other flag")
+	synthetic := flag.Bool("synthetic", false, "print synthetic caps instead, for the check of the main experiment's path before the freeze (pilot-runbook.md): stage 1 at 100 dollars and 10 hours, every later stage at a thousandth of a cent and an hour or more, so that a trial is stopped at the token cap in its first turn of stage 2. Takes no other flag")
 	flag.Parse()
 	if *synthetic {
 		if flag.NFlag() != 1 || flag.NArg() != 0 {

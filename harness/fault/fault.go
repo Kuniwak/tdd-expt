@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
@@ -51,9 +52,27 @@ func Classify(dir string) (Class, string) {
 		if s.Summary.TruncatedAtError {
 			return AgentSide, "truncated while resending a turn that ended with an error"
 		}
+		if lastTurnTokenCapped(dir) {
+			return AgentSide, "truncated at a turn stopped at the token cap"
+		}
 		return AgentSide, "truncated"
 	}
 	return None, "completed"
+}
+
+// lastTurnTokenCapped reports whether the last turn of turns.jsonl was
+// stopped in its middle at the token cap (formal-plan.md 1.11), which names
+// the main experiment's path without the group or a value (G114).
+func lastTurnTokenCapped(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, "turns.jsonl"))
+	if err != nil {
+		return false
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	var e struct {
+		Turn struct{ TokenCapped bool }
+	}
+	return json.Unmarshal([]byte(lines[len(lines)-1]), &e) == nil && e.Turn.TokenCapped
 }
 
 // MaxRedos is how many times a pair is redone after harness-side faults;
