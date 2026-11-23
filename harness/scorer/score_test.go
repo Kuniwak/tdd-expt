@@ -76,7 +76,7 @@ func TestScore(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			// execute
-			got, _, err := scorer.Score(unionCases(), 3, protocol.PerTurn, impl(tc.decide), rejectsSemicolons)
+			got, _, err := scorer.Score(unionCases(), 3, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), impl(tc.decide), rejectsSemicolons)
 
 			// assert
 			if err != nil {
@@ -101,7 +101,7 @@ func TestScore_shouldStopAtTheFirstTimeout(t *testing.T) {
 	}
 
 	// execute
-	got, records, err := scorer.Score(cases, 3, protocol.PerTurn, impl(decide), rejectsSemicolons)
+	got, records, err := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), impl(decide), rejectsSemicolons)
 
 	// assert
 	if err != nil {
@@ -125,7 +125,7 @@ func TestScore_shouldShrinkTheShortestWrongInput(t *testing.T) {
 	acceptAll := impl(func(string) scorer.Outcome { return scorer.Accepted })
 
 	// execute
-	got, _, err := scorer.Score(cases, 3, protocol.PerTurn, acceptAll, judge)
+	got, _, err := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), acceptAll, judge)
 
 	// assert
 	if err != nil {
@@ -147,7 +147,7 @@ func TestScore_perTurnShrinkingShouldKeepTheStagesElement(t *testing.T) {
 			rejectAll := impl(func(string) scorer.Outcome { return scorer.Rejected })
 
 			// execute
-			got, _, err := scorer.Score(cases, k, protocol.PerTurn, rejectAll, rejectsSemicolons)
+			got, _, err := scorer.Score(cases, k, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), rejectAll, rejectsSemicolons)
 
 			// assert
 			if err != nil {

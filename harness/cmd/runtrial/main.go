@@ -418,11 +418,12 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 		r.remember(k, result)
 		return result, writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"recheck": true, "result": result})
 	}
-	stored, err := r.samples.Get(sample.Key{Pair: r.pair, Stage: k, N: n}, scope, asks)
+	key := sample.Key{Pair: r.pair, Stage: k, N: n}
+	stored, err := r.samples.Get(key, scope, asks)
 	if err != nil {
 		return protocol.Result{}, err
 	}
-	result, records, err := scorer.Score(stored.Cases, k, scope, p.Call, asks.Judge)
+	result, records, err := scorer.Score(stored.Cases, k, scope, key.PickRand(), p.Call, asks.Judge)
 	if err == nil {
 		r.remember(k, result)
 	}
