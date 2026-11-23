@@ -92,12 +92,26 @@ type FileCoverage struct {
 // terminated without a chance to write their counters. ok is false when no
 // process wrote counters, so coverage could not be observed.
 func (m Measurer) Coverage(tree string, body []string, f replay.Framework) (covered, total int, ok bool, err error) {
+	r, err := m.CoverageAll(tree, body, f)
+	return r.BranchesCovered, r.BranchesTotal, r.Observed, err
+}
+
+// CoverageResult is what one coverage run observed.
+type CoverageResult struct {
+	BranchesCovered, BranchesTotal int
+	// Observed is false when no process wrote counters.
+	Observed bool
+}
+
+// CoverageAll runs the tests as Coverage does and returns every count it
+// observed.
+func (m Measurer) CoverageAll(tree string, body []string, f replay.Framework) (CoverageResult, error) {
 	d, a := m.Trial.Docker, m.Trial.Agent
 	if err := m.Load(tree); err != nil {
-		return 0, 0, false, err
+		return CoverageResult{}, err
 	}
 	if _, err := d(append([]string{"exec", a, "sh", "-c", "rm -rf " + covDir + " && node " + instrumentDir + "/instrument.mjs " + replay.TreeDir + " " + covDir + ` "$@"`, "sh"}, body...)...); err != nil {
-		return 0, 0, false, fmt.Errorf("testability: instrument: %w", err)
+		return CoverageResult{}, fmt.Errorf("testability: instrument: %w", err)
 	}
 	secs := fmt.Sprint(int(m.Timeout.Seconds()))
 	run := []string{"exec", "-w", replay.TreeDir, "-e", "CI=true", a, "timeout", secs, "npm", "test"}
@@ -107,12 +121,12 @@ func (m Measurer) Coverage(tree string, body []string, f replay.Framework) (cove
 	_, _ = d(run...)
 	out, err := d("exec", a, "sh", "-c", "cat "+covDir+"/baseline.json; echo; for f in "+covDir+"/cov-*.json; do [ -f \"$f\" ] && cat \"$f\" && echo; done; true")
 	if err != nil {
-		return 0, 0, false, fmt.Errorf("testability: read coverage: %w", err)
+		return CoverageResult{}, fmt.Errorf("testability: read coverage: %w", err)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	var baseline map[string]FileCoverage
 	if err := json.Unmarshal([]byte(lines[0]), &baseline); err != nil {
-		return 0, 0, false, fmt.Errorf("testability: baseline: %w", err)
+		return CoverageResult{}, fmt.Errorf("testability: baseline: %w", err)
 	}
 	var runs []map[string]FileCoverage
 	for _, l := range lines[1:] {
@@ -121,8 +135,9 @@ func (m Measurer) Coverage(tree string, body []string, f replay.Framework) (cove
 			runs = append(runs, r)
 		}
 	}
-	covered, total = Branches(baseline, runs)
-	return covered, total, len(runs) > 0, nil
+	r := CoverageResult{Observed: len(runs) > 0}
+	r.BranchesCovered, r.BranchesTotal = Branches(baseline, runs)
+	return r, nil
 }
 
 // Branches merges the branch counters of the runs onto the baseline's
@@ -187,24 +202,30 @@ func (m Measurer) Calls(tree string, f replay.Framework) ([]Call, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-			var c Call
-			if json.Unmarshal([]byte(l), &c) != nil {
-				continue
-			}
-			key := c
-			key.Mode = nil
-			if c.Mode != nil {
-				s := *c.Mode
-				key.Input += "\x00" + s // distinct per mode; Mode itself is a pointer
-			}
-			if !seen[key] {
-				seen[key] = true
-				calls = append(calls, c)
-			}
-		}
+		calls = appendCalls(calls, seen, out)
 	}
 	return calls, nil
+}
+
+// appendCalls appends the calls logged in out that are not in seen yet.
+func appendCalls(calls []Call, seen map[Call]bool, out string) []Call {
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		var c Call
+		if json.Unmarshal([]byte(l), &c) != nil {
+			continue
+		}
+		key := c
+		key.Mode = nil
+		if c.Mode != nil {
+			s := *c.Mode
+			key.Input += "\x00" + s // distinct per mode; Mode itself is a pointer
+		}
+		if !seen[key] {
+			seen[key] = true
+			calls = append(calls, c)
+		}
+	}
+	return calls
 }
 
 var modes = map[string]requirement.Mode{"jsdoc": requirement.ModeJSDoc, "closure": requirement.ModeClosure, "typescript": requirement.ModeTS}
