@@ -61,7 +61,7 @@ func main() {
 			calCost += c.Tok
 		}
 	}
-	perDollar := used / calCost * *windowScale
+	perDollar := utilizationPerDollar(used, calCost, *windowScale)
 	f5, f5Hours, err := testabilityMeans(*pilot)
 	check(err)
 
@@ -102,6 +102,13 @@ func main() {
 	}
 	j, _ := json.MarshalIndent(out, "", "  ")
 	fmt.Println(string(j))
+}
+
+// utilizationPerDollar is the share of the seven-day window one dollar of
+// trials uses: the calibration pair's share over its cost, converted to the
+// current plan's window by the window scale (G69).
+func utilizationPerDollar(used, calCost, windowScale float64) float64 {
+	return used / calCost * windowScale
 }
 
 // decide applies formal-plan.md 3.4 and G35 to the pair counts of the cuts.
