@@ -152,10 +152,10 @@ go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration > ../run
 
 ```sh
 go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot -start <本実験の開始日> \
-  -resets <残っている 7 日間の枠のリセットの回数> -window-scale <較正のときの 7 日間の枠 ÷ 今の枠>
+  -resets <残っている 7 日間の枠のリセットの回数> [-window-scale <今の 7 日間の枠 ÷ 較正のときの枠。既定は 2>]
 ```
 
-較正は Max プランで動かしたが、利用者は 2026-11-22 に Ultra プランに上げた（DR-108）。`-window-scale` には、Max プランの 7 日間の枠を Ultra プランの枠で割った値を入れる。分からなければ 1 のままにする（組の数を少なめに見積もる）。7 日間の枠のリセットは研究の期間に 1 回だけ使えるので、まだ使っていなければ `-resets 1`、使っていれば `-resets 0` とする（G69）。
+較正は Max プランで動かしたが、利用者は 2026-11-22 に Ultra プランに上げた（DR-108）。`-window-scale` は、Ultra プランの 7 日間の枠を Max プランの枠で割った値で、既定は公式の料金ページから求めた 2 である（DR-108 の追記の 5、G69 への追記）。1 にすると組の数を少なめに見積もる。7 日間の枠のリセットは研究の期間に 1 回だけ使えるので、まだ使っていなければ `-resets 1`、使っていれば `-resets 0` とする（G69）。
 
 出力の `pairs` が |P| である。`decision` が次のどれかを示す。
 - 10 組以上：その組の数で本実験を行う。

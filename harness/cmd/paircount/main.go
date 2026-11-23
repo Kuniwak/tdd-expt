@@ -38,7 +38,7 @@ func main() {
 	deadline := flag.String("deadline", "2026-12-21", "the study's deadline: one month from its start on 2026-11-21 (G35)")
 	fDays := flag.Float64("f-days", 3, "days kept for the testability measurement after the trials (G26)")
 	resets := flag.Float64("resets", 1, "resets of the seven-day window still available to the main experiment (DR-108: one in the study)")
-	windowScale := flag.Float64("window-scale", 1, "the plan's seven-day window at calibration over the current one (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
+	windowScale := flag.Float64("window-scale", defaultWindowScale, "the current plan's seven-day window over the one at calibration (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
 	flag.Parse()
 
 	var caps cost.Caps
@@ -104,11 +104,16 @@ func main() {
 	fmt.Println(string(j))
 }
 
+// defaultWindowScale is the Ultra plan's seven-day window over the Max
+// plan's: the pricing page gives Ultra "10x Pro usage every week" and Max
+// "5x Pro usage every 5 hours and every week" (DR-108 addendum 5, G69).
+const defaultWindowScale = 2
+
 // utilizationPerDollar is the share of the seven-day window one dollar of
 // trials uses: the calibration pair's share over its cost, converted to the
 // current plan's window by the window scale (G69).
 func utilizationPerDollar(used, calCost, windowScale float64) float64 {
-	return used / calCost * windowScale
+	return used / calCost / windowScale
 }
 
 // decide applies formal-plan.md 3.4 and G35 to the pair counts of the cuts.

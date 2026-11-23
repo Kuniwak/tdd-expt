@@ -27,3 +27,20 @@ func TestStagesUnderCaps_shouldCountTheStagesAfterACut(t *testing.T) {
 		t.Errorf("got %d stages, want %d", got, len(cut))
 	}
 }
+
+func TestUtilizationPerDollar_shouldShrinkWithALargerCurrentWindow(t *testing.T) {
+	// setup: a calibration pair of 10 dollars used 20% of the Max window;
+	// the Ultra window is twice as large (DR-108 addendum 5).
+	got := utilizationPerDollar(0.2, 10, 2)
+
+	// assert
+	if math.Abs(got-0.01) > 1e-12 {
+		t.Errorf("want 1%% of the window per dollar, got %v", got)
+	}
+}
+
+func TestWindowScaleDefault_shouldBeTheUltraOverMaxRatio(t *testing.T) {
+	if defaultWindowScale != 2 {
+		t.Errorf("want 2 (Ultra 10x Pro over Max 5x Pro), got %v", defaultWindowScale)
+	}
+}
