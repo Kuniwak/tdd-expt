@@ -16,7 +16,7 @@
 
 - **DR-114 の決定 3 と 4**（3 回目の独立した監査の問い）の反映（細部は G87）：
   - Q1：遵守の内訳のうち、依頼の出来事と反例の出来事の test-first 率、窓の中の red の割合、毎回すべてのテストを実行した割合を実装した（`compliance`、`cmd/compliance`、`cmd/replay`、`analysis/compliance.R`）。
-  - Q3：予備実験 b で差が見えなかったときに題材を強める案（2 段階を 1 段階にまとめる）の細部を `pilot-b-plan.md` 8.4 節に書いた。凍結の後でもコードを変えずに動かせるように、`runtrial -merge`、`trial.Config.Next`、`pilotb` のまとめた段階、`pilot-b.sh` の `PILOT_B_MERGE` を足した。
+  - Q3：予備実験 b で差が見えなかったときに題材を強める案（2 段階を 1 段階にまとめる）の細部を `pilot-b-plan.md` 8.4 節に書いた。凍結の後でもコードを変えずに動かせるように、`runtrial -merge`、`trial.Config.Next`、`pilotb` のまとめた段階、`pilot-b.sh` の `PILOT_B_MERGE` を足した。この分岐は DR-115 の決定 3 で取り下げ、手順から外した（仕組みはコードに残る）。
   - Q4：組の数で既定と違う値を使えるのを、外的な事実の訂正に限った（計画 3.4、runbook、`freeze-procedure.md`）。
   - Q5：予備実験の間も `backup-runs.sh` で Drive に保存し、Drive のアーカイブは開かずダウンロードもしないことを、runbook の許可リストに書いた。
   - Q6：計画 2.7 の λ の解析を作った（`analysis/lambda.R`、`run_lambda.R`、`check_lambda.R`）。追加の実験には、モデルの指定とモデルごとの料金表での値付けをハーネスに足す必要がある。
@@ -32,7 +32,7 @@
    3. 連続 10 試行の試運転と、その記録での試行の後のツール（最後は `runs/shakedown/batch11`）。`cmd/replay`、`cmd/reading`、`scripts/read-ranges.jq`、`run_reading.R ... pooled` を含む（3 回目の独立した監査の後に足した）。
    4. 自動要約の出来事の形の確認と、そのフィクスチャ（runbook の「自動要約の出来事の形の確認」。3 回目の独立した監査の後に足した）。
    5. 段階を削った列を、本物のエージェントで 1 試行だけ動かすこと（`-phase pilot-b`、段階 32→42→43。runbook の「段階を削った列の実物の試行」）。
-   6. 予備実験 b（DR-104。`runs/pilot-b/` はまだない）とその判定。差が見えなければ、判定の日に `cmd/paircount -deadline-test` で題材を強くする案を試すかを決める（`pilot-b-plan.md` 8.4 節）。
+   6. 予備実験 b（DR-104。`runs/pilot-b/` はまだない）とその判定。差が見えなくても、今の題材のまま進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
 4. **凍結**（`freeze-procedure.md` 4 章）。
 
 ## 実装
