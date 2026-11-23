@@ -607,7 +607,7 @@ DR-114 の反映で変えたパッケージを、これまでと同じ方法（`
 この対応で変えたのは、`scripts/backup-runs.sh`（動いている試行の attempt を外し、`find`、`stat`、`tar` の標準エラーを数だけにする）と、そのテスト（`backup/script_test.go`）と文書だけである。Go のパッケージの本体は変えていないので、gremlins では測っていない。
 `scripts/backup-runs.sh` は gremlins の対象外で、偽の `gog` と合成の記録で動かす `backup/script_test.go` で確かめた。`pairs.sh`、`pilot-b.sh`、`measure42.sh` の 3 つの形の、動いている試行と終わった試行、やり直した前の attempt、欠測の組、読めないファイルとディレクトリ（消えるファイルの代わり）を持つ記録で、パスが出ないこと、保存が最後まで続くこと、終わった attempt が入り動いている attempt が入らないこと、試行が終わった後の保存で入ること、エラーのあった単位が次の保存で送り直されることを確かめた。macOS の `/bin/bash`（3.2）でも通した。
 
-## DR-115 の反映の後の測定（2026-11-24）
+## DR-115 の反映の後の測定（2026-11-23）
 
 テストのしやすさの見積もりを固定のエージェントの上限にした（`cmd/paircount`）後、そして送り直しの前の待ちを待ちの予算に移した（`trial`、`cost`、`cmd/runtrial`）後に、変えた 4 つのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ動かした。測った版は 9efd99f（`git archive` で書き出した木）である。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。
 
@@ -623,7 +623,7 @@ DR-114 の反映で変えたパッケージを、これまでと同じ方法（`
 - cmd/runtrial は `waitBudget` を足した。覆わない 86 件は、前と同じくコンテナと Claude Code の起動である。
 - cmd/paircount は、`main` を子プロセスで動かすテスト（`estimate_test.go`）を足したので、`main` の中の変異も覆われ、覆わない変異は 45 件から 3 件に減った。
 
-## 5 回目の独立した監査の対応の後（2026-11-24、G105〜G109）
+## 5 回目の独立した監査の対応の後（2026-11-23、G105〜G109）
 
 `cmd/paircount -deadline-test` の判定の文を DR-115 の決定 3 に合わせ（`deadlineVerdict`）、`cmd/caps` に合成の上限を出す `-synthetic` を足した後に、変えた 2 つのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ動かした。測った版は fd0ec31（`git archive` で書き出した木）である。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。
 
@@ -635,7 +635,7 @@ DR-114 の反映で変えたパッケージを、これまでと同じ方法（`
 - cmd/caps の覆わない 12 件は、すべて `main` の中（引数の扱い、`-synthetic` とほかの引数の組み合わせの検査、表と JSON の分かれ道）である。`-synthetic` の出力は `syntheticCaps` と `writeSynthetic` のテストで覆い、`main` の分かれ道は `go run ./cmd/caps -synthetic`（JSON が出る）と `-synthetic -n 3`（止まる）を動かし、出した `caps.json` と全段階の `stage-plan.txt` を `runtrial -phase main` が読めること（記録のディレクトリがあるという後のエラーで止まること）で確かめた。
 - cmd/paircount は、足した `deadlineVerdict` の変異をすべて殺した。覆わない 3 件は、前の測定と同じく `-deadline-test` と `-caps`、`-pilot`、`-write-stage-plan` の組み合わせの検査である。
 
-## DR-116 の反映の後の測定（2026-11-24）
+## DR-116 の反映の後の測定（2026-11-23）
 
 完了しなかったターンの時間を待ちの予算に移し（`trial`、`cmd/runtrial` のテスト）、テストのしやすさの測定を組の番号の順にして止める日を足した（`cmd/testability`）後に、変えた 3 つのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ動かした。測った版は、`trial` が 31a2c47、`cmd/testability` と `cmd/runtrial` が 8162ae9 である（`git archive` で書き出した木。2 つの間に変わったのは `cmd/testability` のテストだけ）。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。
 
