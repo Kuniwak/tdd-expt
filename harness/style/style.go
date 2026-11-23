@@ -33,6 +33,17 @@ var Template string
 // Categories are the codes of formal-plan.md 2.6.
 var Categories = []string{"recursive-descent", "pratt", "regex-reduction", "single-function", "parser-combinator", "other"}
 
+// Scheme is one blinded qualitative coding: its fixed prompt, followed by
+// the files of an item, and the categories the coder chooses from.
+type Scheme struct {
+	Name       string
+	Template   string
+	Categories []string
+}
+
+// Build is the coding of how the parser is written (DR-102, G51).
+var Build = Scheme{Name: "build", Template: Template, Categories: Categories}
+
 // Targets are the stages to code among the completed ones: the milestones
 // and the last completed stage.
 func Targets(completed []int) []int {
@@ -85,9 +96,14 @@ func Blind(items []Item, out string, rng *rand.Rand) ([]string, error) {
 	return ids, os.WriteFile(filepath.Join(out, "key.tsv"), []byte(key.String()), 0o644)
 }
 
+// Prompt is the message to the coder for one blinded item of Build.
+func Prompt(itemDir string) (string, error) {
+	return Build.Prompt(itemDir)
+}
+
 // Prompt is the message to the coder for one blinded item: the fixed prompt
 // and every file of the item in path order.
-func Prompt(itemDir string) (string, error) {
+func (sc Scheme) Prompt(itemDir string) (string, error) {
 	var files []string
 	err := filepath.WalkDir(itemDir, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -101,7 +117,7 @@ func Prompt(itemDir string) (string, error) {
 	}
 	sort.Strings(files)
 	var b strings.Builder
-	b.WriteString(Template)
+	b.WriteString(sc.Template)
 	for _, f := range files {
 		src, err := os.ReadFile(filepath.Join(itemDir, f))
 		if err != nil {
@@ -126,9 +142,14 @@ type Answer struct {
 
 var jsonObject = regexp.MustCompile(`\{[^{}]*"category"[^{}]*\}`)
 
+// ParseAnswer reads the answer to an item of Build.
+func ParseAnswer(text string) (Answer, error) {
+	return Build.ParseAnswer(text)
+}
+
 // ParseAnswer reads the last JSON object with a category from the coder's
 // text and checks the category.
-func ParseAnswer(text string) (Answer, error) {
+func (sc Scheme) ParseAnswer(text string) (Answer, error) {
 	found := jsonObject.FindAllString(text, -1)
 	if len(found) == 0 {
 		return Answer{}, errors.New("style: no answer in the coder's text")
@@ -137,7 +158,7 @@ func ParseAnswer(text string) (Answer, error) {
 	if err := json.Unmarshal([]byte(found[len(found)-1]), &a); err != nil {
 		return Answer{}, err
 	}
-	if !slices.Contains(Categories, a.Category) {
+	if !slices.Contains(sc.Categories, a.Category) {
 		return Answer{}, fmt.Errorf("style: unknown category %q", a.Category)
 	}
 	return a, nil
