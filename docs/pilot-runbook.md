@@ -19,6 +19,7 @@
    あわせて、読んだ割合の道具と TypeScript の印の道具を、この記録で確かめる（G85、G86）。下の「試運転の記録での読んだ割合と TypeScript の印」の節の手順で行う。
    試運転の後に、自動要約の出来事の形を確かめ、テストのフィクスチャにする（G86）。下の「自動要約の出来事の形の確認」の節の手順で行う。
 8. 段階を削った列を、本物のエージェントで 1 試行だけ動かす（DR-109 の決定 1、G79、G82）。試運転は段階 3 までで段階 42 に届かず、削った後のモードと削除の段階は、偽の被験者の結合テストでしか通していないためである。下の「段階を削った列の実物の試行」の節の手順で行う。
+   あわせて、本実験の経路（`-phase main`、`caps.json` の上限、ターンの途中のトークンの上限、待ちの予算、`pairs.sh main`）を、本物のエージェントで 1 組だけ通す。この経路も偽の被験者でしか通していないためである。段階 2 で上限に当たる合成の `caps.json` を使い、段階 1 と段階 2 の最初のターンだけを動かす。下の「本実験の経路の実物の組」の節の手順で行う。
 9. 予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする（DR-108 の追記の 1、G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなくても、題材は変えず、今の題材のまま予備実験 a に進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
    段階 42 の上限の 3 倍の安全網（計画 1.11 の手順 5）は、本実験に残す（DR-108 の追記の 2）。`cmd/caps` は 3 倍を掛けた上限を出す。
 10. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。
@@ -91,6 +92,29 @@ caffeinate -dims scripts/pilot-b.sh ../runs/cut-check <トークンのファイ�
 
 段階 42 か 43 に届く前に上限（稼働 8 時間、1 段階の差し戻し 100 回）で打ち切られたら、届かなかった段階を確かめられなかったこととして利用者に伝える。上限を広げてやり直すかは利用者が決める。
 JSDuck も削る列（段階 1〜28、42）を確かめるときは、上の 31 を 27 に、列を `printf '# cut: typescript+jsduck (formal-plan.md 3.4)\n%s 42\n' "$(seq -s ' ' 1 28)"` に、段階を `28 42` に替える。
+
+### 本実験の経路の実物の組（準備の手順 8 の後半）
+
+`cmd/caps -synthetic` の合成の上限（段階 1 は 100 ドルと 10 時間、段階 2 からはどの段階も 1 セントと 1 秒に満たない）で、`-phase main` の組を 1 組だけ動かす。両試行は段階 1 を終え、段階 2 の最初のターンでトークンの上限に当たって打ち切られる見込みである。組の番号は 5001 とし、予備実験 a（1〜14）、較正（201）、本実験（1001 以降）、予備実験 b（3001 以降）、段階 42 の測定（4001）と重ねない。段階の列は全段階で、`runs/main-check/` に置く。
+
+```sh
+mkdir -p ../runs/main-check
+go run ./cmd/caps -synthetic > ../runs/main-check/caps.json
+printf '# cut: none (formal-plan.md 3.4)\n%s\n' "$(seq -s ' ' 1 43)" > ../runs/main-check/stage-plan.txt
+go run ./cmd/pregen -dir ../runs/main-check/samples -first-pair 5001 -last-pair 5001 -last-stage 2 -scorings 10 -phase main -stage-plan ../runs/main-check/stage-plan.txt
+caffeinate -dims scripts/pairs.sh main 5001 5001 ../runs/main-check <トークンのファイル> ../runs/main-check/samples ../runs/main-check/caps.json > /dev/null; echo "pairs: $?"
+cat ../runs/main-check/pairs.log ../runs/main-check/done.txt ../runs/main-check/missing.txt
+for r in $(bash scripts/records.sh ../runs/main-check/pair5001/attempt1); do go run ./cmd/classify "$r"; done | sort | uniq -c
+```
+
+この組は両群の記録なので、予備実験と同じ盲検の規則に従う（`runs/main-check/pair5001/` の下は開かない。最上位で開いてよいファイルは盲検の規則の一覧にある）。`pairs.sh` の標準出力は捨て、終了コードと、群のラベルのない次のものだけを見る。
+- `pairs: 0` が出ること。
+- `pairs.log` が `pair 5001 attempt 1: faults=[agent agent ] health=ok` の 1 行だけで、`done.txt` が 1 行、`missing.txt` が空であること。
+- `cmd/classify` の行が `2 agent truncated` の 1 行だけであること（両試行が上限で打ち切られ、どちらの行がどちらの群かは並べ替えと `uniq -c` で分からない）。
+
+`attempt 2` の行があるか、`harness` か `health=fail` が出たら、ハーネスの欠陥として、「ハーネスの故障を盲検のまま調べる」の節の形で理由を調べ、TDD で直してから新しいディレクトリ（`runs/main-check2` など）でやり直す。`agent truncated` 以外の `agent` の行（送り直しの途中の打ち切り）や `none` の行（打ち切られずに終わった）が出たら、上限が働かなかったおそれがあるので、利用者に伝える。
+利用枠は、予備実験の段階 1 の 2 試行分と、段階 2 の 2 つのターンの最初の部分を見込む。
+
 
 ## 盲検の規則（計画 3.1）
 
