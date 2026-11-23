@@ -156,3 +156,42 @@ func TestReadRuns_shouldReadAcceptedAndMissingTrials(t *testing.T) {
 		t.Errorf("want X's missing trial, got %+v", by["X"])
 	}
 }
+
+func TestCompare_shouldHandleTheBoundaries(t *testing.T) {
+	// a ratio of exactly 1.2 counts as a difference
+	if got := pilotb.Compare(trials(9, 10, 11), trials(11.5, 12, 12.5), pilotb.Tokens); got.Ratio != 1.2 || !got.Differs {
+		t.Errorf("ratio 1.2: want a difference, got %+v", got)
+	}
+	// an even number of trials takes the mean of the middle two
+	if got := pilotb.Compare(trials(1, 2, 4, 5), trials(10, 20, 40, 50), pilotb.Tokens); got.Medians != [2]float64{3, 30} {
+		t.Errorf("want medians 3 and 30, got %+v", got.Medians)
+	}
+	// a style without trials is never apart and has no median
+	got := pilotb.Compare(nil, trials(10, 11), pilotb.Tokens)
+	if got.Apart || got.Differs || !math.IsNaN(got.Medians[0]) || !math.IsNaN(got.Ratio) {
+		t.Errorf("want nothing apart without trials, got %+v", got)
+	}
+	got = pilotb.Compare(trials(10, 11), []pilotb.Trial{{Missing: true}}, pilotb.Tokens)
+	if got.Apart || got.N[1] != 0 {
+		t.Errorf("want nothing apart when one side is all missing, got %+v", got)
+	}
+	// a median of 0 leaves the ratio undefined
+	if got := pilotb.Compare(trials(0, 0, 0), trials(5, 6, 7), pilotb.Tokens); !math.IsNaN(got.Ratio) || got.Differs {
+		t.Errorf("want no ratio with a zero median, got %+v", got)
+	}
+}
+
+func TestReadRuns_shouldSkipBlankLinesAndReadEveryLine(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "missing.txt"), []byte("1 X\n\n2 X\n3 A\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	by, err := pilotb.ReadRuns(dir)
+
+	// assert
+	if err != nil || len(by["X"]) != 2 || len(by["A"]) != 1 {
+		t.Errorf("want two X and one A, got %v, %v", by, err)
+	}
+}
