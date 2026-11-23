@@ -28,7 +28,7 @@
 2. **LLM のコード化の 1 項目ずつの確認**：2 つのコード化（`cmd/style -scheme overfit` と `-scheme testform`）を、利用者が 1 項目ずつ動かし、答えが分類のどれかとして読み取れることを確かめる。トークンのファイルを使うので、Claude は動かしていない（`code -dry-run` でプロンプトの組み立てだけを確かめた）。
 3. **凍結の前の実行**（runbook の準備の手順 5〜9 の順）：
    1. 標本の作り直し（生成器の版が 2026-11-23.1 に上がり、`runs/samples` は 2026-11-22.2 のまま）。
-   2. 故障注入テスト（最後は `runs/faults-5.txt`。その後に `runtrial`、`pairs.sh`、`scorer`、`protocol`、`cost`、`stage`、`classify` が変わった）。
+   2. 故障注入テスト（最後は `runs/faults-5.txt`。その後に `runtrial`、`trial`、`pairs.sh`、`scorer`、`protocol`、`cost`、`stage`、`classify` が変わった）。
    3. 連続 10 試行の試運転と、その記録での試行の後のツール（最後は `runs/shakedown/batch11`）。`cmd/replay`、`cmd/reading`、`scripts/read-ranges.jq`、`run_reading.R ... pooled` を含む（3 回目の独立した監査の後に足した）。
    4. 自動要約の出来事の形の確認と、そのフィクスチャ（runbook の「自動要約の出来事の形の確認」。3 回目の独立した監査の後に足した）。
    5. 段階を削った列を、本物のエージェントで 1 試行だけ動かすこと（`-phase pilot-b`、段階 32→42→43。runbook の「段階を削った列の実物の試行」）。
