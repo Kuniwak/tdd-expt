@@ -41,12 +41,10 @@ func main() {
 	}
 	defer servers.Close()
 	store := sample.Store{Dir: *dir}
+	draws := stages(*lastStage, *phase)
 	for p := *firstPair; p <= *lastPair; p++ {
-		for k := 1; k <= *lastStage; k++ {
-			scope := protocol.ScopeOf(k)
-			if *phase == "pilot" && k == 5 {
-				scope = protocol.Milestone
-			}
+		for _, d := range draws {
+			k, scope := d.stage, d.scope
 			for n := 0; n < *scorings; n++ {
 				key := sample.Key{Pair: p, Stage: k, N: n}
 				if st, ok, err := store.Load(key); err == nil && ok && st.Scope == scope {
@@ -64,4 +62,24 @@ func main() {
 			fmt.Printf("pair %d stage %d: %d samples\n", p, k, *scorings)
 		}
 	}
+}
+
+// draw is a stage whose samples are drawn, and the scope they are drawn from.
+type draw struct {
+	stage int
+	scope protocol.Scope
+}
+
+// stages returns the stages 1..last with their scopes; the pilot scores
+// stage 5 as a temporary milestone (DR-058).
+func stages(last int, phase string) []draw {
+	var out []draw
+	for k := 1; k <= last; k++ {
+		scope := protocol.ScopeOf(k)
+		if phase == "pilot" && k == 5 {
+			scope = protocol.Milestone
+		}
+		out = append(out, draw{stage: k, scope: scope})
+	}
+	return out
 }
