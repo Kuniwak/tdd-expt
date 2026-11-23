@@ -180,3 +180,100 @@ func TestWithoutGroup_shouldHideTheRecordPath(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestUnionInputs_shouldKeepEachKeyOnce(t *testing.T) {
+	// setup: an input of S is also in the milestone sample
+	a := []input{{"x", requirement.ModeNone, requirement.Accept}}
+	b := []input{{"x", requirement.ModeNone, requirement.Accept}, {"x", requirement.ModeTS, requirement.Reject}, {"y", requirement.ModeNone, requirement.Reject}}
+
+	// execute
+	got := unionInputs(a, b)
+
+	// assert
+	if len(got) != 3 || got[0] != a[0] || got[1] != b[1] || got[2] != b[2] {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestBreakdown_shouldReportTheKindsByStageAndAroundCompaction(t *testing.T) {
+	// setup: three events; the first compaction in turn 2 of 4 turns
+	events := []compliance.Event{{Turn: 0, Stage: 1}, {Turn: 1, Stage: 1}, {Turn: 3, Stage: 2}}
+	js := []compliance.Judgment{{Class: compliance.TestFirst}, {Class: compliance.NotTestFirst, TestLast: true}, {Class: compliance.NotTestFirst}}
+
+	// execute
+	got := breakdown(events, js, []int{2, 3}, 4, 4)
+
+	// assert
+	if got.Kinds != (kinds{TestFirst: 1, TestLast: 1, NoTest: 1}) {
+		t.Errorf("kinds: %+v", got.Kinds)
+	}
+	if len(got.ByStage) != 2 || got.ByStage[0].Stage != 1 || *got.ByStage[0].RhoPlus != 0.5 || *got.ByStage[1].RhoMinus != 0 {
+		t.Errorf("by stage: %+v", got.ByStage)
+	}
+	c := got.Compaction
+	if !c.Consistent || !slices.Equal(c.Turns, []int{2, 3}) || c.Before.Judged != 2 || c.After == nil || c.After.NoTest != 1 || *c.After.RhoPlus != 0 {
+		t.Errorf("compaction: %+v", c)
+	}
+}
+
+func TestBreakdown_shouldLeaveTheComparisonOutWithoutACompactionOrWhenTurnsDoNotMatch(t *testing.T) {
+	// setup
+	events := []compliance.Event{{Turn: 0, Stage: 1}}
+	js := []compliance.Judgment{{Class: compliance.NoImplementation}}
+
+	// execute
+	none := breakdown(events, js, nil, 1, 1)
+	mismatch := breakdown(events, js, []int{0}, 2, 1)
+
+	// assert: no judged event gives no rate
+	if none.Compaction.After != nil || none.Compaction.Before == nil || none.Compaction.Before.RhoPlus != nil || none.ByStage[0].RhoPlus != nil {
+		t.Errorf("none: %+v", none.Compaction)
+	}
+	if mismatch.Compaction.Consistent || mismatch.Compaction.Before != nil || mismatch.Compaction.After != nil {
+		t.Errorf("mismatch: %+v", mismatch.Compaction)
+	}
+}
+
+func TestEventResult_shouldNameTheSplitOfNotTestFirst(t *testing.T) {
+	// execute
+	last := afterPoint(compliance.Judgment{Class: compliance.NotTestFirst, TestLast: true})
+	none := afterPoint(compliance.Judgment{Class: compliance.NotTestFirst})
+	first := afterPoint(compliance.Judgment{Class: compliance.TestFirst})
+
+	// assert
+	if last != "test-last" || none != "no-test" || first != "" {
+		t.Errorf("got %q %q %q", last, none, first)
+	}
+}
+
+func TestRefactoringResult_shouldGiveTheShareOfEachStageOrNull(t *testing.T) {
+	// setup
+	total := compliance.Refactoring{BodyEdits: 5, Judged: 4, Preserving: 1}
+	stages := []compliance.StageRefactoring{{Stage: 1, Refactoring: compliance.Refactoring{BodyEdits: 1}}, {Stage: 2, Refactoring: total}}
+
+	// execute
+	got := refactoringResult(total, stages)
+
+	// assert
+	if got.BodyEdits != 5 || got.Judged != 4 || got.Preserving != 1 || *got.Share != 0.25 {
+		t.Errorf("total: %+v", got)
+	}
+	if len(got.ByStage) != 2 || got.ByStage[0].Share != nil || got.ByStage[1].Stage != 2 || *got.ByStage[1].Share != 0.25 {
+		t.Errorf("by stage: %+v", got.ByStage)
+	}
+}
+
+func TestGranularityResult_shouldNameTheFields(t *testing.T) {
+	// setup
+	m, sd := 2.0, 0.5
+	g := compliance.Granularity{TestRuns: 3, CheckRuns: 1, Episodes: 2, Unverified: 4, Median: &m, SD: &sd}
+
+	// execute
+	got := granularityResult(g)
+
+	// assert
+	want := granularity{TestRuns: 3, CheckRuns: 1, Episodes: 2, Unverified: 4, Median: &m, SD: &sd}
+	if got != want {
+		t.Errorf("want %+v, got %+v", want, got)
+	}
+}

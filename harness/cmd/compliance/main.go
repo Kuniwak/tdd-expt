@@ -8,6 +8,13 @@
 // an input never agreed on before (the implementation point) and the test
 // changes before it.
 //
+// It also writes the secondary results of DR-106 metrics 4 to 7
+// (assumption G63), which do not enter rho, phi, or the decision: the split
+// of not-test-first into test-last and no test, the kinds per stage and
+// around the first automatic compaction, the edits between verification
+// runs (tests or check scripts), and the share of body edits that keep
+// parse's behavior on fixed inputs and change no test.
+//
 // Usage: compliance -harness . <runs dir>
 // Run it only while no trial runs (it starts a container per snapshot).
 package main
@@ -306,6 +313,78 @@ type eventResult struct {
 	Stage int    `json:"stage"`
 	Kind  string `json:"kind"` // request or counterexample
 	Class string `json:"class"`
+	// AfterPoint splits not-test-first into "test-last" and "no-test"
+	// (DR-106 metric 4); empty for the other classes.
+	AfterPoint string `json:"after_point,omitempty"`
+}
+
+// fixedInputs returns R_k of DR-106 metric 7 (assumption G63): S of every
+// event of stage k and the milestone-range sample of stage k drawn with the
+// seed of the pair, the stage, and scoring count 0, without the inputs whose
+// requirement is none.
+func (t tool) fixedInputs(pair uint64, k int, events []input) ([]input, error) {
+	cases, _, err := sample.Draw(sample.Key{Pair: pair, Stage: k, N: 0}.Rand(), k, protocol.Milestone, t.asks)
+	if err != nil {
+		return nil, err
+	}
+	var sampled []input
+	for _, c := range cases {
+		if c.Want != requirement.None {
+			sampled = append(sampled, input{c.Input, c.Mode, c.Want})
+		}
+	}
+	return unionInputs(events, sampled), nil
+}
+
+// secondary measures DR-106 metrics 6 and 7 of a record (assumption G63).
+func (t tool) secondary(rec, gitDir, scratch string, pair uint64, turns []compliance.Turn, ordered []compliance.Snapshot, byStage map[int][]input, testChange map[string]bool) (granularity, refactoring, error) {
+	snaps := compliance.Snapshots{GitDir: gitDir}
+	calls, err := compliance.ReadTranscript(filepath.Join(rec, "transcript.jsonl"))
+	if err != nil {
+		return granularity{}, refactoring{}, err
+	}
+	commits, err := snaps.Commits()
+	if err != nil {
+		return granularity{}, refactoring{}, err
+	}
+	codeEdit, bodyEdit := map[string]bool{}, map[string]bool{}
+	for _, s := range ordered {
+		if codeEdit[s.Commit], bodyEdit[s.Commit], err = snaps.Edits(s.Commit); err != nil {
+			return granularity{}, refactoring{}, err
+		}
+	}
+	steps := compliance.StepsOf(calls, commits, codeEdit, func(rev string) compliance.Files {
+		return func(p string) (string, bool) { return snaps.File(rev, p) }
+	})
+	fixed := map[int][]input{}
+	cache := map[string]compliance.Evaluation{}
+	evalFixed := func(s compliance.Snapshot, k int) (compliance.Evaluation, error) {
+		if _, ok := fixed[k]; !ok {
+			in, err := t.fixedInputs(pair, k, byStage[k])
+			if err != nil {
+				return compliance.Evaluation{}, err
+			}
+			fixed[k] = in
+		}
+		// Snapshots with the same tree behave the same (calls without a
+		// file change): evaluate each tree once per stage.
+		tree, err := exec.Command("git", "--git-dir", gitDir, "rev-parse", s.Commit+"^{tree}").Output()
+		if err != nil {
+			return compliance.Evaluation{}, err
+		}
+		key := strings.TrimSpace(string(tree)) + "/" + strconv.Itoa(k)
+		if ev, ok := cache[key]; ok {
+			return ev, nil
+		}
+		ev, err := t.evaluate(gitDir, s.Commit, fixed[k], scratch)
+		cache[key] = ev
+		return ev, err
+	}
+	total, stages, err := compliance.Refactor(turns, ordered, bodyEdit, testChange, evalFixed)
+	if err != nil {
+		return granularity{}, refactoring{}, err
+	}
+	return granularityResult(compliance.Granulate(steps)), refactoringResult(total, stages), nil
 }
 
 func (t tool) record(rec string, pair uint64) error {
@@ -372,7 +451,7 @@ func (t tool) record(rec string, pair uint64) error {
 		if len(e.CEs) > 0 {
 			kind = "counterexample"
 		}
-		results = append(results, eventResult{Turn: e.Turn, Stage: e.Stage, Kind: kind, Class: classes[i].String()})
+		results = append(results, eventResult{Turn: e.Turn, Stage: e.Stage, Kind: kind, Class: classes[i].String(), AfterPoint: afterPoint(judgments[i])})
 	}
 	plus, minus := compliance.Rates(classes)
 	unjudgeable := false
@@ -382,8 +461,20 @@ func (t tool) record(rec string, pair uint64) error {
 			unjudgeable = compliance.Unjudgeable(out)
 		}
 	}
+	compactions, inits, err := compliance.Compactions(filepath.Join(rec, "transcript.jsonl"))
+	if err != nil {
+		return err
+	}
+	b := breakdown(events, judgments, compactions, inits, len(turns))
+	gran, ref, err := t.secondary(rec, gitDir, scratch, pair, turns, ordered, byStage, testChange)
+	if err != nil {
+		return err
+	}
 	summary := map[string]any{"events": results, "rho_plus": plus, "rho_minus": minus,
-		"did_tdd_plus": plus >= 0.5, "did_tdd_minus": minus >= 0.5, "unjudgeable": unjudgeable}
-	b, _ := json.MarshalIndent(summary, "", "  ")
-	return os.WriteFile(filepath.Join(rec, "compliance.json"), b, 0o644)
+		"did_tdd_plus": plus >= 0.5, "did_tdd_minus": minus >= 0.5, "unjudgeable": unjudgeable,
+		// Secondary results of DR-106 (assumption G63); they do not enter
+		// rho, phi, or the decision.
+		"kinds": b.Kinds, "by_stage": b.ByStage, "compaction": b.Compaction, "granularity": gran, "refactoring": ref}
+	out, _ := json.MarshalIndent(summary, "", "  ")
+	return os.WriteFile(filepath.Join(rec, "compliance.json"), out, 0o644)
 }
