@@ -101,6 +101,7 @@
 | 0 章ほかの「Max プラン」（Ultra プランに改める） | G29（DR-108） | 反映済み（2.7 節、3.4 節） |
 | 2.6 の副次的な結果の集計（指示の初期費用から効果量の標準誤差まで）の細部と、欠測をまとめて出す道具 | G72 | 本文に集計の道具と表し方の要点を書いた（2.6 節の末尾）。G72 そのものは未判定 |
 | 3.4 の組の数の見積もりの 7 日間の枠の比と 5 時間の枠 | G69 への追記と 2 度目の追記（DR-108 の追記の 5 とその続き） | 反映済み（`cmd/paircount` の比の既定 2 と 5 時間の枠なし。計画 3.4 の $W$ から利用上限の待ちを除いた） |
+| 3.6 の群をプロセスの引数と環境変数に出さないこと（記録の乱数の名前と `groups.tsv`） | G78（DR-109 の決定 2） | 反映済み（3.6 節）。G78 の細部（記録の名前の形、起動の順、予備実験 b の群）は未判定 |
 
 ## 3. 却下と修正の後の検証
 
@@ -109,6 +110,7 @@
 - 変えたパッケージのミューテーションテスト（`docs/mutation-testing.md` の方法）。
 - 連続 10 試行の試運転（`scripts/pairs.sh shakedown`）と、その記録での試行の後のツール。
 - `runtrial`、`pairs.sh`、`health`、`fault` を変えたら、故障注入テスト（`scripts/fault-inject.sh`）。
+- 盲検化のテスト：`pairs.sh` が起こすプロセスの引数と環境変数に群が出ないこと（`cmd/runtrial` の `TestPairsScript_*`、偽の `runtrial` と `docker` で動かす）と、`CLAUDE.md` を両群で同じコマンドで置くこと（`env` の `TestPutFiles_*`）。これらは `go test ./...` に含まれる（`HARNESS_UNIT_ONLY` では飛ばす）。連続 10 試行の試運転では、試行の後に `groups.tsv` が所有者だけが読める（`stat -f %Lp` が 600）ことを、中身を開かずに確かめる（DR-109、G78）。
 - `generator/`、`sample/`、`oracle/`、`requirement/`、`stage/` を変えたら、標本を作り直す（runbook の準備の手順 5。古い `runs/samples` は消してから作る）。
 - `env/` を変えたら、イメージを作り直す（runbook の準備の手順 2）。
 
@@ -122,6 +124,8 @@
 - エージェントと解析のイメージの ID（`docker image inspect --format '{{.Id}}' tdd-expt-agent:latest tdd-expt-analysis:latest`）。凍結の後はイメージを作り直さない（`build.sh` は `apt-get update` を使うので、作り直すと中身が変わりうる）。
 - Docker の仮想マシンのメモリ（`docker info --format '{{.MemTotal}}'`、G44）。
 - オラクルが使うホストの Node、JDK、Ruby の版（`node --version; java -version; ruby --version`）。凍結の後は更新しない（G41）。
+
+凍結の対象のコミットの `scripts/` と `cmd/runtrial` に `-group` の引数が残っていないこと（`grep -rn -- '-group ' harness/scripts harness/cmd/runtrial/main.go` が何も出さないこと）を確かめる（DR-109 の決定 2）。
 
 凍結の後は、遵守の判定の規則（`compliance/`、`cmd/compliance/`、生成器、標本）、`oracle/`、イメージ、ホストのオラクルの実行環境を変えない。
 ハーネスの故障を直す変更は許すが、判定の結果を変えないことを単体テストで確かめ、コミットと理由を `docs/freeze.md` に追記する。

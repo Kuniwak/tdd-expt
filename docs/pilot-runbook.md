@@ -20,9 +20,11 @@
 
 予備実験では、群ごとの結果（コスト、設計の指標、テストのしやすさ）を見ない。見てよいのは、`cmd/delta` の出力（群ごとの実施率 φ、Δ、判定。計画 3.1 が許す遵守の量）、両群をまとめた量、ハーネスの健全さに関わる量だけである。
 これまでの破れ（`docs/blinding-log.md`）から、次を守る。
-- 試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数（`-group`）を表示しない。
+- 群は、ハーネスが起こすどのプロセスの引数と環境変数にも出ない（DR-109 の決定 2、G78）。組の 2 つの記録は乱数の名前（16 進の 12 桁）を持ち、名前と群の対応は試行ごとの `groups.tsv`（所有者だけが読める）にある。`runtrial` はそこから自分の群を読み、試行の後のツールのうち群を読むのは解析と判定（`cmd/dataset`、`cmd/delta`、`analysis/`）だけである。
+- `groups.tsv` を開かない（`cat`、`less`、エディタ、`grep` で中身を出さない）。記録の名前と群の対応が分かるからである。
+- それでも、試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数を表示しない。
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
-- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`stage-end-restore.txt`、`residual.tsv`、`summary.json`、`compliance.json`、`compliance-secondary.json`、`subject-tests.jsonl`、`overfit.tsv`、`overfit-matches.tsv`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`cmd/missing`、`framework-survey.mjs`）を使う。
+- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`stage-end-restore.txt`、`residual.tsv`、`summary.json`、`compliance.json`、`compliance-secondary.json`、`subject-tests.jsonl`、`overfit.tsv`、`overfit-matches.tsv`、`health.txt`、`<記録の名前>.out`（DR-109 より前の記録では `T.out` と `C.out`）、`groups.tsv`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`cmd/missing`、`framework-survey.mjs`）を使う。
 - 試行のディレクトリ（`runs/pilot/pair*/attempt*/` とその下）を、時刻や大きさが出る形（`ls -l`、`ls -t`、`du`、`stat`、`find -ls` など）で列挙しない。T と C の更新時刻や大きさの違いから、試行の長さやコードの量が群ごとに分かるためである。件数を確かめるときは `ls -d ... | wc -l` のように数だけを出す。
 - 記録の仕組みに言及した試行を読むこと（G25）は、予備実験の判定（`cmd/delta`）とパラメータの決定（上限、組の数、MDE）の後に回す。予備実験の間は、`cmd/observe` の件数だけを見る（`cmd/observe` は既定で件数だけを出す。試行の名前は、判定とパラメータの決定の後に `-list-mentions` で出す）。
 破れたら `docs/blinding-log.md` に記録する。
@@ -40,7 +42,7 @@ caffeinate -dims scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファ
 
 `pairs.sh` は、組ごとに依頼文の型を抽選して `types.txt` に残し、T 群と C 群を同時に始める。
 どちらかの試行でハーネス側の故障が起きた組、または健全性チェックに落ちた組は、組ごとやり直す（3 回まで。4 回目は欠測で `missing.txt` に書く）。
-記録は `runs/pilot/pair<N>/attempt<M>/{T,C}/` に残る。受け入れた組は `done.txt` に書かれる。
+記録は `runs/pilot/pair<N>/attempt<M>/<記録の名前>/` に残る。記録の名前は乱数で、群は `groups.tsv` だけが持つ（DR-109。それより前の記録は `{T,C}/`）。受け入れた組の記録の一覧は `scripts/accepted.sh` で出す。受け入れた組は `done.txt` に書かれる。
 
 組が欠測になったら、次の番号の組を動かし、受け入れた組が 5 組になるまで補う（G33）。たとえば組 3 が欠測なら `scripts/pairs.sh pilot 6 6 ../runs/pilot <トークンのファイル> ../runs/samples`。
 

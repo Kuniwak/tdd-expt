@@ -1206,3 +1206,37 @@ DR-108 の追記「独立した監査の後の決定」の 1〜5 を、次のよ
 
 - 完了率の定義を、計画 2.6 の「段階 43（段階を削れば $n$）に到達した試行の割合」に揃えた。G72 の「打ち切られずに段階 $n$ に合格した試行」は、計画と食い違っていた。段階 $n$ で打ち切られた試行も、段階 $n$ に到達したので完了に数える（`analysis/secondary.R` の `trial_frame`）。到達段階数の分布の表は変わらない。
 - `cmd/dataset` の `completed` の列（段階 $n$ に合格したか）は残したが、集計では使わない。
+
+## G78. 群をプロセスの引数と環境変数に出さない設計（DR-109 の決定 2）
+
+DR-109 の決定 2 を、次のように読んで実装した。
+
+**洗い出した箇所**（変更の前に、群が分かる情報が引数か環境変数に現れていたもの）：
+- `pairs.sh`：`runtrial -group T|C ... -record .../T|C`、`classify .../T`、`health .../T .../C`、コンテナを消すための `python3 ... .../T/containers.json`。`shakedown.sh` も同じ（`-group` と `pair<N>-T`）。
+- `fault-inject.sh`、`pilot-b.sh`、`measure42.sh`：`runtrial -group C`。群が C だけなので群の情報は漏れないが、`-group` の引数を使っていた。
+- `check-snapshots.sh`：`git --git-dir .../T/harness/snap.git fsck`。
+- `runtrial` が起こす `docker`：記録のパスを含む `docker cp <agent>:... <記録>/claude-home` など、採点のコンテナの `docker run -v <記録>/scoring/...:/subject`。T 群だけが起こす `docker exec ... sh -c ... <CLAUDE.md の base64> /home/dev/work/CLAUDE.md`（その中の `sh` の引数としてコンテナの中にも現れる）。
+- 記録のパスを引数に取る試行の後のツール（`cmd/metrics`、`cmd/testability`、`cmd/subjecttests`、`cmd/overfit`、`cmd/replay` に `accepted.sh` の出力を渡す）。
+- 現れていなかったもの：`runtrial` とコンテナの環境変数（トークン、PATH、`AgentEnv`。群を含まない）、エージェントのコンテナの `docker run` の引数（両群で同じ）、Claude Code の起動の引数（`claude --strict-mcp-config` と probe の引数。両群で同じ。依頼文は標準入力で渡る）、`CLAUDE.md` のパス（ファイルとして置き、引数には出ない）、コンテナの名前（乱数）、`drop-pair.sh`・`accepted.sh`・`backup-runs.sh`・`hostmon.sh` の引数（runs のディレクトリと組の番号だけ。`hostmon.sh` はプロセスの名前（comm）だけを記録する）、runs を引数に取るツール（`cmd/compliance`、`cmd/delta`、`cmd/dataset`、`cmd/stageend`、`cmd/caps`、`cmd/paircount`、`cmd/observe`、`cmd/missing`）。
+
+**設計**：
+- 記録の名前を乱数（16 進の 12 桁、`od` で `/dev/urandom` から引く）に変える。名前と群の対応は、試行ごとの `groups.tsv`（`<名前>\t<T か C>` の行、名前の順、モード 600）に置く。T は最初に引いた名前、C は 2 つ目である。名前を変えれば、記録のパスが出るすべての引数（docker、git、python3、classify、health、試行の後のツール）から一度に群が消える。名前を変えずに引数だけから消すには、`docker cp` を標準出力の tar に、`-v` を乱数の名前の一時ディレクトリに替えるなど、箇所ごとの手当てが要り、漏れやすい。
+- `runtrial` は `-group` をなくし、`-groups <groups.tsv>` を取る。自分の群は `-record` の最後の要素で引く（`layout.GroupOf`）。引数にあるのは群のファイルのパスと乱数の名前の記録だけで、どちらも群を表さない。利用者の例の「試行ごとの設定ファイル」ではなく組で 1 つのファイルにしたのは、解析が同じファイルで群を引けるからである。
+- 2 試行は名前の順に起動する。名前は乱数なので、起動の順（プロセスの番号の大小）も群を表さない。
+- `CLAUDE.md` は、両群とも `docker exec -i <agent> tar -x -C /home/dev/work` という同じコマンドで置く。標準入力のアーカイブに、T 群は `CLAUDE.md`（モード 644）を入れ、C 群は何も入れない（`env.PutFiles`）。置かれるファイルの中身と持ち主は前と同じで、C 群の作業ディレクトリは変わらない（コンテナを使うテストで確かめた）。
+- 試行の後のツールは、記録を `layout.Records`（群を返さない。新しい形では名前の順）か `layout.Groups`（T が先）で探す。群を読むのは `dataset`（`cmd/dataset`）、`cmd/delta`、`analysis/`（`records.R`）だけである。`groups.tsv` がない attempt は、前の形（`T` と `C`）として読む。runs/ のこれまでの記録（試運転、較正、段階 42 の測定）はこの経路で読める。
+- `accepted.sh` と `check-snapshots.sh` は `records.sh` で両方の形の記録を探す。`shakedown.sh` は `pairs.sh shakedown` を呼ぶだけにした（記録の形が `pair<N>/attempt<M>/<名前>` に変わり、やり直しが入る）。`fault-inject.sh` は C 群を群のファイルで渡す。
+- 予備実験 b（`pilot-b.sh`、`measure42.sh`）は群がないので、`-phase pilot-b` は群のファイルなしで C 群として動く。群のファイルで T を渡すと拒む。
+
+**判断の基準**：被験者に届くもの（`CLAUDE.md` の中身、依頼文、コンテナ）は変わらないので、TDD の指示あり／なしの ITT の比較にも、現実の vibe coding への忠実さにも影響しない。どちらの原則でも差がないので、盲検化を強くし、変更を 1 か所（`layout`）に集める案を選んだ。変更は、記録の名前を組み立てていたツールの 1 ループずつと、スクリプトと `runtrial` の数か所である。
+
+**置いた仮定**：
+- 盲検化で防ぐのは、利用者がプロセスの一覧や記録の一覧を見たときに偶然群が分かることである。`groups.tsv` は所有者（利用者）には読めるので、開かないことは runbook の規則で補う。
+- 引数と環境変数のほかに、プロセスの作業ディレクトリと開いているファイル（`lsof` で見える）も記録の名前を通してしか群を表さないので、乱数の名前で塞がれる。ただし `runtrial` が probe の基準として読む `env/probe-baseline-T.json` と `-C.json` は、名前に群を含む。開くのは試行の始めの一瞬で、`lsof` を狙って打たないと見えないので、変えていない。
+- エージェントが自分で起こすプロセス（`npm test`、`vitest` など）は、ホストから `ps` で見えれば群の推測の材料になりうる。これは被験者の振る舞いそのもので、変えると試行の中の振る舞いが変わるので、手当てしない。プロセスの確認で件数だけを見る規則で補う。
+- `pairs.sh` の名前の衝突（2 つが同じ）は引き直す。別の attempt や組との衝突は、ディレクトリが違うので問題にならない。
+- `blind.Label` は、最後の要素が `T`、`C`、または 16 進の 12 桁の記録を、組と attempt で呼ぶ。
+- `analysis/prior.R` の `read_codes` は、コード化の鍵の記録のパスから、前の形では最後の要素、新しい形では `groups.tsv` で群を引く。どちらでもない記録は、前と同じく組と群を NA にする。
+- 群のラベルを含む既存の記述（G54 の「`-phase pilot-b` は `-group C` だけを許す」、`stage42-measurement-plan.md` のコマンド）は書き換えず、この節で置き換える。
+
+この節は、まだ利用者の判定を受けていない。

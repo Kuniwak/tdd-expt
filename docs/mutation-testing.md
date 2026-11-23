@@ -403,3 +403,27 @@ G4（`metrics/static.mjs`）、G2（`metrics/within.go`）、G8（`session`、`t
 
 閾値（A17）を課すパッケージのうち、今回変えたのは compliance だけで、94.53% だった。
 `analysis/` の変更（`stages.R`、`model.R`、`inference.R`、`primary.R`、`secondary.R`、`mde.R`、`compliance.R`、`design.R` と `run_*.R`）は gremlins の対象外で、`check_*.R` と `validate.R`、段階 1〜34 の合成データで `run_primary.R`、`run_secondary.R`、`run_mde.R` を動かして確かめた（G75）。
+
+## 群をコマンドラインに出さない変更の後の測定（2026-11-23、DR-109 の決定 2、G78）
+
+記録の名前を乱数にし、群を `groups.tsv` で渡す変更（`layout` を足し、`blind`、`dataset`、`env`、`cmd/runtrial` と、記録を探す試行の後のツールを変えた）の後に、同じ方法（前の測定と同じ `gremlins` のバイナリ、`HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2`、パッケージごとに 1 つずつ）で測った。
+強さは gremlins の efficacy で、時間切れは殺したに数えない。
+
+| パッケージ | 測った版 | 殺した | 生き残った | 覆わない | 強さ | 判断 |
+|---|---|---|---|---|---|---|
+| layout | d4b07e0 | 21 | 0 | 1 | 100% | 対象外。df31a5e では 95.24%（生き残り 1 件、エラーの行の番号の数え方）。行の番号を確かめるテストを足して殺した。覆わない 1 件は `Attempt` のパスの組み立て（試行の後のツールの経路） |
+| blind | df31a5e | 8 | 1 | 0 | 88.89% | 対象外。生き残りは前からある `Scrub` の並べ替えの `>` と `>=`（同じ長さの形は同じ文字列なので等価）。今回の正規表現の変更の変異は殺した |
+| dataset | df31a5e | 62 | 3 | 0 | 95.38% | 対象外。生き残りは前の記録と同じ並べ替えの比較（`FirstPairs` と `Unrecovered` の並べ替え、等価） |
+| env | df31a5e | 7 | 0 | 44 | 100% | 対象外。今回足した `PutFiles` の変異はすべて殺した。覆わない 44 件はコンテナの起動（コンテナを使うテストで確かめる） |
+| cmd/runtrial | df31a5e | 83 | 0 | 91 | 100% | 対象外。`groupOf` と `instructionFiles` の変異はすべて殺した。覆わない 91 件はコンテナと Claude Code の起動 |
+| missing | df31a5e | 67 | 0 | 2 | 100% | 対象外 |
+| cmd/caps | df31a5e | 10 | 0 | 7 | 100% | 対象外 |
+| cmd/paircount | df31a5e | 30 | 0 | 49 | 100% | 対象外 |
+| cmd/observe | df31a5e | 26 | 0 | 32 | 100% | 対象外 |
+| cmd/delta | df31a5e | 3 | 0 | 6 | 100% | 対象外 |
+| cmd/compliance | df31a5e | 19 | 0 | 70 | 100% | 対象外 |
+| cmd/stageend | df31a5e | 1 | 0 | 64 | 100% | 対象外 |
+
+閾値（A17）を課すパッケージ（`requirement`、`stage`、`protocol`、`cost`、`compliance`、`fault`、`oracle`）は、今回変えていない。
+スクリプト（`pairs.sh`、`accepted.sh`、`check-snapshots.sh`、`records.sh`）は gremlins の対象外で、偽の `runtrial`、`classify`、`health`、`docker`、`python3` で動かすテスト（`cmd/runtrial` の `TestPairsScript_*`、`TestAcceptedScript_*`、`TestCheckSnapshotsScript_*`）で確かめた。`TestPairsScript_shouldKeepTheGroupsOffEveryCommandLineAndEnvironment` は、変更の前の `pairs.sh` で失敗する（`-group`、`T`、`C` と `.../T` のパスを見つける）ことを確かめてから実装した。
+`analysis/records.R` と、それを使う `design.R`、`prior.R`、`compliance.R`、`exclude.R` の変更は gremlins の対象外で、`check_records.R`（両方の形の合成の記録）とほかの `check_*.R` で確かめた。
