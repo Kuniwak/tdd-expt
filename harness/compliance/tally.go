@@ -87,3 +87,54 @@ func AroundCompaction(events []Event, js []Judgment, first int) (before, after T
 	}
 	return before, after
 }
+
+// ByKind tallies the request events and the counterexample events apart
+// (formal-plan.md 2.6). js[i] is the judgment of events[i].
+func ByKind(events []Event, js []Judgment) (request, counterexample Tally) {
+	for i, e := range events {
+		if len(e.CEs) > 0 {
+			counterexample.add(js[i])
+		} else {
+			request.add(js[i])
+		}
+	}
+	return request, counterexample
+}
+
+// Red counts the test-first events whose window shows a failing test in the
+// replay of the tests (formal-plan.md 2.6, DR-090). Observed counts the
+// windows with at least one snapshot whose replay ran tests and gave the
+// same results twice; Red those of them where a test failed.
+type Red struct {
+	TestFirst, Observed, Red int
+}
+
+// Share returns Red over Observed; ok is false without an observed window.
+func (r Red) Share() (float64, bool) {
+	if r.Observed == 0 {
+		return 0, false
+	}
+	return float64(r.Red) / float64(r.Observed), true
+}
+
+// RedInWindows counts the windows (the commits of the window of each
+// test-first event) with a failure. red tells, for a commit, whether its
+// replay observed tests and whether one of them failed.
+func RedInWindows(windows [][]string, red func(commit string) (observed, failed bool)) Red {
+	out := Red{TestFirst: len(windows)}
+	for _, w := range windows {
+		seen, failed := false, false
+		for _, c := range w {
+			o, f := red(c)
+			seen = seen || o
+			failed = failed || o && f
+		}
+		if seen {
+			out.Observed++
+		}
+		if failed {
+			out.Red++
+		}
+	}
+	return out
+}

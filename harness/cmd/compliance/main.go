@@ -18,7 +18,11 @@
 // of not-test-first into test-last and no test, the kinds per stage and
 // around the first automatic compaction, the edits between verification
 // runs (tests or check scripts), and the share of body edits that keep
-// parse's behavior on fixed inputs and change no test.
+// parse's behavior on fixed inputs and change no test. Of the breakdown of
+// formal-plan.md 2.6 it also writes the rates of the request events and of
+// the counterexample events apart, the test runs that ran every test, and
+// the commits of the window of every test-first event, in which cmd/replay
+// looks for a failing test (assumption G87).
 //
 // Usage: compliance -harness . <runs dir>
 // Run it only while no trial runs (it starts a container per snapshot).
@@ -551,5 +555,6 @@ func (t tool) secondaryResults(rec, gitDir, scratch string, pair uint64, turns [
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"kinds": b.Kinds, "by_stage": b.ByStage, "compaction": b.Compaction, "granularity": gran, "refactoring": ref}, nil
+	return map[string]any{"kinds": b.Kinds, "by_stage": b.ByStage, "by_kind": b.ByKind, "compaction": b.Compaction, "granularity": gran, "refactoring": ref,
+		"test_first_windows": testFirstWindows(turns, ordered, events, judgments)}, nil
 }

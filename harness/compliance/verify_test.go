@@ -184,7 +184,7 @@ func TestStepsOf_shouldMarkEditsBySnapshotAndRunsByCommand(t *testing.T) {
 	got := compliance.StepsOf(calls, commits, edits, func(string) compliance.Files { return none })
 
 	// assert
-	want := []compliance.Step{{Edit: true}, {Run: compliance.TestRun}, {}, {}, {}, {Run: compliance.CheckRun}}
+	want := []compliance.Step{{Edit: true}, {Run: compliance.TestRun, Whole: true}, {}, {}, {}, {Run: compliance.CheckRun}}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)
 	}
@@ -211,6 +211,81 @@ func TestStepsOf_shouldPreferTheSnapshotToAnEarlierWrite(t *testing.T) {
 
 	// assert
 	if got[1].Run != compliance.CheckRun {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestWholeTestRun(t *testing.T) {
+	// setup: the files of the work directory at the time of the call
+	files := map[string]string{
+		"package.json":       `{"scripts":{"test":"vitest run","test:unit":"node --test src/parser.test.ts","check":"node check.mjs"}}`,
+		"check.mjs":          "import { parse } from './src/index.ts';\nconsole.log(parse('a|b'));\n",
+		"src/parser.test.ts": "import { test } from 'node:test';\n",
+	}
+	read := func(p string) (string, bool) { s, ok := files[p]; return s, ok }
+	testCases := map[string]struct {
+		command string
+		want    bool
+	}{
+		"npm test":                                       {"npm test", true},
+		"npm test with redirections and a pipe":          {"npm t 2>&1 | tail -20", true},
+		"npm test into a file":                           {"npm test > out.txt 2> err.txt", true},
+		"npm test with a file after --":                  {"npm test -- src/parser.test.ts", false},
+		"npm test with a name filter":                    {"npm test -- -t 'union'", false},
+		"npm test with an option only":                   {"npm test -- --reporter verbose", true},
+		"a package script fixes its own files":           {"npm run test:unit", true},
+		"a package script with a file added":             {"npm run -s test:unit src/parser.test.ts", false},
+		"yarn test with a filter":                        {"yarn test --grep union", false},
+		"pnpm runs vitest on a file":                     {"pnpm vitest run src/parser.test.ts", false},
+		"vitest run":                                     {"npx vitest run", true},
+		"vitest run on a directory":                      {"npx vitest run src", true},
+		"vitest run on a file":                           {"npx vitest run src/parser.test.ts", false},
+		"vitest run on a file given as an absolute path": {"npx vitest run /home/dev/work/src/parser.test.ts", false},
+		"vitest with a valued option":                    {"npx vitest run --reporter verbose", true},
+		"vitest with a valued option before a file":      {"npx vitest --config vitest.config.ts src/parser.test.ts", false},
+		"vitest with a name filter":                      {"npx vitest -t union", false},
+		"vitest with a name filter given with =":         {"npx vitest --testNamePattern=union", false},
+		"jest with a name filter":                        {"jest --testNamePattern union", false},
+		"mocha with grep":                                {"mocha -g union", false},
+		"node --test with a glob":                        {"node --import tsx --test src/*.test.ts", true},
+		"node --test without operands":                   {"node --test", true},
+		"node --test on a file":                          {"node --import tsx --test src/parser.test.ts", false},
+		"node --test with a name pattern":                {"node --test --test-name-pattern=union", false},
+		"node --test only":                               {"node --test --test-only", false},
+		"bun test":                                       {"bun test", true},
+		"bun test on a file":                             {"bun test src/parser.test.ts", false},
+		"a test file run directly":                       {"npx tsx src/parser.test.ts", false},
+		"a check is not a test run":                      {"node check.mjs", false},
+		"no run":                                         {"ls", false},
+		"type checking then testing":                     {"npx tsc --noEmit && npm test", true},
+		"one whole run among others":                     {"npx vitest run src/parser.test.ts; npm test", true},
+		"both outputs into a file":                       {"npm test &> src/parser.test.ts", true},
+		"a redirection at the end":                       {"npm test >", true},
+		"redirection operator with its file":             {"npm test > src/parser.test.ts", true},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := compliance.WholeTestRun(tc.command, read)
+
+			// assert
+			if got != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestGranulate_shouldCountTheWholeTestRuns(t *testing.T) {
+	// setup: two whole test runs, one narrowed, one check
+	steps := []compliance.Step{{Run: compliance.TestRun, Whole: true}, {Run: compliance.TestRun}, {Run: compliance.CheckRun}, {Run: compliance.TestRun, Whole: true}}
+
+	// execute
+	got := compliance.Granulate(steps)
+
+	// assert
+	if got.TestRuns != 3 || got.WholeTestRuns != 2 {
 		t.Errorf("got %+v", got)
 	}
 }

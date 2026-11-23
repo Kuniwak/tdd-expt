@@ -393,6 +393,8 @@ func (h heredoc) read(s string, i int) (string, int) {
 type Step struct {
 	Edit bool
 	Run  Run
+	// Whole is set for a test run that runs every test (WholeTestRun).
+	Whole bool
 }
 
 // Granularity is DR-106 metric 6 after Fucci et al. (2017): an episode is
@@ -401,6 +403,9 @@ type Step struct {
 // deviation) are of the edits per episode; nil when undefined.
 type Granularity struct {
 	TestRuns, CheckRuns, Episodes int
+	// WholeTestRuns counts the test runs that run every test
+	// (formal-plan.md 2.6).
+	WholeTestRuns int
 	// Unverified counts the edits after the last verification run.
 	Unverified int
 	Median, SD *float64
@@ -418,6 +423,9 @@ func Granulate(steps []Step) Granularity {
 		switch s.Run {
 		case TestRun:
 			g.TestRuns++
+			if s.Whole {
+				g.WholeTestRuns++
+			}
 		case CheckRun:
 			g.CheckRuns++
 		default:
@@ -477,7 +485,9 @@ func StepsOf(calls []Call, commits map[string]string, edits map[string]bool, sna
 		commit, ok := commits[c.ID]
 		steps[i].Edit = ok && edits[commit]
 		if c.Name == "Bash" && !(c.IsError && strings.HasPrefix(c.Result, "<tool_use_error>")) {
-			steps[i].Run = ClassifyCommand(c.Command, callFiles(commit, ok, snapshot, written))
+			files := callFiles(commit, ok, snapshot, written)
+			steps[i].Run = ClassifyCommand(c.Command, files)
+			steps[i].Whole = steps[i].Run == TestRun && WholeTestRun(c.Command, files)
 		}
 		if c.Name == "Write" {
 			written[workPath(c.FilePath)] = c.Content
@@ -498,4 +508,111 @@ func callFiles(commit string, ok bool, snapshot func(string) Files, written map[
 		s, found := written[p]
 		return s, found
 	}
+}
+
+// WholeTestRun tells whether a Bash command runs every test of the work
+// directory (formal-plan.md 2.6, assumption G87): one of its simple commands
+// is a test run (ClassifyCommand) that neither names a file of the work
+// directory nor filters the tests by name. A package script defines the
+// suite; only the words added after its name can narrow it. A test file run
+// directly names a file. Words that are not readable files (directories,
+// globs, name substrings) do not narrow, and redirections are not words of
+// the command.
+func WholeTestRun(command string, files Files) bool {
+	for _, c := range splitShell(command) {
+		c.words = dropRedirections(c.words)
+		if classifySimple(c, command, files, 0) == TestRun && !narrowed(unwrap(c.words), files) {
+			return true
+		}
+	}
+	return false
+}
+
+// narrowed tells whether the words of a test run narrow the tests it runs.
+func narrowed(words []string, files Files) bool {
+	if len(words) == 0 {
+		return false
+	}
+	prog, args := path.Base(words[0]), words[1:]
+	switch {
+	case prog == "npm" && len(args) > 0 && (args[0] == "test" || args[0] == "t" || args[0] == "tst"):
+		return narrows(args[1:], files)
+	case (prog == "npm" || prog == "bun") && len(args) > 0 && (args[0] == "run" || args[0] == "run-script"):
+		return narrows(afterOperand(args[1:]), files)
+	case prog == "pnpm" || prog == "yarn":
+		if len(args) > 0 && (args[0] == "run" || args[0] == "run-script") {
+			args = args[1:]
+		}
+		if _, ok := scripts(files)[firstOperand(args)]; ok {
+			return narrows(afterOperand(args), files)
+		}
+		return narrowed(args, files)
+	case (prog == "bun" || prog == "deno") && len(args) > 0 && args[0] == "test":
+		return narrows(args[1:], files)
+	}
+	return narrows(args, files)
+}
+
+// afterOperand returns the words after the first operand (a script name).
+func afterOperand(words []string) []string {
+	for i, w := range words {
+		if !strings.HasPrefix(w, "-") {
+			return words[i+1:]
+		}
+	}
+	return nil
+}
+
+// nameFilters are options of the test runners that select tests by name or
+// run only some of them.
+var nameFilters = map[string]bool{"-t": true, "--testNamePattern": true, "--test-name-pattern": true, "--test-skip-pattern": true,
+	"-g": true, "--grep": true, "--fgrep": true, "--test-only": true, "--only": true, "--testPathPattern": true, "--filter": true,
+	"--changed": true, "--related": true, "-o": true, "--onlyChanged": true}
+
+// runnerValued are options of the runtimes and test runners that take the
+// next word as their value.
+var runnerValued = map[string]bool{"--reporter": true, "--config": true, "-c": true, "--root": true, "--dir": true, "--environment": true,
+	"--pool": true, "--project": true, "--test-reporter": true, "--test-reporter-destination": true, "--timeout": true,
+	"--testTimeout": true, "--test-timeout": true, "--outputFile": true}
+
+// narrows tells whether arguments of a test run select some tests: a name
+// filter, or an operand that is a file of the work directory.
+func narrows(args []string, files Files) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, _, _ := strings.Cut(a, "=")
+		switch {
+		case nameFilters[name]:
+			return true
+		case (valued[a] || runnerValued[a]) && !strings.Contains(a, "="):
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			if _, ok := files(workPath(a)); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// redirection matches a redirection word: an optional descriptor or "&",
+// then the operator, then possibly its target in the same word.
+var redirection = regexp.MustCompile(`^(?:[0-9]*|&)(?:>>?|<)(?:&[0-9-]?)?`)
+
+// dropRedirections takes the redirections and their targets out of the
+// words of a simple command.
+func dropRedirections(words []string) []string {
+	var out []string
+	for i := 0; i < len(words); i++ {
+		w := words[i]
+		m := redirection.FindString(w)
+		switch {
+		case m == "":
+			out = append(out, w)
+		case m == w && strings.ContainsAny(m[len(m)-1:], "<>") && i+1 < len(words):
+			i++ // "> file": the target is the next word
+		}
+	}
+	return out
 }

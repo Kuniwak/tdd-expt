@@ -52,6 +52,11 @@ type Judgment struct {
 	// implementation point and up to the end of the stage changes tests.
 	// It is false for every other class.
 	TestLast bool
+	// Window is the number of snapshots in the window W, after the event
+	// and before the implementation point: the first Window snapshots of
+	// After (formal-plan.md 2.6, red in the window). It is 0 without an
+	// implementation point.
+	Window int
 }
 
 // ClassifyEvent is Classify with the details of the judgment.
@@ -63,11 +68,11 @@ func ClassifyEvent(baseline map[string]bool, after []Observed) Judgment {
 	tested := func(s Observed) bool { return s.TestChange }
 	switch {
 	case slices.ContainsFunc(after[:p], tested):
-		return Judgment{Class: TestFirst}
+		return Judgment{Class: TestFirst, Window: p}
 	case after[p].TestChange:
-		return Judgment{Class: DeemedTestFirst}
+		return Judgment{Class: DeemedTestFirst, Window: p}
 	}
-	return Judgment{Class: NotTestFirst, TestLast: slices.ContainsFunc(after[p+1:], tested)}
+	return Judgment{Class: NotTestFirst, TestLast: slices.ContainsFunc(after[p+1:], tested), Window: p}
 }
 
 // point returns the index of the implementation point in after, or -1.

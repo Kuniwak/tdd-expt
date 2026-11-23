@@ -1,6 +1,10 @@
 // Command replay re-runs the tests at every snapshot of trial records and
 // writes the observations, for the secondary compliance results (red runs;
-// DR-090). The test-first rate comes from cmd/compliance (DR-097).
+// DR-090). The test-first rate comes from cmd/compliance (DR-097). When
+// cmd/compliance has written the windows of the test-first events
+// (compliance-secondary.json), replay-summary.json also counts the windows
+// in which a test failed (formal-plan.md 2.6, assumption G87); run
+// cmd/compliance first.
 // Usage: replay -harness <dir> <record dir>...
 package main
 
@@ -132,7 +136,42 @@ func replayRecord(harness, rec string) error {
 		return err
 	}
 	summary := map[string]any{"snapshots": len(obs), "unsupported_snapshots": unsupported, "inconsistent_snapshots": inconsistent,
-		"imports_typescript": ts}
+		"imports_typescript": ts, "red": redSummary(rec, obs)}
 	b, _ := json.MarshalIndent(summary, "", "  ")
 	return os.WriteFile(filepath.Join(rec, "replay-summary.json"), b, 0o644)
+}
+
+// redSummary counts the test-first events of a record whose window shows a
+// failing test (formal-plan.md 2.6, G87): test_first windows, observed
+// (a snapshot in the window ran tests with the same results twice), red
+// (one of those failed), and share (red over observed, nil without an
+// observed window). It is nil when compliance-secondary.json is missing, an
+// error, or without the windows.
+func redSummary(rec string, obs []replay.Observation) map[string]any {
+	b, err := os.ReadFile(filepath.Join(rec, "compliance-secondary.json"))
+	if err != nil {
+		return nil
+	}
+	var sec struct {
+		Windows *[][]string `json:"test_first_windows"`
+	}
+	if json.Unmarshal(b, &sec) != nil || sec.Windows == nil {
+		return nil
+	}
+	at := map[string]replay.Observation{}
+	for _, o := range obs {
+		at[o.Commit] = o
+	}
+	r := compliance.RedInWindows(*sec.Windows, func(commit string) (observed, failed bool) {
+		o, ok := at[commit]
+		if !ok || !o.Consistent || len(o.Tests) == 0 {
+			return false, false
+		}
+		return true, !o.Green()
+	})
+	out := map[string]any{"test_first": r.TestFirst, "observed": r.Observed, "red": r.Red, "share": nil}
+	if s, ok := r.Share(); ok {
+		out["share"] = s
+	}
+	return out
 }

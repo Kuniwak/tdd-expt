@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
 )
 
 func j(c compliance.Class, testLast bool) compliance.Judgment {
@@ -80,5 +81,20 @@ func TestAroundCompaction_shouldPutTheEventsOfTheCompactionTurnBefore(t *testing
 	// assert
 	if before != (compliance.Tally{TestFirst: 2}) || after != (compliance.Tally{NoTest: 1, Deemed: 1}) {
 		t.Errorf("got before %+v, after %+v", before, after)
+	}
+}
+
+func TestByKind_shouldTallyRequestsAndCounterexamplesApart(t *testing.T) {
+	// setup: a request, two counterexample events, another request
+	ce := []protocol.Counterexample{{Input: "x"}}
+	events := []compliance.Event{{Stage: 1}, {Stage: 1, CEs: ce}, {Stage: 1, CEs: ce}, {Stage: 2}}
+	js := []compliance.Judgment{j(compliance.TestFirst, false), j(compliance.NotTestFirst, true), j(compliance.DeemedTestFirst, false), j(compliance.NoImplementation, false)}
+
+	// execute
+	req, cex := compliance.ByKind(events, js)
+
+	// assert
+	if req != (compliance.Tally{TestFirst: 1, NoImplementation: 1}) || cex != (compliance.Tally{Deemed: 1, TestLast: 1}) {
+		t.Errorf("got %+v and %+v", req, cex)
 	}
 }

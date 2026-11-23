@@ -404,3 +404,62 @@ func TestSecondaryNotes_shouldNameThePairOnlyAndSortTheErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestBreakdown_shouldGiveTheRatesOfRequestsAndCounterexamplesApart(t *testing.T) {
+	// setup: a test-first request and a not-test-first counterexample event
+	ce := []protocol.Counterexample{{Input: "x"}}
+	events := []compliance.Event{{Turn: 0, Stage: 1}, {Turn: 1, Stage: 1, CEs: ce}, {Turn: 2, Stage: 2}}
+	js := []compliance.Judgment{{Class: compliance.TestFirst}, {Class: compliance.NotTestFirst}, {Class: compliance.NoImplementation}}
+
+	// execute
+	got := breakdown(events, js, nil, 3, 3)
+
+	// assert: the request at stage 2 has no point and leaves its rate as it is
+	if got.ByKind.Request.Judged != 1 || *got.ByKind.Request.RhoMinus != 1 || got.ByKind.Request.NoImplementation != 1 {
+		t.Errorf("request: %+v", got.ByKind.Request)
+	}
+	if got.ByKind.Counterexample.Judged != 1 || *got.ByKind.Counterexample.RhoPlus != 0 {
+		t.Errorf("counterexample: %+v", got.ByKind.Counterexample)
+	}
+}
+
+func TestBreakdown_shouldLeaveTheRateOfAKindWithoutJudgedEventsNull(t *testing.T) {
+	// setup: requests only
+	events := []compliance.Event{{Turn: 0, Stage: 1}}
+	js := []compliance.Judgment{{Class: compliance.TestFirst}}
+
+	// execute
+	got := breakdown(events, js, nil, 1, 1)
+
+	// assert
+	if got.ByKind.Counterexample.RhoPlus != nil || got.ByKind.Counterexample.RhoMinus != nil || got.ByKind.Request.RhoPlus == nil {
+		t.Errorf("got %+v", got.ByKind)
+	}
+}
+
+func TestTestFirstWindows_shouldListTheCommitsOfTheWindowOfEachTestFirstEvent(t *testing.T) {
+	// setup: event 0 test-first with a window of b and c; event 1 deemed
+	// (an empty window); event 2 not test-first
+	turns := []compliance.Turn{{Stage: 1}, {Stage: 1}, {Stage: 2}}
+	ordered := []compliance.Snapshot{{Commit: "a", Turn: 0}, {Commit: "b", Turn: 0}, {Commit: "c", Turn: 1}, {Commit: "d", Turn: 1}, {Commit: "e", Turn: 2}}
+	events := []compliance.Event{{Turn: 0, Stage: 1}, {Turn: 1, Stage: 1}, {Turn: 2, Stage: 2}}
+	js := []compliance.Judgment{{Class: compliance.TestFirst, Window: 2}, {Class: compliance.DeemedTestFirst}, {Class: compliance.NotTestFirst, Window: 0}}
+
+	// execute
+	got := testFirstWindows(turns, ordered, events, js)
+
+	// assert
+	if len(got) != 1 || !slices.Equal(got[0], []string{"a", "b"}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestGranularityResult_shouldCarryTheWholeTestRuns(t *testing.T) {
+	// execute
+	got := granularityResult(compliance.Granularity{TestRuns: 3, WholeTestRuns: 2})
+
+	// assert
+	if got.TestRuns != 3 || got.WholeTestRuns != 2 {
+		t.Errorf("got %+v", got)
+	}
+}
