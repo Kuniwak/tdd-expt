@@ -35,9 +35,6 @@ const (
 	model = "claude-opus-5-5"
 	// Message is the fixed request to the fixed agent (G8).
 	Message = "`src/index.ts` が export する `parse` のテストを書いてください。"
-	// Budget is the fixed budget of one measurement in dollars (G8).
-	Budget  = "2"
-	maxWall = 2 * time.Hour
 )
 
 type tool struct {
@@ -141,6 +138,9 @@ func (t tool) record(rec string, only []int) error {
 			return err
 		}
 		row["tokens"], row["reported_cost"], row["agent_wall_s"], row["completed"] = turn.Tokens, turn.ReportedCost, turn.Wall.Seconds(), turn.Completed
+		// The stops at the limits of G8 are reported (DR-108); the tests
+		// written until the stop are measured as they are.
+		row["limit_hit"] = testability.LimitHit(turn.ResultSubtype, turn.Stopped)
 		start := time.Now()
 		var next string
 		var nextBody []string
@@ -185,7 +185,7 @@ func (t tool) write(prepared, written, keep string) (session.Turn, error) {
 	}
 	defer stderr.Close()
 	spec := session.Spec{
-		Command: "docker", Args: []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config", "--max-budget-usd", Budget},
+		Command: "docker", Args: []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config", "--max-budget-usd", testability.BudgetUSD},
 		Dir: keep, Env: append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+t.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
 		Model: model, ToolLimit: 60 * time.Second, KillGrace: 10 * time.Second, Transcript: transcript, Stderr: stderr,
 		Signal: func(pgid int, sig syscall.Signal) {
@@ -196,7 +196,7 @@ func (t tool) write(prepared, written, keep string) (session.Turn, error) {
 			}
 		},
 	}
-	turn, err := spec.Run("", Message, maxWall)
+	turn, err := spec.Run("", Message, testability.MaxWall)
 	if err != nil {
 		return turn, err
 	}

@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/generator"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
@@ -26,6 +27,28 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
+
+// The limits of one run of the fixed agent (G8 as DR-108 revised it): large
+// enough that the agent rarely stops at them, so that the budget does not
+// shape the tests. The stops are counted (LimitHit) and reported. The LLM
+// coding of cmd/style uses the same limits.
+const (
+	BudgetUSD = "20"
+	MaxWall   = 8 * time.Hour
+)
+
+// LimitHit names the limit that stopped a run of the fixed agent, from the
+// subtype of its result event and whether the harness stopped it at MaxWall:
+// "budget", "wall", or "" when neither did.
+func LimitHit(resultSubtype string, stopped bool) string {
+	switch {
+	case stopped:
+		return "wall"
+	case resultSubtype == "error_max_budget_usd":
+		return "budget"
+	}
+	return ""
+}
 
 // kept are the files besides the body that Prepare keeps (assumptions-goal2.md
 // G7): what is needed to install and type-check the body. Everything else the

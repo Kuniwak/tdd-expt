@@ -34,13 +34,12 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/session"
 	"github.com/Kuniwak/tdd-expt/harness/stageend"
 	"github.com/Kuniwak/tdd-expt/harness/style"
+	"github.com/Kuniwak/tdd-expt/harness/testability"
 )
 
-const (
-	model   = "claude-opus-5-5"
-	budget  = "1"
-	maxWall = 20 * time.Minute
-)
+// The coder runs under the large limits of the fixed agent of F5 (G8 as
+// DR-108 revised it); the items it stopped at are listed in limits.tsv.
+const model = "claude-opus-5-5"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -242,9 +241,14 @@ func code(harness, out, tokenFile string, dry bool) error {
 			}
 			continue
 		}
-		text, err := ask(harness, token, filepath.Join(out, "transcripts", id), prompt)
+		text, limit, err := ask(harness, token, filepath.Join(out, "transcripts", id), prompt)
 		if err != nil {
 			return fmt.Errorf("%s: %w", id, err) // the coder did not run: run code again
+		}
+		if limit != "" {
+			if err := appendLine(filepath.Join(out, "limits.tsv"), id+"\t"+limit); err != nil {
+				return err
+			}
 		}
 		a, err := sc.ParseAnswer(text)
 		if err != nil {
@@ -266,36 +270,38 @@ func code(harness, out, tokenFile string, dry bool) error {
 }
 
 // ask runs the fixed coder in a fresh agent container with an empty working
-// directory, as the fixed agent of F5 is run (cmd/testability).
-func ask(harness, token, keep, prompt string) (string, error) {
+// directory, as the fixed agent of F5 is run (cmd/testability). It returns
+// the answer and the limit that stopped the coder, if any
+// (testability.LimitHit).
+func ask(harness, token, keep, prompt string) (string, string, error) {
 	if err := os.MkdirAll(keep, 0o755); err != nil {
-		return "", err
+		return "", "", err
 	}
 	allow, err := domains(filepath.Join(harness, "env", "allow-domains.txt"))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	proxy, err := domains(filepath.Join(harness, "env", "proxy-domains.txt"))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	tr, err := env.Up(env.LocalDocker, allow, proxy)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer tr.Down()
 	transcript, err := os.Create(filepath.Join(keep, "transcript.jsonl"))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer transcript.Close()
 	stderr, err := os.Create(filepath.Join(keep, "stderr.log"))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer stderr.Close()
 	spec := session.Spec{
-		Command: "docker", Args: []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config", "--max-budget-usd", budget},
+		Command: "docker", Args: []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config", "--max-budget-usd", testability.BudgetUSD},
 		Dir: keep, Env: append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
 		Model: model, ToolLimit: 60 * time.Second, KillGrace: 10 * time.Second, Transcript: transcript, Stderr: stderr,
 		Signal: func(pgid int, sig syscall.Signal) {
@@ -306,15 +312,30 @@ func ask(harness, token, keep, prompt string) (string, error) {
 			}
 		},
 	}
-	if _, err := spec.Run("", prompt, maxWall); err != nil {
-		return "", err
+	turn, err := spec.Run("", prompt, testability.MaxWall)
+	if err != nil {
+		return "", "", err
 	}
+	limit := testability.LimitHit(turn.ResultSubtype, turn.Stopped)
 	r, err := os.Open(filepath.Join(keep, "transcript.jsonl"))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer r.Close()
-	return style.ResultText(r)
+	text, err := style.ResultText(r)
+	return text, limit, err
+}
+
+func appendLine(path, line string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(f, line)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func domains(path string) ([]string, error) {

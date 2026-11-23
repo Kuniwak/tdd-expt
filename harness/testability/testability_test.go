@@ -200,3 +200,32 @@ func TestPrepare_shouldKeepOnlyTheBodyAndInstallFiles(t *testing.T) {
 		t.Errorf("want %v, got %v", want, got)
 	}
 }
+
+// G8 as DR-108 revised it: one measurement may spend 20 dollars and 8 hours.
+func TestBudget_shouldBeTheLargeLimitsOfDR108(t *testing.T) {
+	if testability.BudgetUSD != "20" || testability.MaxWall != 8*time.Hour {
+		t.Errorf("want 20 dollars and 8 hours, got %s and %v", testability.BudgetUSD, testability.MaxWall)
+	}
+}
+
+func TestLimitHit_shouldNameTheLimitThatStoppedTheAgent(t *testing.T) {
+	cases := []struct {
+		subtype string
+		stopped bool
+		want    string
+	}{
+		{"success", false, ""},
+		{"error_max_budget_usd", false, "budget"},
+		{"", true, "wall"},
+		{"error_during_execution", false, ""},
+	}
+	for _, c := range cases {
+		// execute
+		got := testability.LimitHit(c.subtype, c.stopped)
+
+		// assert
+		if got != c.want {
+			t.Errorf("%q, %v: want %q, got %q", c.subtype, c.stopped, c.want, got)
+		}
+	}
+}

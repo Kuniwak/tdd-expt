@@ -129,6 +129,23 @@ func TestRun_shouldNotCompleteATurnEndedByAnAPIError(t *testing.T) {
 	}
 }
 
+func TestRun_shouldKeepTheResultSubtypeOfATurnStoppedByTheBudget(t *testing.T) {
+	// setup: Claude Code ends the turn at --max-budget-usd (G8 as DR-108
+	// revised it counts these stops).
+	spec := stub(t, io.Discard)
+
+	// execute
+	got, err := spec.Run("", "budget", time.Minute)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Completed || got.ResultSubtype != "error_max_budget_usd" {
+		t.Errorf("want an incomplete turn with the budget subtype, got %+v", got)
+	}
+}
+
 func TestRun_shouldNotInterruptASubagentCall(t *testing.T) {
 	// setup: a subagent call stays open longer than the tool limit; the
 	// limit applies to the tool calls inside it instead.

@@ -66,6 +66,10 @@ type Turn struct {
 	LimitedUntil *time.Time
 	// Completed is true when Claude Code reported the turn as finished.
 	Completed bool
+	// ResultSubtype is the subtype of the turn's result event, such as
+	// "success" or "error_max_budget_usd" (a stop at --max-budget-usd), or
+	// empty without a result event.
+	ResultSubtype string
 	// Stopped is true when the harness stopped the turn at its time limit.
 	Stopped bool
 	// TokenCapped is true when RunLimited stopped the turn at its token limit.
@@ -284,6 +288,7 @@ func read(r io.Reader, transcript io.Writer, w *watch, b *budget) (Turn, error) 
 			// A turn cut by an API error still reports subtype "success",
 			// with is_error set.
 			t.Completed = e.Subtype == "success" && !e.IsError
+			t.ResultSubtype = e.Subtype
 			if e.IsError {
 				t.Error = e.TerminalReason + ": " + e.APIError
 			}
