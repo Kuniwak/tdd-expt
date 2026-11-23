@@ -124,6 +124,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-108](108-assumption-review-2.md) | 仮定の確認（R13）の第 2 回の結果 | 採用 |
 | [DR-109](109-stage-cut-and-argv-blinding.md) | 段階を削る仕組みを凍結の前に作り、群をコマンドラインに出さない | 採用 |
 | [DR-110](110-assumption-review-3.md) | 仮定の確認（R13）の第 3 回の結果 | 採用 |
+| [DR-111](111-functional-form-sensitivity.md) | 主要なモデルの関数形の感度分析を足す | 採用 |
 
 ## 取り下げと改訂の関係
 
