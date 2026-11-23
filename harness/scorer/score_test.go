@@ -76,7 +76,7 @@ func TestScore(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			// execute
-			got, _, err := scorer.Score(unionCases(), 3, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), impl(tc.decide), rejectsSemicolons)
+			got, _, err := scorer.Score(unionCases(), 3, protocol.PerTurn, 1, rand.New(rand.NewPCG(1, 1)), impl(tc.decide), rejectsSemicolons)
 
 			// assert
 			if err != nil {
@@ -101,7 +101,7 @@ func TestScore_shouldStopAtTheFirstTimeout(t *testing.T) {
 	}
 
 	// execute
-	got, records, err := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), impl(decide), rejectsSemicolons)
+	got, records, err := scorer.Score(cases, 3, protocol.PerTurn, 1, rand.New(rand.NewPCG(1, 1)), impl(decide), rejectsSemicolons)
 
 	// assert
 	if err != nil {
@@ -137,8 +137,8 @@ func TestScore_shouldChooseTheSameWrongInputForTheSameSeed(t *testing.T) {
 	cases, _, judge, acceptAll := lockedWrongCases()
 	for seed := uint64(0); seed < 20; seed++ {
 		// execute
-		a, _, err := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
-		b, _, err2 := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+		a, _, err := scorer.Score(cases, 3, protocol.PerTurn, 1, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+		b, _, err2 := scorer.Score(cases, 3, protocol.PerTurn, 1, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
 
 		// assert
 		if err != nil || err2 != nil {
@@ -157,7 +157,7 @@ func TestScore_shouldChooseAnyWrongInputAtRandom(t *testing.T) {
 
 	// execute
 	for seed := uint64(0); seed < 60; seed++ {
-		got, _, err := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+		got, _, err := scorer.Score(cases, 3, protocol.PerTurn, 1, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +188,7 @@ func TestScore_perTurnShrinkingShouldKeepTheStagesElement(t *testing.T) {
 			rejectAll := impl(func(string) scorer.Outcome { return scorer.Rejected })
 
 			// execute
-			got, _, err := scorer.Score(cases, k, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), rejectAll, rejectsSemicolons)
+			got, _, err := scorer.Score(cases, k, protocol.PerTurn, 1, rand.New(rand.NewPCG(1, 1)), rejectAll, rejectsSemicolons)
 
 			// assert
 			if err != nil {

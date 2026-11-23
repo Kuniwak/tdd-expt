@@ -27,7 +27,7 @@ type Judge func(input string) (requirement.Verdicts, error)
 // shrinks it to a locally minimal counterexample that keeps the requirement and, in
 // the per-turn scope, the stage's element. It returns the protocol result and
 // the records of the sample's calls (not the shrinking calls).
-func Score(cases []sample.Case, k int, scope protocol.Scope, pick *rand.Rand, call Call, judge Judge) (protocol.Result, []Record, error) {
+func Score(cases []sample.Case, k int, scope protocol.Scope, limit int, pick *rand.Rand, call Call, judge Judge) (protocol.Result, []Record, error) {
 	var records []Record
 	var wrong []sample.Case
 	for _, c := range cases {

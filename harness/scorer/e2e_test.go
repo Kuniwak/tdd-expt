@@ -51,7 +51,7 @@ func TestScore_endToEnd(t *testing.T) {
 			}
 
 			// execute
-			got, records, err := scorer.Score(cases, tc.k, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), p.Call, asks.Judge)
+			got, records, err := scorer.Score(cases, tc.k, protocol.PerTurn, 1, rand.New(rand.NewPCG(1, 1)), p.Call, asks.Judge)
 
 			// assert
 			if err != nil {

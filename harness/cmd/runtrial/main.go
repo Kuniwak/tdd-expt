@@ -423,7 +423,7 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 	if err != nil {
 		return protocol.Result{}, err
 	}
-	result, records, err := scorer.Score(stored.Cases, k, scope, key.PickRand(), p.Call, asks.Judge)
+	result, records, err := scorer.Score(stored.Cases, k, scope, 1, key.PickRand(), p.Call, asks.Judge)
 	if err == nil {
 		r.remember(k, result)
 	}
