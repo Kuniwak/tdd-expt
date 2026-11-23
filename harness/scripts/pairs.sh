@@ -7,13 +7,18 @@
 # decision is mechanical and made before any outcome is computed.
 # Usage: pairs.sh <phase> <first pair> <last pair> <runs dir> <token file> [samples dir] [caps file]
 # The main phase needs the caps file of cmd/caps.
+# PAIRS_BIN, a directory with runtrial, classify and health, exists for the
+# tests.
 set -u
 cd "$(dirname "$0")/.."
 phase=$1 first=$2 last=$3 runs=$4 token=$5 samples=${6:-} caps=${7:-}
 if [ "$phase" = main ] && [ -z "$caps" ]; then echo "pairs.sh: the main phase needs a caps file" >&2; exit 2; fi
 export PATH="$HOME/.docker/bin:$PATH"
-bin=$(mktemp -d)/runtrial
-go build -o "$bin" ./cmd/runtrial || exit 1
+bin=${PAIRS_BIN:-}
+if [ -z "$bin" ]; then
+  bin=$(mktemp -d)
+  for c in runtrial classify health; do go build -o "$bin/$c" "./cmd/$c" || exit 1; done
+fi
 mkdir -p "$runs"
 # The host monitor (assumptions-goal2.md G45) runs while the pairs run and
 # ends with the script. A failure of the monitor does not stop the trials.
@@ -43,7 +48,7 @@ for pair in $(seq "$first" "$last"); do
     mkdir -p "$dir"
     trials=
     for g in T C; do
-      "$bin" -group "$g" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$g" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} > "$dir/$g.out" 2>&1 &
+      "$bin/runtrial" -group "$g" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$g" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} > "$dir/$g.out" 2>&1 &
       trials="$trials $!"
     done
     # Wait for the two trials only, not for other background jobs of the script.
@@ -52,11 +57,11 @@ for pair in $(seq "$first" "$last"); do
     for g in T C; do
       [ -f "$dir/$g/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$dir/$g/containers.json") >/dev/null 2>&1
     done
-    t=$(go run ./cmd/classify "$dir/T"); c=$(go run ./cmd/classify "$dir/C")
+    t=$("$bin/classify" "$dir/T"); c=$("$bin/classify" "$dir/C")
     # A failed health check is a harness component anomaly, which redoes the
     # pair like any harness-side fault (formal-plan.md 3.6).
     health=ok
-    go run ./cmd/health "$dir/T" "$dir/C" > "$dir/health.txt" 2>&1 || health=fail
+    "$bin/health" "$dir/T" "$dir/C" > "$dir/health.txt" 2>&1 || health=fail
     # The log shows only the fault classes, unordered and without the group
     # labels or outcomes, so that the pilot stays blinded (formal-plan.md 3.1).
     log "pair $pair attempt $attempt: faults=[$(printf '%s\n%s\n' "${t%% *}" "${c%% *}" | sort | tr '\n' ' ')] health=$health"
