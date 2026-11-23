@@ -15,6 +15,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 )
 
 func main() {
@@ -58,8 +59,12 @@ func main() {
 func readTrials(runs string, accepted []dataset.Accepted) ([]compliance.TrialResult, error) {
 	var trials []compliance.TrialResult
 	for _, a := range accepted {
-		for _, g := range []string{"T", "C"} {
-			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+		ts, err := layout.Groups(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			return nil, err
+		}
+		for _, tr := range ts {
+			g, rec := tr.Group, tr.Dir
 			b, err := os.ReadFile(filepath.Join(rec, "compliance.json"))
 			if err != nil {
 				return nil, fmt.Errorf("run cmd/compliance first: %w", blind.Error(rec, err)) // blinding, G42

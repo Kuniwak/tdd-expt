@@ -33,6 +33,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/generator"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
@@ -85,8 +86,11 @@ func main() {
 			fail(err)
 		}
 		var failed [][]int
-		for _, g := range []string{"T", "C"} {
-			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+		recs, err := layout.Records(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			fail(err)
+		}
+		for _, rec := range recs {
 			f, err := t.record(rec, pair)
 			if err != nil {
 				// Name the record by pair and attempt only (blinding, G42).

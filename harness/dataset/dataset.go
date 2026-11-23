@@ -18,6 +18,7 @@ import (
 
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/cost"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
@@ -266,8 +267,12 @@ func Load(runs string) ([]Row, error) {
 	}
 	var rows []Row
 	for _, a := range acc {
-		for _, g := range []string{"T", "C"} {
-			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+		ts, err := layout.Groups(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			return nil, err
+		}
+		for _, tr := range ts {
+			g, rec := tr.Group, tr.Dir
 			r, err := loadRecord(rec, a, g)
 			if err != nil {
 				// Name the record by pair and attempt only (blinding, G42).

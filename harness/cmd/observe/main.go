@@ -21,6 +21,7 @@ import (
 
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 )
 
 // machinery are the names of the recording machinery visible inside the
@@ -101,8 +102,11 @@ type pooled struct {
 func collect(runs string, accepted []dataset.Accepted) (pooled, error) {
 	var r pooled
 	for _, a := range accepted {
-		for _, g := range []string{"T", "C"} {
-			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+		recs, err := layout.Records(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			return pooled{}, err
+		}
+		for _, rec := range recs {
 			if err := r.add(rec, filepath.Join("pair"+a.Pair, a.Attempt)); err != nil {
 				return pooled{}, blind.Error(rec, err) // blinding, G42
 			}

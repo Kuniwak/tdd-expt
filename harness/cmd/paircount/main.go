@@ -23,6 +23,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
@@ -217,8 +218,11 @@ func calibrationTrials(runs string, fiveHour bool) ([]map[int]cost.Cost, float64
 	var trials []map[int]cost.Cost
 	hours := 0.0
 	for _, a := range acc {
-		for _, g := range []string{"T", "C"} {
-			dir := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+		recs, err := layout.Records(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, dir := range recs {
 			perStage, h, err := calibrationTrial(dir, fiveHour)
 			if err != nil {
 				return nil, 0, blind.Error(dir, err) // blinding, G42
@@ -330,8 +334,12 @@ func testabilityMeans(runs string) (float64, float64, error) {
 	}
 	sum, secs, n := 0.0, 0.0, 0
 	for _, a := range acc {
-		for _, g := range []string{"T", "C"} {
-			tf, err := os.Open(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "testability.jsonl"))
+		recs, err := layout.Records(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			return 0, 0, err
+		}
+		for _, rec := range recs {
+			tf, err := os.Open(filepath.Join(rec, "testability.jsonl"))
 			if err != nil {
 				continue
 			}

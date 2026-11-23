@@ -18,6 +18,7 @@ import (
 
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
@@ -255,8 +256,11 @@ func Runs(runs string) (Counts, error) {
 	}
 	var total Counts
 	for _, a := range accepted {
-		for _, g := range []string{"T", "C"} {
-			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+		recs, err := layout.Records(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			return Counts{}, err
+		}
+		for _, rec := range recs {
 			c, err := Count(rec)
 			if err != nil {
 				return Counts{}, blind.Error(rec, err)

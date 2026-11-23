@@ -44,6 +44,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/generator"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/replay"
@@ -98,8 +99,11 @@ func main() {
 		}
 		var recs []string
 		secErrs := map[string]error{}
-		for _, g := range []string{"T", "C"} {
-			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+		dirs, err := layout.Records(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			fail(err)
+		}
+		for _, rec := range dirs {
 			secErr, err := t.record(rec, pair)
 			if err != nil {
 				fail(withoutGroup(err, rec))

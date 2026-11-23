@@ -25,6 +25,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
@@ -119,8 +120,11 @@ func perStage(runs string, stages func(trial.Summary) map[int]cost.Cost) ([]map[
 	}
 	var out []map[int]cost.Cost
 	for _, a := range acc {
-		for _, g := range []string{"T", "C"} {
-			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+		recs, err := layout.Records(layout.Attempt(runs, a.Pair, a.Attempt))
+		if err != nil {
+			return nil, err
+		}
+		for _, rec := range recs {
 			b, err := os.ReadFile(filepath.Join(rec, "summary.json"))
 			if err != nil {
 				return nil, blind.Error(rec, err) // blinding, G42
