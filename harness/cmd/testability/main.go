@@ -4,8 +4,13 @@
 // for coverage, quality and fragility (G9 to G11). It appends one JSON line
 // per stage to testability.jsonl in each record.
 //
-// Usage: testability -token-file <file> [-stages 4,19,...] <record dir>...
-// Without -stages, every completed stage is measured.
+// Usage: testability -token-file <file> [-stages 4,19,...] [-stop-on YYYY-MM-DD] <record dir>...
+// Without -stages, every completed stage is measured. The records are
+// measured in the order of their pair numbers; with -stop-on, no record is
+// started on or after that day (local time), and the records and pairs left
+// unmeasured are counted on the standard error: they are missing (DR-116,
+// decision 2: three days before the main experiment's deadline). A record
+// reaching that day between its stages stops there and is counted too.
 //
 // Run it only while no trial runs: it uses the host's CPU and the plan's
 // usage (formal-plan.md 3.6).
@@ -13,6 +18,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -46,13 +52,20 @@ type tool struct {
 	// plan is the plan of stages of the record being measured (its
 	// stage-plan.txt); the zero value is stage.Full.
 	plan stage.Plan
+	// stopAt is when no more record is started; zero never stops.
+	stopAt time.Time
 }
 
 func main() {
 	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	harness := flag.String("harness", ".", "harness module directory")
 	stagesFlag := flag.String("stages", "", "comma-separated stages to measure (default: every completed stage)")
+	stopOn := flag.String("stop-on", "", "YYYY-MM-DD: start no record or stage on or after this day, local time (DR-116: three days before the deadline)")
 	flag.Parse()
+	stopAt, err := stopTime(*stopOn)
+	if err != nil {
+		fail(err)
+	}
 	tok, err := os.ReadFile(*tokenFile)
 	if err != nil {
 		fail(err)
@@ -75,17 +88,28 @@ func main() {
 			only = append(only, k)
 		}
 	}
+	t.stopAt = stopAt
 	if err := t.run(flag.Args(), only); err != nil {
 		fail(err)
 	}
 }
 
-// run measures each record in turn and stops at the first error.
+// run measures the records in the order of their pairs (schedule) and
+// stops at the first error. Records left at the stop time are counted on
+// the standard error, without their names or groups.
 func (t tool) run(recs []string, only []int) error {
-	for _, rec := range recs {
-		if err := t.record(rec, only); err != nil {
+	left, err := schedule(recs, t.stopAt, time.Now, func(rec string) error {
+		err := t.record(rec, only)
+		if err != nil && !errors.Is(err, errStopped) {
 			return blind.Error(rec, err) // blinding, G42
 		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		fmt.Fprintf(os.Stderr, "testability: stopped at %s: %d records of %d pairs not measured (missing)\n", t.stopAt.Format("2006-01-02"), len(left), unmeasuredPairs(left))
 	}
 	return nil
 }
@@ -142,6 +166,10 @@ func (t tool) record(rec string, only []int) error {
 	for i, k := range stages {
 		if len(only) > 0 && !slices.Contains(only, k) {
 			continue
+		}
+		// No stage starts at or after the stop time (DR-116, decision 2).
+		if stopped(time.Now(), t.stopAt) {
+			return errStopped
 		}
 		row := map[string]any{"stage": k, "time": time.Now().UTC()}
 		dir := filepath.Join(scratch, strconv.Itoa(k))
