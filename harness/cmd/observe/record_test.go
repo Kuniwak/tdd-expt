@@ -45,11 +45,11 @@ func TestTurnCounts_shouldCountInterventionsAndUsageLimits(t *testing.T) {
 {"Stage":2,"Interrupted":false,"Turn":{"LimitedUntil":null}}
 `
 	// execute
-	interventions, limits, err := turnCounts(strings.NewReader(turns))
+	got, err := turnCounts(strings.NewReader(turns))
 
 	// assert
-	if err != nil || interventions != 1 || limits != 1 {
-		t.Errorf("got %d, %d, %v; want 1, 1", interventions, limits, err)
+	if err != nil || got.interventions != 1 || got.limits != 1 {
+		t.Errorf("got %+v, %v; want 1, 1", got, err)
 	}
 }
 

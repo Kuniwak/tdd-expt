@@ -271,8 +271,8 @@ func (o *others) add(rec string) error {
 		return err
 	}
 	if err := read("turns.jsonl", func(f *os.File) error {
-		i, l, err := turnCounts(f)
-		o.interventions, o.limits = o.interventions+i, o.limits+l
+		s, err := turnCounts(f)
+		o.interventions, o.limits = o.interventions+s.interventions, o.limits+s.limits
 		return err
 	}); err != nil {
 		return err

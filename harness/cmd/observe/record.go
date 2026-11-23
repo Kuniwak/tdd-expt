@@ -61,10 +61,17 @@ func hookDurations(r io.Reader) ([]time.Duration, error) {
 	return out, err
 }
 
-// turnCounts counts the 60-second interventions and the turns the usage
-// limit stopped (turns.jsonl).
-func turnCounts(r io.Reader) (interventions, limits int, err error) {
-	err = lines(r, func(b []byte) error {
+// turnStats is what observe reads from the turns of a trial (turns.jsonl).
+type turnStats struct {
+	// interventions counts the 60-second interventions, and limits the
+	// turns the usage limit stopped.
+	interventions, limits int
+}
+
+// turnCounts reads the turns of a trial (turns.jsonl).
+func turnCounts(r io.Reader) (turnStats, error) {
+	var s turnStats
+	err := lines(r, func(b []byte) error {
 		var e struct {
 			Interrupted bool
 			Turn        struct{ LimitedUntil *time.Time }
@@ -73,14 +80,14 @@ func turnCounts(r io.Reader) (interventions, limits int, err error) {
 			return err
 		}
 		if e.Interrupted {
-			interventions++
+			s.interventions++
 		}
 		if e.Turn.LimitedUntil != nil {
-			limits++
+			s.limits++
 		}
 		return nil
 	})
-	return interventions, limits, err
+	return s, err
 }
 
 // parseDurations returns the time of each call of parse that answered
