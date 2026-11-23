@@ -134,10 +134,18 @@ func (e Extrapolation) Extrapolate(k int) float64 {
 
 // Cap returns B_k: five times c^_k, or ten times at a milestone.
 func (e Extrapolation) Cap(k int) float64 {
+	return e.CapIn(stage.Full, k)
+}
+
+// CapIn returns B_k at stage k of the plan: c^ is extrapolated to the
+// stage's position in the plan, the k of the analysis after a cut (G75),
+// and the multiplier is that of a milestone if stage k is one.
+func (e Extrapolation) CapIn(p stage.Plan, k int) float64 {
+	c := e.Extrapolate(p.Position(k))
 	if stage.IsMilestone(k) {
-		return milestoneMultiplier * e.Extrapolate(k)
+		return milestoneMultiplier * c
 	}
-	return ordinaryMultiplier * e.Extrapolate(k)
+	return ordinaryMultiplier * c
 }
 
 // Caps holds the extrapolations of both metrics. Time must be fitted with FitTime.
@@ -150,6 +158,9 @@ type Caps struct {
 	// out of the fit because it may include the environment's setup
 	// (formal-plan.md 1.11); its cap is five times this median (G34).
 	Stage1 Cost
+	// Plan is the plan of stages the caps apply to; the zero value is
+	// stage.Full. It is not part of caps.json.
+	Plan stage.Plan `json:"-"`
 }
 
 func (c Caps) scale() float64 {
@@ -195,7 +206,7 @@ func (c Caps) ordinaryTokCap(k int) float64 {
 	if k == 1 {
 		return c.scale() * ordinaryMultiplier * c.Stage1.Tok
 	}
-	return c.scale() * c.Tok.Cap(k)
+	return c.scale() * c.Tok.CapIn(c.Plan, k)
 }
 
 // ordinaryTimeCap returns the cap of the ordinary rule, scaled.
@@ -203,7 +214,7 @@ func (c Caps) ordinaryTimeCap(k int) time.Duration {
 	if k == 1 {
 		return time.Duration(c.scale() * ordinaryMultiplier * float64(c.Stage1.Time))
 	}
-	return time.Duration(c.scale() * c.Time.Cap(k) * float64(time.Second))
+	return time.Duration(c.scale() * c.Time.CapIn(c.Plan, k) * float64(time.Second))
 }
 
 // reachedOrdinary reports whether the per-stage cost at stage k has reached

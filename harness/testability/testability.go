@@ -302,6 +302,12 @@ var modes = map[string]requirement.Mode{"jsdoc": requirement.ModeJSDoc, "closure
 // A call with a second argument other than a mode string, or with a mode
 // before the mode stage, is not decided.
 func Quality(calls []Call, k int, asks oracle.Asks) (agreed, judged int, err error) {
+	return QualityIn(stage.Full, calls, k, asks)
+}
+
+// QualityIn counts as Quality does, with the requirement of stage k of the
+// plan; a call in a mode the plan does not have is not decided.
+func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged int, err error) {
 	for _, c := range calls {
 		mode := requirement.ModeNone
 		if c.NArgs >= 2 {
@@ -309,7 +315,7 @@ func Quality(calls []Call, k int, asks oracle.Asks) (agreed, judged int, err err
 				continue
 			}
 			m, ok := modes[*c.Mode]
-			if !ok || k < stage.Mode {
+			if !ok || k < stage.Mode || !slices.Contains(requirement.Modes(p), m) {
 				continue
 			}
 			mode = m
@@ -319,7 +325,7 @@ func Quality(calls []Call, k int, asks oracle.Asks) (agreed, judged int, err err
 		if err != nil {
 			return 0, 0, err
 		}
-		req := requirement.Decide(requirement.Input{Stage: k, Mode: mode, Generated: generated, Use: use, Verdicts: v})
+		req := requirement.Decide(requirement.Input{Plan: p, Stage: k, Mode: mode, Generated: generated, Use: use, Verdicts: v})
 		if req == requirement.None {
 			continue
 		}

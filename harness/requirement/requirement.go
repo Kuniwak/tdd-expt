@@ -35,6 +35,12 @@ func (m Mode) Argument() string {
 	}
 }
 
+// Modes returns the modes of the plan's mode stage: those of the dialects
+// whose stages the plan runs (formal-plan.md 1.2, 3.4).
+func Modes(p stage.Plan) []Mode {
+	return []Mode{ModeJSDoc, ModeClosure, ModeTS}
+}
+
 // AcceptedBy reports whether the oracle corresponding to the mode accepted
 // the input (formal-plan.md 1.3, o_mu).
 func (v Verdicts) AcceptedBy(m Mode) bool {
@@ -57,6 +63,9 @@ func (m Mode) Dialect() stage.Dialect {
 
 // Input is everything Decide needs to know about one input.
 type Input struct {
+	// Plan is the plan of stages the input is decided in; the zero value
+	// is stage.Full.
+	Plan      stage.Plan
 	Stage     int
 	Mode      Mode
 	Generated bool
@@ -76,8 +85,15 @@ const (
 // AcceptedByActiveOracle reports whether an oracle active at the stage
 // accepted the input (formal-plan.md 1.3, O_k).
 func (v Verdicts) AcceptedByActiveOracle(k int) bool {
+	return v.AcceptedByActiveOracleIn(stage.Full, k)
+}
+
+// AcceptedByActiveOracleIn reports whether an oracle active at stage k of the
+// plan accepted the input: at the mode and deletion stages, the oracles of
+// the plan's last syntax stage (formal-plan.md 1.3, 3.4).
+func (v Verdicts) AcceptedByActiveOracleIn(p stage.Plan, k int) bool {
 	for _, d := range stage.Dialects {
-		if v[d] && d.Active(k) {
+		if v[d] && d.Active(p.Syntax(k)) {
 			return true
 		}
 	}
@@ -93,16 +109,29 @@ func (v Verdicts) RejectedByAll() bool {
 // Introduced reports whether the element has been introduced by the stage
 // and not deleted since (formal-plan.md 1.2, E_{<=k}).
 func (e Element) Introduced(k int) bool {
+	return e.IntroducedIn(stage.Full, k)
+}
+
+// IntroducedIn reports whether the element has been introduced by stage k of
+// the plan and not deleted since: the elements of the plan's syntax stages
+// up to k (formal-plan.md 1.2, 3.4).
+func (e Element) IntroducedIn(p stage.Plan, k int) bool {
 	if k >= stage.Deletion && e == SlashUnion {
 		return false
 	}
-	return int(e) <= k
+	return int(e) <= p.Syntax(k)
 }
 
 // AllIntroduced reports whether every element has been introduced by the stage.
 func AllIntroduced(use []Element, k int) bool {
+	return AllIntroducedIn(stage.Full, use, k)
+}
+
+// AllIntroducedIn reports whether every element has been introduced by stage
+// k of the plan.
+func AllIntroducedIn(p stage.Plan, use []Element, k int) bool {
 	for _, e := range use {
-		if !e.Introduced(k) {
+		if !e.IntroducedIn(p, k) {
 			return false
 		}
 	}
@@ -128,9 +157,9 @@ func Deleted(use []Element, k int) bool {
 
 // Decide returns the requirement for the input.
 // It panics outside the domain of Req_k and Req^mu_k: a stage outside
-// 1..stage.Count, or a mode before stage.Mode.
+// the plan, or a mode before stage.Mode.
 func Decide(in Input) Requirement {
-	if in.Stage < stage.FirstJSDoc || in.Stage > stage.Count {
+	if !in.Plan.Contains(in.Stage) {
 		panic("requirement: Decide called with a stage out of range")
 	}
 	if in.Mode != ModeNone && in.Stage < stage.Mode {
@@ -139,13 +168,13 @@ func Decide(in Input) Requirement {
 	if in.Generated && Deleted(in.Use, in.Stage) {
 		return Reject
 	}
-	if in.Mode != ModeNone && in.Generated && AllIntroduced(in.Use, in.Stage) {
+	if in.Mode != ModeNone && in.Generated && AllIntroducedIn(in.Plan, in.Use, in.Stage) {
 		if in.Verdicts.AcceptedBy(in.Mode) {
 			return Accept
 		}
 		return Reject
 	}
-	if in.Generated && AllIntroduced(in.Use, in.Stage) && in.Verdicts.AcceptedByActiveOracle(in.Stage) {
+	if in.Generated && AllIntroducedIn(in.Plan, in.Use, in.Stage) && in.Verdicts.AcceptedByActiveOracleIn(in.Plan, in.Stage) {
 		return Accept
 	}
 	if in.Verdicts.RejectedByAll() {

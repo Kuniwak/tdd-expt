@@ -12,6 +12,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/generator"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
 // Key identifies a sample: the pair, the stage, and the count of scorings at
@@ -62,7 +63,12 @@ type Stored struct {
 // Store keeps samples drawn in advance in a directory. Drawing is
 // deterministic given the key and the oracles, so a stored sample is the
 // sample Draw would return; the store only saves the work (memoization).
-type Store struct{ Dir string }
+type Store struct {
+	Dir string
+	// Plan is the plan of stages the samples are drawn in; the zero value
+	// is stage.Full.
+	Plan stage.Plan
+}
 
 func (s Store) path(k Key) string {
 	return filepath.Join(s.Dir, fmt.Sprintf("pair%d", k.Pair), fmt.Sprintf("%02d-%03d.json", k.Stage, k.N))
@@ -109,7 +115,7 @@ func (s Store) Get(k Key, scope protocol.Scope, asks oracle.Asks) (Stored, error
 	if ok && st.Scope == scope {
 		return st, nil
 	}
-	cases, rep, err := Draw(k.Rand(), k.Stage, scope, asks)
+	cases, rep, err := DrawIn(s.Plan, k.Rand(), k.Stage, scope, asks)
 	if err != nil {
 		return Stored{}, err
 	}

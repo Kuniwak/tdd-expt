@@ -31,6 +31,12 @@ type Judge func(input string) (requirement.Verdicts, error)
 // returns the protocol result and the records of the sample's calls (not the
 // shrinking calls).
 func Score(cases []sample.Case, k int, scope protocol.Scope, limit int, pick *rand.Rand, call Call, judge Judge) (protocol.Result, []Record, error) {
+	return ScoreIn(stage.Full, cases, k, scope, limit, pick, call, judge)
+}
+
+// ScoreIn scores the cases of stage k of the plan as Score does; shrinking
+// keeps the requirement of the plan's stage.
+func ScoreIn(p stage.Plan, cases []sample.Case, k int, scope protocol.Scope, limit int, pick *rand.Rand, call Call, judge Judge) (protocol.Result, []Record, error) {
 	if limit < 1 {
 		panic("scorer: Score needs a limit of at least 1")
 	}
@@ -57,7 +63,7 @@ func Score(cases []sample.Case, k int, scope protocol.Scope, limit int, pick *ra
 	}
 	var ces []protocol.Counterexample
 	for _, c := range choose(wrong, limit, pick) {
-		ce, err := shrink(c, k, scope, call, judge)
+		ce, err := shrink(p, c, k, scope, call, judge)
 		if err != nil {
 			return protocol.Result{}, records, err
 		}
@@ -96,7 +102,7 @@ func correct(want requirement.Requirement, got Outcome) bool {
 
 // shrink shrinks a wrong case and returns its counterexample. Shrinking
 // errors (oracle or scoring failures) abort it.
-func shrink(c sample.Case, k int, scope protocol.Scope, call Call, judge Judge) (*protocol.Counterexample, error) {
+func shrink(p stage.Plan, c sample.Case, k int, scope protocol.Scope, call Call, judge Judge) (*protocol.Counterexample, error) {
 	var failure error
 	stillWrong := func(input string, want requirement.Requirement) bool {
 		r, err := call(input, c.Mode)
@@ -122,7 +128,7 @@ func shrink(c sample.Case, k int, scope protocol.Scope, call Call, judge Judge) 
 				failure = err
 				return false
 			}
-			if requirement.Decide(requirement.Input{Stage: k, Mode: c.Mode, Generated: true, Use: use, Verdicts: v}) != c.Want {
+			if requirement.Decide(requirement.Input{Plan: p, Stage: k, Mode: c.Mode, Generated: true, Use: use, Verdicts: v}) != c.Want {
 				return false
 			}
 			return stillWrong(in, c.Want)

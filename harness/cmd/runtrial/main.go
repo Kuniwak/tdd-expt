@@ -71,7 +71,7 @@ func main() {
 		os.Exit(1)
 	}
 	r.agentEnv = agentEnv
-	r.samples = sample.Store{Dir: *samples}
+	r.samples = sample.Store{Dir: *samples, Plan: r.plan}
 	sum, err := r.execute()
 	if werr := r.writeJSON("summary.json", map[string]any{"summary": sum, "error": errString(err)}); werr != nil && err == nil {
 		err = werr
@@ -128,6 +128,8 @@ type run struct {
 	prevStage int
 	harness   string
 	lastStage int
+	// plan is the plan of stages the trial runs.
+	plan stage.Plan
 	// agentEnv holds extra environment for Claude Code; empty except in
 	// accelerated fault injection.
 	agentEnv []string
@@ -379,7 +381,7 @@ func (r *run) execute() (trial.Summary, error) {
 	first, opening := r.opening()
 	hooks := hookClock{tr: tr}
 	cfg := trial.Config{
-		Type: r.typ, Prices: cost.Opus55,
+		Plan: r.plan, Type: r.typ, Prices: cost.Opus55,
 		Turn: spec.RunLimited,
 		Score: func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
 			return r.score(tr, servers.Asks(), k, scope, n)
@@ -470,7 +472,7 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 	if err != nil {
 		return protocol.Result{}, err
 	}
-	result, records, err := scorer.Score(stored.Cases, k, scope, r.counterexampleLimit(k), key.PickRand(), p.Call, asks.Judge)
+	result, records, err := scorer.ScoreIn(r.plan, stored.Cases, k, scope, r.counterexampleLimit(k), key.PickRand(), p.Call, asks.Judge)
 	if err == nil {
 		r.remember(k, result)
 	}
@@ -559,7 +561,7 @@ func (r *run) opening() (int, string) {
 	if r.start != nil {
 		return r.start.first, stage.Continuation(r.typ, r.start.first)
 	}
-	return stage.FirstJSDoc, stage.Request(r.typ, stage.FirstJSDoc)
+	return stage.FirstJSDoc, r.plan.Request(r.typ, stage.FirstJSDoc)
 }
 
 // startCommit is the message of the commit that holds the start.

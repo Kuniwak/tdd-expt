@@ -53,6 +53,7 @@ type Report struct {
 
 // sampler holds the state of drawing one sample.
 type sampler struct {
+	plan  stage.Plan
 	rng   *rand.Rand
 	k     int
 	scope protocol.Scope
@@ -66,16 +67,27 @@ type sampler struct {
 // missing ones are replaced by valid inputs drawn with up to N_max more
 // attempts, and the report records how many (formal-plan.md 1.5).
 func Draw(rng *rand.Rand, k int, scope protocol.Scope, asks oracle.Asks) ([]Case, Report, error) {
+	return DrawIn(stage.Full, rng, k, scope, asks)
+}
+
+// DrawIn draws the sample of stage k of the plan for the scope, as Draw does.
+func DrawIn(p stage.Plan, rng *rand.Rand, k int, scope protocol.Scope, asks oracle.Asks) ([]Case, Report, error) {
 	size := PerTurnSize
 	if scope == protocol.Milestone {
 		size = MilestoneSize
 	}
-	return DrawSized(rng, k, scope, size, asks)
+	return DrawSizedIn(p, rng, k, scope, size, asks)
 }
 
 // DrawSized draws a sample of the scope as Draw does, with the given size.
 func DrawSized(rng *rand.Rand, k int, scope protocol.Scope, size Size, asks oracle.Asks) ([]Case, Report, error) {
-	s := sampler{rng: rng, k: k, scope: scope, judge: asks.Judge, seen: map[string]bool{}}
+	return DrawSizedIn(stage.Full, rng, k, scope, size, asks)
+}
+
+// DrawSizedIn draws a sample of stage k of the plan as DrawIn does, with the
+// given size.
+func DrawSizedIn(p stage.Plan, rng *rand.Rand, k int, scope protocol.Scope, size Size, asks oracle.Asks) ([]Case, Report, error) {
+	s := sampler{plan: p, rng: rng, k: k, scope: scope, judge: asks.Judge, seen: map[string]bool{}}
 	limit := attemptsPerCase * (size.Valid + size.Invalid)
 	var valid, invalid []Case
 	var rep Report
@@ -117,16 +129,18 @@ func (s *sampler) mode() requirement.Mode {
 	if s.k < stage.Mode {
 		return requirement.ModeNone
 	}
-	// Milestone scopes of stages 42 and 43 include the three modes and
-	// modeless calls equally (formal-plan.md 1.5).
-	return requirement.Mode(s.rng.IntN(4))
+	// Milestone scopes of stages 42 and 43 include the plan's modes and
+	// modeless calls equally (formal-plan.md 1.5, 3.4).
+	calls := append([]requirement.Mode{requirement.ModeNone}, requirement.Modes(s.plan)...)
+	return calls[s.rng.IntN(len(calls))]
 }
 
-// generationStage is the stage whose elements generated trees use. Stage 43
-// generates from stage 42's elements so that the deleted "/" union appears
-// (the set D, formal-plan.md 1.4).
+// generationStage is the stage whose elements generated trees use: the
+// plan's syntax stage of k. Stage 43 generates from the elements before the
+// deletion so that the deleted "/" union appears (the set D,
+// formal-plan.md 1.4).
 func (s *sampler) generationStage() int {
-	return min(s.k, stage.Mode)
+	return s.plan.Syntax(s.k)
 }
 
 func (s *sampler) tree() *generator.Node {
@@ -158,9 +172,9 @@ func (s *sampler) valid() (Case, bool, error) {
 		return Case{}, false, err
 	}
 	c.Verdicts = v
-	c.Want = requirement.Decide(requirement.Input{Stage: s.k, Mode: c.Mode, Generated: true, Use: t.Use(), Verdicts: v})
+	c.Want = requirement.Decide(requirement.Input{Plan: s.plan, Stage: s.k, Mode: c.Mode, Generated: true, Use: t.Use(), Verdicts: v})
 	keep := c.Want == requirement.Accept ||
-		c.Mode != requirement.ModeNone && c.Want == requirement.Reject && requirement.AllIntroduced(t.Use(), s.k) ||
+		c.Mode != requirement.ModeNone && c.Want == requirement.Reject && requirement.AllIntroducedIn(s.plan, t.Use(), s.k) ||
 		requirement.Deleted(t.Use(), s.k)
 	return c, keep && s.fresh(c), nil
 }
@@ -191,6 +205,6 @@ func (s *sampler) validBase() (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	ok := requirement.AllIntroduced(t.Use(), s.k) && v.AcceptedByActiveOracle(s.k) && len([]rune(in)) >= 1
+	ok := requirement.AllIntroducedIn(s.plan, t.Use(), s.k) && v.AcceptedByActiveOracleIn(s.plan, s.k) && len([]rune(in)) >= 1
 	return in, ok, nil
 }

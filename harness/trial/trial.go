@@ -44,8 +44,11 @@ type TimeLeft func(k int, spent cost.Cost, run time.Duration) time.Duration
 // send-backs for the pilot).
 type Truncated func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool
 
-// Config holds the dependencies of a trial. Every field is required.
+// Config holds the dependencies of a trial. Every field but Plan is required.
 type Config struct {
+	// Plan is the plan of stages the trial runs; the zero value is
+	// stage.Full.
+	Plan      stage.Plan
 	Type      stage.RequestType
 	Prices    cost.Prices
 	Turn      RunTurn
@@ -200,7 +203,7 @@ func (c Config) Run() (Summary, error) {
 				return sum, nil
 			}
 		}
-		step := protocol.Next(c.Type, k, result)
+		step := protocol.NextIn(c.Plan, c.Type, k, result)
 		if step.Done || result.Counterexample == nil && k == c.LastStage {
 			sum.Outcome, sum.Stage = Completed, k
 			return sum, nil

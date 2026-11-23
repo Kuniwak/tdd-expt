@@ -96,13 +96,20 @@ type Step struct {
 
 // Next returns the next step after a turn that ended at stage k.
 func Next(tau stage.RequestType, k int, r Result) Step {
+	return NextIn(stage.Full, tau, k, r)
+}
+
+// NextIn returns the next step after a turn that ended at stage k of the
+// plan: the plan's next stage with its request, or done after its last.
+func NextIn(p stage.Plan, tau stage.RequestType, k int, r Result) Step {
 	if r.Counterexample != nil {
 		return Step{Message: r.Message(), Stage: k}
 	}
-	if k == stage.Count {
+	if k == p.Last() {
 		return Step{Stage: k, Done: true}
 	}
-	return Step{Message: stage.Request(tau, k+1), Stage: k + 1}
+	next := p.Next(k)
+	return Step{Message: p.Request(tau, next), Stage: next}
 }
 
 // Message returns the send-back message of appendix A.3 for the counterexample.
