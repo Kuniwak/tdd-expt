@@ -251,3 +251,32 @@ func TestRunLimited_shouldKeepOnlyTheMessageEventsOfPartialMessages(t *testing.T
 		t.Errorf("want message_start and message_delta without content deltas, got %s", got)
 	}
 }
+
+func TestTurn_EndedWithError(t *testing.T) {
+	reset := time.Unix(1795315800, 0)
+	testCases := map[string]struct {
+		turn session.Turn
+		want bool
+	}{
+		"an error result":                    {turn: session.Turn{Error: "api_error: overloaded"}, want: true},
+		"no result":                          {turn: session.Turn{}, want: true},
+		"completed":                          {turn: session.Turn{Completed: true}, want: false},
+		"interrupted by the harness":         {turn: session.Turn{Interrupted: true}, want: false},
+		"stopped at the time limit":          {turn: session.Turn{Stopped: true}, want: false},
+		"stopped at the token limit":         {turn: session.Turn{TokenCapped: true}, want: false},
+		"stopped by the usage limit":         {turn: session.Turn{LimitedUntil: &reset}, want: false},
+		"stopped by the usage limit, failed": {turn: session.Turn{LimitedUntil: &reset, Error: "rate_limit"}, want: false},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := tc.turn.EndedWithError()
+
+			// assert
+			if got != tc.want {
+				t.Errorf("want %v, got %v", tc.want, got)
+			}
+		})
+	}
+}

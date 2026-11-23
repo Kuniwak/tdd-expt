@@ -84,6 +84,14 @@ type Turn struct {
 	ToolCalls []ToolCall
 }
 
+// EndedWithError reports whether Claude Code ended the turn without
+// completing it for a reason other than the harness's interruption, the
+// harness's time or token limit, or the usage limit: an error result, or no
+// result at all. Such a turn is sent again (DR-093, DR-114).
+func (t Turn) EndedWithError() bool {
+	return !t.Completed && !t.Interrupted && !t.Stopped && !t.TokenCapped && t.LimitedUntil == nil
+}
+
 // ToolCall is one tool call seen in the transcript.
 type ToolCall struct {
 	ID    string
