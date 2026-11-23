@@ -127,6 +127,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-111](111-functional-form-sensitivity.md) | 主要なモデルの関数形の感度分析を足す | 採用 |
 | [DR-112](112-partial-reading-hypothesis.md) | 一部しか読まずに変更するときの回帰と、TDD による変更の局所化の仮説を探索的に登録する | 採用 |
 | [DR-113](113-assumption-review-4.md) | 仮定の確認（R13）の第 4 回の結果 | 採用 |
+| [DR-114](114-what-to-ask-and-resend.md) | 利用者に聞く判断の範囲、送り直しの上限をなくすこと、3 回目の監査の問い | 採用 |
 
 ## 取り下げと改訂の関係
 
