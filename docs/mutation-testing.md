@@ -380,3 +380,26 @@ G4（`metrics/static.mjs`）、G2（`metrics/within.go`）、G8（`session`、`t
 
 `cmd/missing`、`cmd/overfit`、`cmd/subjecttests`（今回は `blind` を呼ぶ 1 行だけを変えた）、`cmd/pilotb` は、今回の変更に単体テストで覆える部分がないので測っていない。`cmd/missing` と `cmd/pilotb` は偽の記録で動かして確かめた。
 `analysis/secondary.R` と `primary.R`、`model.R`、`inference.R`、`design.R`、`run_prior.R` の変更は gremlins の対象外で、`check_secondary.R`（手で作ったデータと模擬データ）とほかの `check_*.R`、偽の記録で `cmd/dataset` から `run_secondary.R` までを通して確かめた。
+
+## 独立した監査の後の測定（2026-11-23、G73〜G77）
+
+予備実験 a の判定と副次の計算の切り離し（`cmd/compliance`）、試行の後のツールの盲検化（`dataset`、`cmd/caps`、`cmd/paircount`、`cmd/delta`、`cmd/observe`、`cmd/metrics`、`cmd/testability`、`cmd/replay`）、組の数の規則（`cmd/paircount`）、判定できない試行の割合の注記（`compliance`）、送り直しても回復しなかったターンの報告（`trial`、`dataset`、`cmd/dataset`）を変えた後に、同じ方法（前の測定と同じ `gremlins` のバイナリ、`HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2`、パッケージごとに 1 つずつ）で測った。
+強さは gremlins の efficacy で、時間切れは殺したに数えない。
+
+| パッケージ | 測った版 | 殺した | 生き残った | 覆わない | 強さ | 判断 |
+|---|---|---|---|---|---|---|
+| compliance | 9043b52 | 259 | 15 | 91 | 94.53% | 合格（A17）。a1ff020 では 94.16%（今回の行の生き残り 2 件）。注記の割合の文字列を確かめるテストを足して 1 件を殺した。残りの `delta.go:107`（割合がちょうど 0.1 + ε になることはない境界）は等価。ほかの 14 件は前からある行（`delta.go:74` の 0.2 − ε の境界、`record.go`、`refactor.go`、`verify.go`）。時間切れ 6 件は `verify.go` |
+| cmd/compliance | a1ff020 | 19 | 0 | 70 | 100% | 対象外。今回足した `writeResults` と `secondaryNotes` の変異はすべて殺した。覆わない 70 件はオラクルとコンテナを使う判定 |
+| dataset | 9043b52 | 60 | 3 | 0 | 95.24% | 対象外。a1ff020 では 93.65%（生き残り 4 件）。2 行を書く `WriteUnrecovered` のテストを足して 1 件を殺した。残りの `dataset.go:382` と `:384` は並べ替えの `<` と `<=` で、種類と群の組は 1 つずつしかないので等価。`:106` は前の記録と同じ `FirstPairs` の並べ替え |
+| trial | a1ff020 | 24 | 1 | 0 | 96.00% | 対象外。今回足した `UnrecoveredKind` の変異はすべて殺した。生き残りは前の記録と同じ採点の回数の数え方 |
+| cmd/dataset | a1ff020 | 1 | 0 | 3 | 100% | 対象外。覆わない 3 件は `main` |
+| cmd/caps | a1ff020 | 10 | 0 | 7 | 100% | 対象外 |
+| cmd/paircount | a1ff020 | 30 | 0 | 49 | 100% | 対象外。今回足した `decide()` の規則の変異はすべて殺した。覆わない 49 件は `main` |
+| cmd/delta | a1ff020 | 3 | 0 | 6 | 100% | 対象外。覆わない 6 件は `main` |
+| cmd/observe | a1ff020 | 26 | 0 | 32 | 100% | 対象外。覆わない 32 件は `main` と記録の読み出しのうち単体テストが通らない経路 |
+| cmd/metrics | a1ff020 | 2 | 0 | 9 | 100% | 対象外。覆わない 9 件は `main` と出力の整形 |
+| cmd/testability | a1ff020 | 2 | 0 | 54 | 100% | 対象外。覆わない 54 件はコンテナでの測定 |
+| cmd/replay | a1ff020 | 2 | 0 | 22 | 100% | 対象外。覆わない 22 件はコンテナでの再実行 |
+
+閾値（A17）を課すパッケージのうち、今回変えたのは compliance だけで、94.53% だった。
+`analysis/` の変更（`stages.R`、`model.R`、`inference.R`、`primary.R`、`secondary.R`、`mde.R`、`compliance.R`、`design.R` と `run_*.R`）は gremlins の対象外で、`check_*.R` と `validate.R`、段階 1〜34 の合成データで `run_primary.R`、`run_secondary.R`、`run_mde.R` を動かして確かめた（G75）。
