@@ -2,6 +2,8 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -42,5 +44,40 @@ func TestUtilizationPerDollar_shouldShrinkWithALargerCurrentWindow(t *testing.T)
 func TestWindowScaleDefault_shouldBeTheUltraOverMaxRatio(t *testing.T) {
 	if defaultWindowScale != 2 {
 		t.Errorf("want 2 (Ultra 10x Pro over Max 5x Pro), got %v", defaultWindowScale)
+	}
+}
+
+func TestPairHours_shouldLeaveOutTheUsageLimitWaitsWithoutAFiveHourWindow(t *testing.T) {
+	// setup: a trial spanning 6 hours, 1.5 of them waiting for the usage
+	// limit (DR-108, the continuation of addendum 5: no five-hour window)
+	span, waits := 6*time.Hour, 90*time.Minute
+
+	// assert
+	if got := pairHours(span, waits, false); got != 4.5 {
+		t.Errorf("without the five-hour window: want 4.5 hours, got %v", got)
+	}
+	if got := pairHours(span, waits, true); got != 6 {
+		t.Errorf("with the five-hour window: want 6 hours, got %v", got)
+	}
+	if defaultFiveHourWindow {
+		t.Error("want no five-hour window by default")
+	}
+}
+
+func TestUsageWaits_shouldSumTheWaitsOfTheTurns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "turns.jsonl")
+	body := `{"Stage":1,"UsageWait":3600000000000}
+{"Stage":1}
+{"Stage":2,"UsageWait":1800000000000}
+`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := usageWaits(path)
+	if err != nil || got != 90*time.Minute {
+		t.Errorf("want 90 minutes, got %v, %v", got, err)
+	}
+	if _, err := usageWaits(filepath.Join(t.TempDir(), "absent")); err == nil {
+		t.Error("want an error without turns.jsonl")
 	}
 }

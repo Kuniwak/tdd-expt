@@ -5,7 +5,7 @@
 //
 // Usage: paircount -calibration <runs dir> -caps caps.json -pilot <runs dir>
 //
-//	[-start YYYY-MM-DD] [-deadline 2026-12-21] [-f-days 3]
+//	[-start YYYY-MM-DD] [-deadline 2026-12-21] [-f-days 3] [-resets 1] [-window-scale 2] [-five-hour-window]
 package main
 
 import (
@@ -38,6 +38,7 @@ func main() {
 	deadline := flag.String("deadline", "2026-12-21", "the study's deadline: one month from its start on 2026-11-21 (G35)")
 	fDays := flag.Float64("f-days", 3, "days kept for the testability measurement after the trials (G26)")
 	resets := flag.Float64("resets", 1, "resets of the seven-day window still available to the main experiment (DR-108: one in the study)")
+	fiveHour := flag.Bool("five-hour-window", defaultFiveHourWindow, "the account has a five-hour window: W keeps the calibration pair's usage-limit waits (the old estimate of G29). DR-108 found none, so by default the waits are left out of W")
 	windowScale := flag.Float64("window-scale", defaultWindowScale, "the current plan's seven-day window over the one at calibration (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
 	flag.Parse()
 
@@ -51,7 +52,7 @@ func main() {
 	check(err)
 	days := d.Sub(s).Hours()/24 - 3 - *fDays
 
-	trials, hours, err := calibrationTrials(*calibration)
+	trials, hours, err := calibrationTrials(*calibration, *fiveHour)
 	check(err)
 	used, err := sevenDayUse(*calibration)
 	check(err)
@@ -96,7 +97,7 @@ func main() {
 		})
 	}
 	out := map[string]any{
-		"days_D": days, "resets": *resets, "window_scale": *windowScale, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
+		"days_D": days, "resets": *resets, "window_scale": *windowScale, "five_hour_window": *fiveHour, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
 		"testability_cost_per_measurement": f5, "testability_hours_per_measurement": f5Hours,
 		"cuts": cuts, "decision": decide(cuts),
 	}
@@ -108,6 +109,41 @@ func main() {
 // plan's: the pricing page gives Ultra "10x Pro usage every week" and Max
 // "5x Pro usage every 5 hours and every week" (DR-108 addendum 5, G69).
 const defaultWindowScale = 2
+
+// defaultFiveHourWindow is false: the account has no five-hour window (DR-108,
+// the continuation of addendum 5; G69), so the pairs are bounded by the
+// seven-day window and the wall clock without usage-limit waits.
+const defaultFiveHourWindow = false
+
+// pairHours is a calibration trial's contribution to W: its span from the
+// probe to the summary, less the usage-limit waits unless the account has a
+// five-hour window, whose waits the main experiment would meet again.
+func pairHours(span, waits time.Duration, fiveHour bool) float64 {
+	if fiveHour {
+		return span.Hours()
+	}
+	return (span - waits).Hours()
+}
+
+// usageWaits sums the usage-limit waits of the turns in turns.jsonl.
+func usageWaits(path string) (time.Duration, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	var total time.Duration
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<28)
+	for sc.Scan() {
+		var e struct{ UsageWait time.Duration }
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			return 0, err
+		}
+		total += e.UsageWait
+	}
+	return total, sc.Err()
+}
 
 // utilizationPerDollar is the share of the seven-day window one dollar of
 // trials uses: the calibration pair's share over its cost, converted to the
@@ -143,7 +179,7 @@ func check(err error) {
 // calibrationTrials returns the per-stage costs of the calibration trials
 // and W, the wall-clock hours of the longer trial (from the record's start,
 // probe.json, to its end, summary.json).
-func calibrationTrials(runs string) ([]map[int]cost.Cost, float64, error) {
+func calibrationTrials(runs string, fiveHour bool) ([]map[int]cost.Cost, float64, error) {
 	f, err := os.Open(filepath.Join(runs, "done.txt"))
 	if err != nil {
 		return nil, 0, err
@@ -174,7 +210,11 @@ func calibrationTrials(runs string) ([]map[int]cost.Cost, float64, error) {
 			if err1 != nil || err2 != nil {
 				return nil, 0, fmt.Errorf("%s: no probe.json or summary.json", dir)
 			}
-			hours = math.Max(hours, e.ModTime().Sub(p.ModTime()).Hours())
+			waits, err := usageWaits(filepath.Join(dir, "turns.jsonl"))
+			if err != nil {
+				return nil, 0, err
+			}
+			hours = math.Max(hours, pairHours(e.ModTime().Sub(p.ModTime()), waits, fiveHour))
 		}
 	}
 	return trials, hours, nil
