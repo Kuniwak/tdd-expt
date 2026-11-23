@@ -14,6 +14,14 @@
 - **DR-110**（R13 の第 3 回）の反映：計画 4.2 の条件 3 の打ち切りの扱い（G72 の案 (b)、`analysis/secondary.R`）と、一方の群のすべての試行が判定できないときの延長と停止（G77 の 1 の案 (c)、`cmd/delta`）。細部は G80。
 - **2 回目の独立した監査の対応**（DR-110 の追記「2 回目の独立した監査の後の決定」を含む）：盲検の規則の許可リストの形、`host-versions.json` の確認のコマンド、probe のエラーと `cmd/classify` の盲検化、`cmd/paircount` の 7 日間の枠の使用量を両方の形の記録で読むこと、凍結の後の直しの規則（G81）、本実験の開始日を予備実験 a の判定の翌日に固定し、既定と違う値を警告すること（`cmd/delta` の `gate.json`、`cmd/paircount`）、予備実験 b の後の期限の見込みの判定（`cmd/paircount -deadline-test`）、段階を削った列を本物のエージェントで動かす手順（`pilot-b.sh` の `stage-plan.txt`、`measure42-starts.py` の段階）。細部は G82、G83。
 
+- **DR-114 の決定 3 と 4**（3 回目の独立した監査の問い）の反映（細部は G87）：
+  - Q1：遵守の内訳のうち、依頼の出来事と反例の出来事の test-first 率、窓の中の red の割合、毎回すべてのテストを実行した割合を実装した（`compliance`、`cmd/compliance`、`cmd/replay`、`analysis/compliance.R`）。
+  - Q3：予備実験 b で差が見えなかったときに題材を強める案（2 段階を 1 段階にまとめる）の細部を `pilot-b-plan.md` 8.4 節に書いた。凍結の後でもコードを変えずに動かせるように、`runtrial -merge`、`trial.Config.Next`、`pilotb` のまとめた段階、`pilot-b.sh` の `PILOT_B_MERGE` を足した。
+  - Q4：組の数で既定と違う値を使えるのを、外的な事実の訂正に限った（計画 3.4、runbook、`freeze-procedure.md`）。
+  - Q5：予備実験の間も `backup-runs.sh` で Drive に保存し、Drive のアーカイブは開かずダウンロードもしないことを、runbook の許可リストに書いた。
+  - Q6：計画 2.7 の λ の解析を作った（`analysis/lambda.R`、`run_lambda.R`、`check_lambda.R`）。追加の実験には、モデルの指定とモデルごとの料金表での値付けをハーネスに足す必要がある。
+  - G63-3：判定できる出来事のない段階の率は、もとから欠測だった。抜けた段階の数（`UnjudgedStages`）と、要約の行ごとの欠測の組の数（`missing`）を足した。
+
 ### 凍結の前に残ること（`freeze-procedure.md` 1 章の「凍結の前に残るもの」と同じ）
 
 1. **仮定の判定**：G80〜G85 は済んだ（DR-110、DR-113）。残るのは G86（3 回目の独立した監査の対応の細部）。

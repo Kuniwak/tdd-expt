@@ -15,7 +15,7 @@
 ### 凍結の前に残るもの（2026-11-23 夜の時点。3 回目の独立した監査の後に改めた）
 
 次をこの順に済ませてから、4 章の凍結に進む。実行の順は runbook の準備の手順と同じである。故障注入テストと試運転を予備実験 b より先に置くのは、ハーネスの故障で b の試行を無駄にしないためである（2 回目の独立した監査の B4）。
-1. **仮定の判定**：G80〜G85 は判定が済んだ（G80 は DR-110、G81〜G85 は DR-113）。3 回目の独立した監査の後に置いた G86（その対応の細部）を、同じ手順で判定する。
+1. **仮定の判定**：G80〜G85 は判定が済んだ（G80 は DR-110、G81〜G85 は DR-113）。3 回目の独立した監査の後に置いた G86（その対応の細部）を、同じ手順で判定する。DR-114 の反映で置いた G87〜G91 は、DR-114 の決定 1 により利用者には聞かず、独立した監査で確かめる。
 2. **LLM のコード化の確認**：2 つのコード化（`cmd/style -scheme overfit` と `-scheme testform`）を、利用者が 1 項目ずつ動かし、答えが分類のどれかとして読み取れることを確かめる（下の G64 の項目）。
 3. **凍結の前の実行**（runbook の準備の手順 5〜9）：
    1. 標本の作り直し（生成器の版が上がったため。runbook の準備の手順 5）。
@@ -121,6 +121,10 @@
 | 3.6 の群をプロセスの引数と環境変数に出さないこと（記録の乱数の名前と `groups.tsv`） | G78（DR-109 の決定 2） | 反映済み（3.6 節）。G78 の細部（記録の名前の形、起動の順、予備実験 b の群）は DR-110 で確認された |
 | 2.6 の関数形の感度分析（段階数をそのまま使うモデルの中心と段階を削った場合、後半だけの比較の方法と段階を削った場合、区間の方法、食い違いの判定） | G84（DR-111） | 反映済み（2.6 節、`analysis/secondary.R`、`run_secondary.R`）。G84 は DR-113 で確認された（G84-2 は DR-113 の追記で） |
 | 2.9 の探索的な仮説 $H_{\text{ctx}}$（読んだ割合の定義：Read の範囲と自分の書いた行、Grep を数えない、自動要約で忘れる、前の段階の読みを持ち越す、最初の本体の編集の直前で測る。モデルと補助の記述）と 6 章の限界 | G85（DR-112 とその追記） | 反映済み（2.9 節、6 章、`cmd/reading`、`analysis/reading.R`、`run_reading.R`、`future-experiments.md`）。G85 は DR-113 の追記で確認された |
+| 2.6 の遵守の内訳のうち、依頼の出来事と反例の出来事の test-first 率、窓の中の red の割合、毎回すべてのテストを実行した割合（DR-114 の決定 3 の Q1）と、判定できる出来事のない段階を欠測にして数を添えること（決定 4、G63-3） | G87-1〜G87-5 | 反映済み（2.6 節、`compliance`、`cmd/compliance`、`cmd/replay`、`analysis/compliance.R`）。G87 は独立した監査で確かめる（DR-114 の決定 1） |
+| 2.7 の $H_{\text{model}}$ の λ の解析（分散と重み、複製、欠測）（DR-114 の決定 3 の Q6） | G87-11〜G87-13 | 反映済み（2.7 節、`analysis/lambda.R`、`run_lambda.R`、`check_lambda.R`）。モデルの指定とモデルごとの料金表での値付けはハーネスにまだない（2.7 節に書いた） |
+| 3.1 の予備実験 b で差が見えなかったときに題材を強める案の細部（2 段階を 1 段階にまとめる、依頼文、採点、主な量）（DR-114 の決定 3 の Q3） | G87-6〜G87-10 | 反映済み（`pilot-b-plan.md` 8.4 節、`runtrial -merge`、`trial.Config.Next`、`pilotb`、`pilot-b.sh` の `PILOT_B_MERGE`）。凍結の後でもコードを変えずに動かせる |
+| 3.4 の組の数で既定と違う値を使ってよい場合（DR-114 の決定 3 の Q4）と、予備実験の間の Drive への保存（Q5） | DR-114 | 反映済み（3.4 節、runbook の「組の数」と盲検の規則の許可リスト、この文書の 4 章） |
 
 ## 3. 却下と修正の後の検証
 
@@ -128,7 +132,7 @@
 - 単体テスト（`cd harness && go test ./...`）と R の検査（`analysis/check_*.R`、モデルを変えたら `validate.R`）。
 - 変えたパッケージのミューテーションテスト（`docs/mutation-testing.md` の方法）。
 - 連続 10 試行の試運転（`scripts/pairs.sh shakedown`）と、その記録での試行の後のツール。
-- `runtrial`、`trial`、`session`、`env`、`pairs.sh`、`health`、`fault` を変えたら、故障注入テスト（`scripts/fault-inject.sh`）。DR-114（送り直しの上限をなくす）は `trial`、`session`、`cost`、`env`、`health`、`fault` を変えたので、故障注入テストと連続 10 試行の試運転をやり直す（上の「凍結の前に残るもの」の 3 の 2 と 3。どちらもまだ動かしていない）。
+- `runtrial`、`trial`、`session`、`env`、`pairs.sh`、`health`、`fault` を変えたら、故障注入テスト（`scripts/fault-inject.sh`）。DR-114（送り直しの上限をなくす）は `trial`、`session`、`cost`、`env`、`health`、`fault` を変えたので、故障注入テストと連続 10 試行の試運転をやり直す（上の「凍結の前に残るもの」の 3 の 2 と 3。どちらもまだ動かしていない）。DR-114 の決定 3 の Q3 で `runtrial`（`-merge`）と `trial`（`Config.Next`）も変えたが、`-merge` のない試行の経路は変えていないので、同じやり直しに含める。
 - 故障注入テストと試運転は、予備実験 b より先に行う（runbook の準備の手順 6〜9）。
 - 盲検化のテスト：`cmd/classify` の理由と `runtrial` の probe のエラーが記録のパスと群の probe の基準のファイルの名前を出さないこと（`cmd/classify` と `cmd/runtrial` の `TestReport_*`、`TestCheckBaseline_*`）。`pairs.sh` が起こすプロセスの引数と環境変数に群が出ないこと（`cmd/runtrial` の `TestPairsScript_*`、偽の `runtrial` と `docker` で動かす）と、`CLAUDE.md` を両群で同じコマンドで置くこと（`env` の `TestPutFiles_*`）。これらは `go test ./...` に含まれる（`HARNESS_UNIT_ONLY` では飛ばす）。連続 10 試行の試運転では、試行の後に `groups.tsv` が所有者だけが読める（`stat -f %Lp` が 600）ことを、中身を開かずに確かめる（DR-109、G78）。
 - `generator/`、`sample/`、`oracle/`、`requirement/`、`stage/` を変えたら、標本を作り直す（runbook の準備の手順 5。古い `runs/samples` は消してから作る）。
@@ -159,7 +163,7 @@ go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json 
   -resets <残っている 7 日間の枠のリセットの回数> -write-stage-plan ../runs/main/stage-plan.txt
 ```
 
-本実験の開始日は、`cmd/delta` が `runs/pilot/gate.json` に書いた予備実験 a の判定の日の翌日で、`cmd/paircount` がそこから決める。ほかの値（`-deadline`、`-f-days`、`-window-scale`、`-five-hour-window`、`-start`）は渡さない。出力の `command`、`start`、`deviations`（空であること）、`decision` を `freeze.md` に追記する。`deviations` が空でない（既定と違う値を渡した）ときは、利用者が決めたうえで、そのコマンドと理由も `freeze.md` に書く。
+本実験の開始日は、`cmd/delta` が `runs/pilot/gate.json` に書いた予備実験 a の判定の日の翌日で、`cmd/paircount` がそこから決める。ほかの値（`-deadline`、`-f-days`、`-window-scale`、`-five-hour-window`、`-start`）は渡さない。出力の `command`、`start`、`deviations`（空であること）、`decision` を `freeze.md` に追記する。`deviations` が空でない（既定と違う値を渡した）出力を使えるのは、外的な事実の訂正（プランの枠が公式に変わった場合など）に限る（DR-114 の決定 3 の Q4）。その場合は、利用者が決めたうえで、訂正した事実の出どころ、そのコマンドと理由も `freeze.md` に書く。
 
 凍結の後は、遵守の判定の規則（`compliance/`、`cmd/compliance/`、生成器、標本）、`oracle/`、イメージ、ホストのオラクルの実行環境を変えない。
 ハーネスの故障を直す変更は許すが、判定の結果を変えないことを単体テストで確かめ、コミットと理由を `docs/freeze.md` に追記する。

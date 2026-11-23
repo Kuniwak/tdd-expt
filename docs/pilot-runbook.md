@@ -35,7 +35,7 @@ cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e AN
 
 - `read-ranges.jq` は、記録ごとに、主のエージェントの答えのあった Read の呼び出しの数と、そのうち `reading` が仮定した範囲（offset の行から最大 limit 行。limit がなければ 2000 行）の行番号が結果に表示された数を出す。awk で両群をまとめた 2 つの数だけを出す。2 つが等しければ、Read の範囲の仮定は実物と合っている。違えば、`reading.Seen.Read` の仮定が実物と合わないので、利用者に伝え、直してから進む。中身と行番号は出さない。
 - `cmd/reading` と `run_reading.R` は、最後まで動くことと、`run_reading.R` の `rows:` の行（行の数と組の数）と所要時間だけを見る。`batch12-reading/` の表は開かない。`cmd/reading` が組ごとに出す「スナップショットのない記録の数」の行は見てよい。
-- `cmd/replay` は、最後まで動くことと所要時間だけを見る。`replay-summary.json` は開かない（本実験の `run_primary.R` が `runs=` で読み、TypeScript の印の付いた組を除いた感度分析を出す。計画 3.6）。
+- `cmd/replay` は、最後まで動くことと所要時間だけを見る。`replay-summary.json` は開かない（本実験の `run_primary.R` が `runs=` で読み、TypeScript の印の付いた組を除いた感度分析を出す。計画 3.6）。`cmd/replay` は、先に `cmd/compliance` が動いていれば、test-first の出来事の窓の中の red も `replay-summary.json` の `red` に書く（計画 2.6、G87-2）。予備実験と本実験では、どちらも `cmd/compliance` の後に `cmd/replay` を動かす。
 
 ### 自動要約の出来事の形の確認（準備の手順 7 の後半）
 
@@ -101,6 +101,7 @@ JSDuck も削る列（段階 1〜28、42）を確かめるときは、上の 31 
 - 試行のディレクトリの下に触れてよいのは、次の 2 つだけである。
   - **決められた道具**：この手順書にコマンドとして書いた道具に、記録のパスか runs のディレクトリを渡して動かすこと。`scripts/pairs.sh`、`scripts/accepted.sh`、`scripts/records.sh`、`scripts/check-snapshots.sh`、`scripts/drop-pair.sh`、`cmd/classify`（下の「ハーネスの故障を盲検のまま調べる」の形で）、`cmd/compliance`、`cmd/delta`、`cmd/observe`、`cmd/hostmon-report`、`cmd/metrics`、`cmd/testability`、`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit`、`cmd/replay`、`cmd/reading`、`cmd/dataset`、`cmd/missing`、`cmd/caps`、`cmd/paircount`、テストフレームワークの数え直しの `framework-survey.mjs` と `grep -rlE ... | wc -l`、Read の範囲の確かめの `scripts/read-ranges.jq`（上の awk で両群をまとめた形で）、`analysis/` の `run_mde.R`、`check_inference.R`、`run_reading.R`（`pooled` の形だけ）。見てよいのは、各節で見てよいとした出力（`cmd/delta` の φ、Δ、判定、両群をまとめた量、ハーネスの健全さに関わる量）だけである。道具が記録に書くファイル（`compliance.json`、`design.tsv` など）は開かない。群の列を持つ `runs/pilot/cost.tsv` も開かず、`cmd/caps` と `run_mde.R` に渡すだけにする。
   - **`host-versions.json`**：オラクルのホストの版。判定の節のコマンドで、受け入れた組の両群をまとめて重複を除いた形でだけ見る。
+- **Drive への保存**（DR-114 の決定 3 の Q5）：`scripts/backup-runs.sh <runs のディレクトリ> <Drive のフォルダの ID> <状態のファイル>` による Google Drive への保存は、予備実験の間も続ける。記録をなくさないためである。このスクリプトは記録をまとめて圧縮して送るだけで、ファイルの中身と、単位より下のパスを表示しない。Drive に置いたアーカイブは開かず、ダウンロードもしない（アーカイブの中は試行のディレクトリと同じ扱いである）。記録を戻す必要が生じたら、利用者が決める。
 - 試行のディレクトリより上（`runs/pilot/` の `pairs.log`、`types.txt`、`done.txt`、`missing.txt`、`gate.json`、`hostmon/`）は、群の分からないものなので開いてよい。組と attempt の数を確かめるときは、`ls -d ../runs/pilot/pair*/attempt* | wc -l` のように attempt の数までにする。
 - 記録の仕組みに言及した試行を読むこと（G25）は、予備実験の判定（`cmd/delta`）とパラメータの決定（上限、組の数、MDE）の後に回す。予備実験の間は、`cmd/observe` の件数だけを見る（`cmd/observe` は既定で件数だけを出す。試行の名前は、判定とパラメータの決定の後に `-list-mentions` で出す）。
 破れたら `docs/blinding-log.md` に記録する。
@@ -228,7 +229,7 @@ go run ./cmd/testability -token-file <トークンのファイル> $recs        
 go run ./cmd/stageend -harness . -samples ../runs/samples-stageend ../runs/pilot   # 段階の終わりの不一致率と残っている欠陥の率（stage-end.tsv、residual.tsv。A16）
 go run ./cmd/subjecttests -harness . $recs                                  # 被験者のテストのカバレッジと期待値の正しさ（subject-tests.jsonl。DR-106 の指標 2、G64）
 go run ./cmd/overfit -harness . $recs                                       # 反例の決め打ちの検出（overfit.tsv、overfit-matches.tsv。DR-106 の指標 3、G64）
-go run ./cmd/replay -harness . $recs                                        # 各スナップショットでのテストの再実行と TypeScript の印（replay.jsonl、replay-summary.json。計画 3.6、DR-090）
+go run ./cmd/replay -harness . $recs                                        # 各スナップショットでのテストの再実行と TypeScript の印、窓の中の red（replay.jsonl、replay-summary.json。計画 2.6、3.6、DR-090。cmd/compliance の後に）
 go run ./cmd/reading ../runs/pilot                                         # 読んだ割合（reading.tsv。計画 2.9、G85）
 go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ（内訳、差し戻し、段階の終わりの値の列を含む。G72）
 go run ./cmd/missing ../runs/pilot                                         # 上の 3 つの欠測の数（両群と組をまとめて。G72）
@@ -260,7 +261,7 @@ go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json 
   -resets <残っている 7 日間の枠のリセットの回数> -write-stage-plan ../runs/main/stage-plan.txt
 ```
 
-本実験の開始日（`-start`）は渡さない。`cmd/paircount` が `../runs/pilot/gate.json`（`cmd/delta` が書いた判定の日付）の翌日を使い、出力の `start` に出す。`gate.json` がないか、判定が「進む」でなければ止まる。ほかの値（`-deadline` 2026-12-21、`-f-days` 3、`-window-scale` 2、`-five-hour-window` なし）も既定のまま渡さない。これらに既定と違う値を渡すと、`cmd/paircount` は標準エラーに警告を出し、出力の `deviations` にその値を並べる。予備実験の結果を見た後に値を選ぶ余地をなくすためである。`deviations` が空でない出力は使わず、既定の値で動かし直す。やむをえず既定と違う値を使うときは、利用者が決め、コマンドと理由を `docs/freeze.md` に書く。
+本実験の開始日（`-start`）は渡さない。`cmd/paircount` が `../runs/pilot/gate.json`（`cmd/delta` が書いた判定の日付）の翌日を使い、出力の `start` に出す。`gate.json` がないか、判定が「進む」でなければ止まる。ほかの値（`-deadline` 2026-12-21、`-f-days` 3、`-window-scale` 2、`-five-hour-window` なし）も既定のまま渡さない。これらに既定と違う値を渡すと、`cmd/paircount` は標準エラーに警告を出し、出力の `deviations` にその値を並べる。予備実験の結果を見た後に値を選ぶ余地をなくすためである。`deviations` が空でない出力は使わず、既定の値で動かし直す。既定と違う値を使ってよいのは、外的な事実の訂正（プランの枠が公式に変わった場合など）に限る（DR-114 の決定 3 の Q4）。その場合も利用者が決め、訂正した事実の出どころ、コマンド、理由を `docs/freeze.md` に書く。予備実験の結果や、結果から見込んだ組の数を理由にはしない。
 出力の `command`（渡した引数）、`start`、`deviations`、`decision` を `docs/freeze.md` に追記する。
 
 較正は Max プランで動かしたが、利用者は 2026-11-22 に Ultra プランに上げた（DR-108）。5 時間の枠はないものとして、W から利用上限の待ち時間を除く（DR-108 の追記の 5 の続き）。7 日間の枠の比は、Ultra プランの 7 日間の枠を Max プランの枠で割った値で、公式の料金ページから求めた 2 に固定する（`-window-scale` の既定。DR-108 の追記の 5、G69 への追記）。7 日間の枠のリセットは研究の期間に 1 回だけ使えるので、まだ使っていなければ `-resets 1`、使っていれば `-resets 0` とする（G69）。`-resets` は `pairs_with_reset` だけに効く。
@@ -329,7 +330,7 @@ go run ./cmd/testability -token-file <トークンのファイル> $recs        
 go run ./cmd/stageend -harness . -samples ../runs/samples-main-stageend ../runs/main   # stage-end.tsv、counterexamples.tsv、residual.tsv
 go run ./cmd/subjecttests -harness . $recs                               # subject-tests.jsonl
 go run ./cmd/overfit -harness . $recs                                    # overfit.tsv、overfit-matches.tsv
-go run ./cmd/replay -harness . $recs                                     # replay.jsonl、replay-summary.json（TypeScript の印。run_primary.R の runs=）
+go run ./cmd/replay -harness . $recs                                     # replay.jsonl、replay-summary.json（TypeScript の印は run_primary.R の runs=、窓の中の red は run_compliance.R。cmd/compliance の後に）
 go run ./cmd/reading ../runs/main                                        # reading.tsv（計画 2.9）
 go run ./cmd/dataset ../runs/main > ../runs/main/cost.tsv                 # 解析用のデータ
 go run ./cmd/missing ../runs/main                                        # 欠測の数
