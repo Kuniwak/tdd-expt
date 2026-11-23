@@ -90,11 +90,11 @@ type run struct {
 	record string
 	token  string
 	caps   *cost.Caps // the main experiment's caps; nil in other phases
-	// prevCE is the counterexample sent after the last scoring, at prevCEStage.
-	prevCE      *protocol.Counterexample
-	prevCEStage int
-	harness     string
-	lastStage   int
+	// prev is the result of the last scoring, at prevStage.
+	prev      protocol.Result
+	prevStage int
+	harness   string
+	lastStage int
 	// agentEnv holds extra environment for Claude Code; empty except in
 	// accelerated fault injection.
 	agentEnv []string
@@ -575,15 +575,15 @@ func (r *run) runLimit() time.Duration {
 // recheck returns the counterexample to send again (DR-096): the one sent
 // after the previous turn, if it was at the same stage and is still wrong.
 func (r *run) recheck(k int, call scorer.Call) (*protocol.Counterexample, error) {
-	if r.prevCE == nil || r.prevCEStage != k {
+	if r.prev.Counterexample == nil || r.prevStage != k {
 		return nil, nil
 	}
-	return scorer.Recheck(r.prevCE, call)
+	return scorer.Recheck(r.prev.Counterexample, call)
 }
 
 // remember keeps the counterexample of a scoring for the next recheck.
 func (r *run) remember(k int, result protocol.Result) {
-	r.prevCE, r.prevCEStage = result.Counterexample, k
+	r.prev, r.prevStage = result, k
 }
 
 // truncated decides truncation (formal-plan.md 1.11, 3.6): the work

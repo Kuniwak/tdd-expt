@@ -39,6 +39,15 @@ type Result struct {
 	Counterexample *Counterexample
 }
 
+// Message returns the send-back message of appendix A.3 for the result's
+// counterexample, or "" when the implementation passed.
+func (r Result) Message() string {
+	if r.Counterexample == nil {
+		return ""
+	}
+	return r.Counterexample.Message()
+}
+
 // Step is what the harness does next.
 type Step struct {
 	Message string
@@ -50,7 +59,7 @@ type Step struct {
 // Next returns the next step after a turn that ended at stage k.
 func Next(tau stage.RequestType, k int, r Result) Step {
 	if r.Counterexample != nil {
-		return Step{Message: r.Counterexample.Message(), Stage: k}
+		return Step{Message: r.Message(), Stage: k}
 	}
 	if k == stage.Count {
 		return Step{Stage: k, Done: true}
