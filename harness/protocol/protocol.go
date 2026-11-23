@@ -3,6 +3,8 @@
 package protocol
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
@@ -37,15 +39,51 @@ type Counterexample struct {
 type Result struct {
 	// Counterexample is nil when the implementation passed.
 	Counterexample *Counterexample
+	// More holds the further counterexamples sent with Counterexample, at a
+	// stage that sends several (CounterexampleLimit); it is empty otherwise,
+	// so a result with one counterexample is recorded as before.
+	More []Counterexample `json:",omitempty"`
+}
+
+// Counterexamples returns every counterexample of the result in order.
+func (r Result) Counterexamples() []Counterexample {
+	if r.Counterexample == nil {
+		return nil
+	}
+	return append([]Counterexample{*r.Counterexample}, r.More...)
+}
+
+// Several returns the result that sends the counterexamples in order, or a
+// pass when there are none.
+func Several(ces []Counterexample) Result {
+	if len(ces) == 0 {
+		return Result{}
+	}
+	first := ces[0]
+	r := Result{Counterexample: &first}
+	if len(ces) > 1 {
+		r.More = slices.Clone(ces[1:])
+	}
+	return r
 }
 
 // Message returns the send-back message of appendix A.3 for the result's
-// counterexample, or "" when the implementation passed.
+// counterexample, or "" when the implementation passed. Several
+// counterexamples are listed in one message, each with the sentence and the
+// input line of its own outcome.
 func (r Result) Message() string {
-	if r.Counterexample == nil {
+	ces := r.Counterexamples()
+	switch len(ces) {
+	case 0:
 		return ""
+	case 1:
+		return ces[0].Message()
 	}
-	return r.Counterexample.Message()
+	lines := []string{"お任せします。いまは次の " + strconv.Itoa(len(ces)) + " 件の入力の結果が期待と違います。"}
+	for i, c := range ces {
+		lines = append(lines, strconv.Itoa(i+1)+". "+complaint(c.Outcome), "   "+inputLine(c))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Step is what the harness does next.
@@ -124,3 +162,19 @@ const (
 	// Resume is sent to a turn stopped by the usage limit once it is lifted.
 	Resume = "続けてください。"
 )
+
+// ModeCounterexamples is how many counterexamples are sent at once at the
+// stage of the modes (the user's decision of 2026-11-23): there, the
+// differences between three real parsers take one send-back each when sent
+// one at a time, which a user would not keep doing.
+const ModeCounterexamples = 20
+
+// CounterexampleLimit returns how many counterexamples a scoring at stage k
+// sends at most: ModeCounterexamples at stage.Mode, 1 elsewhere
+// (formal-plan.md 1.6).
+func CounterexampleLimit(k int) int {
+	if k == stage.Mode {
+		return ModeCounterexamples
+	}
+	return 1
+}
