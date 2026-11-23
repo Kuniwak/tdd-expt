@@ -509,3 +509,17 @@ reading の初回は 88.89%（6 件）だった。自分の Edit が足した行
 残る 3 件はすべて `measure.go:75` の `len(hunks) > 0 || len(deleted) > 0` の境界と否定で、差分が空のスナップショットでも本体をたどるようにするだけの変異である。差分が空なら `touches` が偽を返すので結果は変わらず、等価である（遅くなるだけ）。
 覆わない 8 件は、`measure.go` と `transcript.go` の値のない `switch` の `case` の条件である。単体テスト（Read、Write、Grep、失敗した呼び出し、tool_use と tool_result）はこれらの枝を通っており、gremlins がこの形の `case` の条件を被覆の区間に対応づけられないためと見ている。cmd/reading の覆わない 2 件は `main` の引数の数の検査である。
 `analysis/reading.R` と `run_reading.R` は gremlins の対象外で、`check_reading.R`（手で作った記録の読み込み、2 つの記録の形、真の交互作用がある合成データで区間が 0 より上に出ること、ないときに 0 を含むこと、5 つのシードでの再現、群を外した場合、推定できない場合、補助の記述、`run_reading.R` を両方のモードで動かすこと）で確かめた。
+
+## 3 回目の独立した監査の対応の後の測定（2026-11-23、G86）
+
+`cmd/observe`（要約の出来事なしに文脈が落ちた回数と注記）と、テストを足した `cmd/reading`（`scripts/read-ranges.jq` のテスト）を、これまでと同じ方法（`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ順に）で測った。測った版は 916bc4c である（その後のコミットは文書だけを変えた）。強さは殺した ÷（殺した + 生き残った）である。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| cmd/observe | 48 | 0 | 27 | 100% | 対象外 |
+| cmd/reading | 8 | 0 | 2 | 100% | 対象外 |
+
+cmd/observe の初回は、殺した 41、覆わない 34 だった。試行をまたいで落ちた回数と `subtype` を足し合わせる `add` の部分が単体テストで覆われていなかったので、2 つの記録で確かめるテストを足し、その変異を殺した。覆わない 27 件は、`main`、値のない `switch` の `case` の条件（前の記録と同じく gremlins が被覆の区間に対応づけられない形）、記録の読み出しと出力（`others.add`、`print`、`quantile`）である。
+自動要約の実物のフィクスチャを読むテストは、フィクスチャを凍結の前の実行で置くまで SKIP になる。合成のフィクスチャを一時的に置いて PASS になることを確かめた。
+`scripts/read-ranges.jq` は gremlins の対象外で、`cmd/reading` の `TestReadRangesScript_*`（両方の行番号の形、範囲の合う Read と合わない Read、サブエージェント、失敗した呼び出し、Read でない呼び出し）で確かめた。
+`analysis/secondary.R`、`run_secondary.R`、`run_mde.R` の変更は gremlins の対象外で、`check_secondary.R`（段階 20 の前に終わった試行の群ごとの数と注記）、`check_mde.R`（`run_mde.R` の `out=`）、ほかの `check_*.R`、合成の本実験の記録で runbook の解析のコマンドを通すことで確かめた。
