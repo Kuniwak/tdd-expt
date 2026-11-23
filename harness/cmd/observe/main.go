@@ -2,8 +2,8 @@
 // formal-plan.md 3.3 that come from the records (assumptions-goal2.md G25):
 // context length per turn, automatic compactions, mentions of the recording
 // machinery, denied npm fetches, snapshot hook times, interventions, usage
-// limits, the time of one call of parse, and the peak work directory. It
-// prints no group labels and no costs.
+// limits, Claude Code's API retries, the time of one call of parse, and the
+// peak work directory. It prints no group labels and no costs.
 // Usage: observe [-list-mentions] <runs dir>
 package main
 
@@ -245,6 +245,44 @@ type others struct {
 	denied, interventions, limits int
 	hooks, parses                 []time.Duration
 	peakKB, peakInodes            int64
+	// turns and wall pool the turns and their wall-clock time; retries
+	// holds the retry time of each turn with retries, and trialRetries
+	// the retry time of each trial (G115).
+	turns                 int
+	wall                  time.Duration
+	retries, trialRetries []time.Duration
+}
+
+// addTurns pools the turns of one trial.
+func (o *others) addTurns(s turnStats) {
+	o.interventions += s.interventions
+	o.limits += s.limits
+	o.turns += s.turns
+	o.wall += s.wall
+	o.retries = append(o.retries, s.retries...)
+	var sum time.Duration
+	for _, d := range s.retries {
+		sum += d
+	}
+	o.trialRetries = append(o.trialRetries, sum)
+}
+
+// retryLine reports the time of Claude Code's API retries, which the time
+// cost leaves out, pooled over both groups: per turn with retries, per
+// trial, and in all against the turns' wall-clock time. The retry time of a
+// trial bounds the agent's work it may take in (G115).
+func (o *others) retryLine() string {
+	var total time.Duration
+	for _, d := range o.retries {
+		total += d
+	}
+	share := 0.0
+	if o.wall > 0 {
+		share = 100 * float64(total) / float64(o.wall)
+	}
+	return fmt.Sprintf("API retries (RetryWait, G115): %d of %d turns; per turn with retries median %v, 90%% %v, max %v; per trial median %v, max %v; total %v, %.1f%% of the turns' wall time",
+		len(o.retries), o.turns, quantile(o.retries, 0.5), quantile(o.retries, 0.9), quantile(o.retries, 1),
+		quantile(o.trialRetries, 0.5), quantile(o.trialRetries, 1), total, share)
 }
 
 func (o *others) add(rec string) error {
@@ -272,7 +310,7 @@ func (o *others) add(rec string) error {
 	}
 	if err := read("turns.jsonl", func(f *os.File) error {
 		s, err := turnCounts(f)
-		o.interventions, o.limits = o.interventions+s.interventions, o.limits+s.limits
+		o.addTurns(s)
 		return err
 	}); err != nil {
 		return err
@@ -301,6 +339,7 @@ func (o *others) print() {
 	fmt.Printf("denied npm fetches: %d\n", o.denied)
 	fmt.Printf("snapshot hooks: %d, time median %v, 90%% %v, max %v\n", len(o.hooks), quantile(o.hooks, 0.5), quantile(o.hooks, 0.9), quantile(o.hooks, 1))
 	fmt.Printf("60-second interventions: %d, turns stopped by the usage limit: %d\n", o.interventions, o.limits)
+	fmt.Println(o.retryLine())
 	fmt.Printf("calls of parse: %d, time median %v, 99%% %v, max %v\n", len(o.parses), quantile(o.parses, 0.5), quantile(o.parses, 0.99), quantile(o.parses, 1))
 	fmt.Printf("largest work directory: %d KB, %d inodes\n", o.peakKB, o.peakInodes)
 }

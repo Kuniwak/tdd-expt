@@ -66,6 +66,12 @@ type turnStats struct {
 	// interventions counts the 60-second interventions, and limits the
 	// turns the usage limit stopped.
 	interventions, limits int
+	// turns counts the turns, and wall sums their wall-clock time; retries
+	// holds the time of Claude Code's API retries (session.Turn.RetryWait)
+	// of each turn that had any (G115).
+	turns   int
+	wall    time.Duration
+	retries []time.Duration
 }
 
 // turnCounts reads the turns of a trial (turns.jsonl).
@@ -74,7 +80,10 @@ func turnCounts(r io.Reader) (turnStats, error) {
 	err := lines(r, func(b []byte) error {
 		var e struct {
 			Interrupted bool
-			Turn        struct{ LimitedUntil *time.Time }
+			Turn        struct {
+				LimitedUntil    *time.Time
+				Wall, RetryWait time.Duration
+			}
 		}
 		if err := json.Unmarshal(b, &e); err != nil {
 			return err
@@ -84,6 +93,11 @@ func turnCounts(r io.Reader) (turnStats, error) {
 		}
 		if e.Turn.LimitedUntil != nil {
 			s.limits++
+		}
+		s.turns++
+		s.wall += e.Turn.Wall
+		if e.Turn.RetryWait > 0 {
+			s.retries = append(s.retries, e.Turn.RetryWait)
 		}
 		return nil
 	})

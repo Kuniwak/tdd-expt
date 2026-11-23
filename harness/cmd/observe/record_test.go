@@ -111,3 +111,35 @@ func TestMentionLine_shouldGiveOnlyTheCountUnlessAskedForTheTrials(t *testing.T)
 		t.Errorf("got %q", list)
 	}
 }
+
+func TestTurnCounts_shouldReadTheRetryTimeOfEachTurn(t *testing.T) {
+	// setup: durations in nanoseconds, as turns.jsonl has them
+	turns := `{"Stage":1,"Turn":{"Wall":60000000000,"RetryWait":10000000000}}
+{"Stage":1,"Turn":{"Wall":30000000000}}
+{"Stage":2,"Turn":{"Wall":10000000000,"RetryWait":2000000000}}
+`
+	// execute
+	got, err := turnCounts(strings.NewReader(turns))
+
+	// assert
+	if err != nil || got.turns != 3 || got.wall != 100*time.Second || !slices.Equal(got.retries, []time.Duration{10 * time.Second, 2 * time.Second}) {
+		t.Errorf("got %+v, %v; want 3 turns of 100 seconds, with retries of 10 and 2 seconds", got, err)
+	}
+}
+
+func TestRetryLine_shouldPoolTheRetryTimeOverTurnsAndTrials(t *testing.T) {
+	// setup: two trials of 4 turns and 200 seconds in all; the first has
+	// retries of 10 and 2 seconds, the second of 8 seconds
+	var o others
+	o.addTurns(turnStats{turns: 2, wall: 100 * time.Second, retries: []time.Duration{10 * time.Second, 2 * time.Second}})
+	o.addTurns(turnStats{turns: 2, wall: 100 * time.Second, retries: []time.Duration{8 * time.Second}})
+
+	// execute
+	got := o.retryLine()
+
+	// assert: no group, only the pooled distribution (G115)
+	want := "API retries (RetryWait, G115): 3 of 4 turns; per turn with retries median 8s, 90% 8s, max 10s; per trial median 8s, max 12s; total 20s, 10.0% of the turns' wall time"
+	if got != want {
+		t.Errorf("want %q, got %q", want, got)
+	}
+}
