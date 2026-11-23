@@ -43,8 +43,10 @@ drop_order <- c("use_ar", "use_slope", "use_pair", "use_int")
 # l_k is centred on the mean of log k over the model's stages: 4..43 by
 # default; data may carry its own centre in a column center (the model on
 # stages 2..43 of formal-plan.md 2.6).
+stage_covariate <- function(stage, center) log(stage) - center
+
 design <- function(d) {
-  l <- log(d$stage) - if ("center" %in% names(d)) d$center[1] else log_stage_mean
+  l <- stage_covariate(d$stage, if ("center" %in% names(d)) d$center[1] else log_stage_mean)
   X <- cbind(
     intercept = 1, l = l, group = d$group, group_l = d$group * l,
     type_b = as.numeric(d$type == "b"), type_c = as.numeric(d$type == "c"),
