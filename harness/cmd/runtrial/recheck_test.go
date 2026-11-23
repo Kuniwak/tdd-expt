@@ -6,6 +6,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/scorer"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
 func rejectsAll(string, requirement.Mode) (scorer.Result, error) {
@@ -28,5 +29,17 @@ func TestRecheck_shouldSendAnUnfixedCounterexampleAgainAtTheSameStageOnly(t *tes
 	r.remember(7, protocol.Result{})
 	if got, _ := r.recheck(7, rejectsAll); got.Counterexample != nil {
 		t.Errorf("after a pass: want no recheck, got %+v", got)
+	}
+}
+
+func TestCounterexampleLimit_shouldSendTwentyAtStage42InEveryPhase(t *testing.T) {
+	for _, phase := range []string{"pilot", "pilot-b", "calibration", "main"} {
+		r := &run{phase: phase}
+		if got := r.counterexampleLimit(stage.Mode); got != 20 {
+			t.Errorf("%s: want 20 at stage 42, got %d", phase, got)
+		}
+		if got := r.counterexampleLimit(stage.Mode - 1); got != 1 {
+			t.Errorf("%s: want 1 at stage 41, got %d", phase, got)
+		}
 	}
 }

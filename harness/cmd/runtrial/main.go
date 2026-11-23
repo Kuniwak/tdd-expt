@@ -407,8 +407,8 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 	// the disk over a main-experiment trial (risk audit R9). This covers the
 	// recheck too.
 	defer os.RemoveAll(filepath.Join(dir, "subject", "node_modules"))
-	// DR-096: first check whether the counterexample sent after the previous
-	// turn at this stage is fixed; if not, send it again.
+	// DR-096: first check whether the counterexamples sent after the previous
+	// turn at this stage are fixed; send again those that are not.
 	again, err := r.recheck(k, p.Call)
 	if err != nil {
 		return protocol.Result{}, err
@@ -423,7 +423,7 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 	if err != nil {
 		return protocol.Result{}, err
 	}
-	result, records, err := scorer.Score(stored.Cases, k, scope, 1, key.PickRand(), p.Call, asks.Judge)
+	result, records, err := scorer.Score(stored.Cases, k, scope, r.counterexampleLimit(k), key.PickRand(), p.Call, asks.Judge)
 	if err == nil {
 		r.remember(k, result)
 	}
@@ -572,13 +572,19 @@ func (r *run) runLimit() time.Duration {
 	return cost.PilotRunLimit
 }
 
-// recheck returns the counterexample to send again (DR-096): the one sent
-// after the previous turn, if it was at the same stage and is still wrong.
+// recheck returns the counterexamples to send again (DR-096): those sent
+// after the previous turn, if it was at the same stage, that are still wrong.
 func (r *run) recheck(k int, call scorer.Call) (protocol.Result, error) {
 	if r.prev.Counterexample == nil || r.prevStage != k {
 		return protocol.Result{}, nil
 	}
 	return scorer.Recheck(r.prev, call)
+}
+
+// counterexampleLimit is how many counterexamples a scoring at stage k sends
+// at most, the same in every phase (protocol.CounterexampleLimit).
+func (r *run) counterexampleLimit(k int) int {
+	return protocol.CounterexampleLimit(k)
 }
 
 // remember keeps the counterexample of a scoring for the next recheck.
