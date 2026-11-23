@@ -1,41 +1,87 @@
 // Command caps computes the main experiment's caps from the pilot
 // (formal-plan.md 1.11) and calibrates their scale on the uncapped
 // calibration trials (DR-092). It prints only pooled quantities.
-// Usage: caps -pilot <runs dir> -calibration <runs dir> > caps.json
+//
+//	caps -pilot <runs dir> -calibration <runs dir> > caps.json
+//	caps -pilot ... -calibration ... -human-minutes h [-table] > caps-h.json
+//	caps -caps caps.json -table [-n 43] > caps.tsv
+//
+// -human-minutes computes the caps B^h_k of the time with the person's time,
+// c^h = c^time + h f_r(k), from the pilot and the calibration by the same
+// rule (formal-plan.md 2.6, assumption G72). -table prints the caps of
+// stages 1..n (dollars and seconds) instead of the JSON, for
+// analysis/secondary.R; with -caps it reads caps already computed.
 package main
 
 import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
 func main() {
 	pilot := flag.String("pilot", "", "pilot runs directory")
 	calibration := flag.String("calibration", "", "calibration runs directory")
+	human := flag.Float64("human-minutes", 0, "h: minutes of the person's time per send-back added to the time (formal-plan.md 2.6)")
+	table := flag.Bool("table", false, "print the caps of stages 1..n as TSV instead of JSON")
+	capsFile := flag.String("caps", "", "with -table: caps.json to print instead of computing the caps")
+	n := flag.Int("n", stage.Count, "with -table: the last stage")
 	flag.Parse()
-	pt, err := perStage(*pilot, func(s trial.Summary) map[int]cost.Cost { return s.PerStage })
-	if err != nil {
-		fail(err)
+	var caps cost.Caps
+	if *capsFile != "" {
+		b, err := os.ReadFile(*capsFile)
+		if err != nil {
+			fail(err)
+		}
+		if err := json.Unmarshal(b, &caps); err != nil {
+			fail(err)
+		}
+	} else {
+		h := time.Duration(*human * float64(time.Minute))
+		pt, err := perStage(*pilot, withHumanTime(func(s trial.Summary) map[int]cost.Cost { return s.PerStage }, h))
+		if err != nil {
+			fail(err)
+		}
+		ct, err := perStage(*calibration, withHumanTime(calibrationStages, h))
+		if err != nil {
+			fail(err)
+		}
+		caps = cost.Calibrate(cost.PilotCaps(pt), ct)
+		for _, s := range []float64{1, 2, 4, 8} {
+			c := caps
+			c.Scale = s
+			fmt.Fprintf(os.Stderr, "scale %g: %.0f%% of %d calibration trials truncated\n", s, 100*cost.TruncationRate(c, ct), len(ct))
+		}
 	}
-	ct, err := perStage(*calibration, calibrationStages)
-	if err != nil {
-		fail(err)
-	}
-	caps := cost.Calibrate(cost.PilotCaps(pt), ct)
-	for _, s := range []float64{1, 2, 4, 8} {
-		c := caps
-		c.Scale = s
-		fmt.Fprintf(os.Stderr, "scale %g: %.0f%% of %d calibration trials truncated\n", s, 100*cost.TruncationRate(c, ct), len(ct))
+	if *table {
+		writeTable(os.Stdout, caps, *n)
+		return
 	}
 	b, _ := json.MarshalIndent(caps, "", "  ")
 	fmt.Println(string(b))
+}
+
+// withHumanTime adds h per send-back to the time of the stages selected
+// (cost.HumanTime); h = 0 leaves them as they are.
+func withHumanTime(stages func(trial.Summary) map[int]cost.Cost, h time.Duration) func(trial.Summary) map[int]cost.Cost {
+	return func(s trial.Summary) map[int]cost.Cost { return cost.HumanTime(stages(s), s.SendBacks, h) }
+}
+
+// writeTable writes B^tok_k (dollars) and B^time_k (seconds) of stages 1..n.
+func writeTable(w io.Writer, c cost.Caps, n int) {
+	fmt.Fprintln(w, "stage\ttok\ttime")
+	for k := 1; k <= n; k++ {
+		fmt.Fprintf(w, "%d\t%.17g\t%.17g\n", k, c.TokCap(k), c.TimeCap(k).Seconds())
+	}
 }
 
 func fail(err error) {

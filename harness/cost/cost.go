@@ -276,3 +276,15 @@ func (t Tokens) Add(u Tokens) Tokens {
 	return Tokens{Input: t.Input + u.Input, Output: t.Output + u.Output, CacheRead: t.CacheRead + u.CacheRead,
 		CacheWrite5m: t.CacheWrite5m + u.CacheWrite5m, CacheWrite1h: t.CacheWrite1h + u.CacheWrite1h}
 }
+
+// HumanTime returns the per-stage costs with the time including the
+// person's time, c^h_r(k) = c^time_r(k) + h f_r(k), where f_r(k) is the
+// send-backs at stage k (formal-plan.md 2.6, DR-070, DR-073). The token
+// cost is kept; send-backs of stages without a cost are ignored.
+func HumanTime(perStage map[int]Cost, sendBacks map[int]int, h time.Duration) map[int]Cost {
+	out := make(map[int]Cost, len(perStage))
+	for k, c := range perStage {
+		out[k] = Cost{Tok: c.Tok, Time: c.Time + time.Duration(sendBacks[k])*h}
+	}
+	return out
+}

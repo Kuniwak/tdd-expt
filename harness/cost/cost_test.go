@@ -180,3 +180,20 @@ func TestFitTime_shouldFitInSeconds(t *testing.T) {
 		t.Errorf("want %v, got %v", want, got)
 	}
 }
+
+func TestHumanTime_shouldAddHMinutesPerSendBackToTheTimeOnly(t *testing.T) {
+	// setup: c^h = c^time + h f(k) (formal-plan.md 2.6, DR-070)
+	per := map[int]cost.Cost{1: {Tok: 1, Time: time.Minute}, 2: {Tok: 2, Time: 2 * time.Minute}}
+
+	// execute
+	got := cost.HumanTime(per, map[int]int{2: 3, 9: 4}, 5*time.Minute)
+
+	// assert
+	want := map[int]cost.Cost{1: {Tok: 1, Time: time.Minute}, 2: {Tok: 2, Time: 17 * time.Minute}}
+	if len(got) != 2 || got[1] != want[1] || got[2] != want[2] {
+		t.Errorf("want %v, got %v", want, got)
+	}
+	if per[2].Time != 2*time.Minute {
+		t.Error("the input must not change")
+	}
+}
