@@ -17,9 +17,7 @@ local({
   dyn.load(dynlib(lib))
 })
 
-# Stages of the primary model (formal-plan.md 2.1, DR-084).
-first_stage <- 4
-last_stage <- 43
+source(file.path(model_dir, "stages.R"))
 log_stage_mean <- mean(log(first_stage:last_stage))
 
 # Gauss-Legendre nodes and weights on [0, 1] (Golub-Welsch).
@@ -38,11 +36,9 @@ gl <- gauss_legendre(64)
 full_flags <- c(use_ar = 1, use_slope = 1, use_pair = 1, use_int = 1)
 drop_order <- c("use_ar", "use_slope", "use_pair", "use_int")
 
-# Milestone stages (formal-plan.md 1.2); a common fixed effect absorbs the
-# jump their heavier scoring causes in both groups (DR-095). Data may carry
-# its own milestone column: the pilot's stage 5 is a temporary milestone
-# (G23, G37).
-milestones <- c(19, 28, 32, 41, 42, 43)
+# The milestones (stages.R) get a common fixed effect. Data may carry its
+# own milestone column: the pilot's stage 5 is a temporary milestone (G23,
+# G37).
 
 # l_k is centred on the mean of log k over the model's stages: 4..43 by
 # default; data may carry its own centre in a column center (the model on

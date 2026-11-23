@@ -47,7 +47,7 @@ change_metrics <- c("TouchedFiles", "TouchedFunctions", "TouchedFunctionShare", 
 all_kinds <- c(metric_kinds, setNames(metric_kinds[change_metrics], paste0(change_metrics, "_mean")))
 
 # The milestones of formal-plan.md 1.2 (recomputed when stages are cut, 3.5).
-milestones <- c(19, 28, 32, 41, 42, 43)
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "stages.R"))
 
 # The within-pair difference of one metric; NA when either value is NA or
 # outside the kind's domain.
