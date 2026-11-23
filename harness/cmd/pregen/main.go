@@ -2,7 +2,7 @@
 // sample.Draw, see sample.Store), so that scoring during the experiment asks
 // the oracles only while shrinking counterexamples.
 //
-// Usage: pregen -dir <store> -pairs 1-10 -stages 1-5 -scorings 10 -phase pilot
+// Usage: pregen -dir <store> -first-pair 1 -last-pair 10 [-first-stage 1] -last-stage 5 -scorings 10 -phase pilot
 package main
 
 import (
@@ -15,12 +15,14 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/sample"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
 func main() {
 	dir := flag.String("dir", "", "sample store directory")
 	firstPair := flag.Uint64("first-pair", 1, "first pair")
 	lastPair := flag.Uint64("last-pair", 1, "last pair")
+	firstStage := flag.Int("first-stage", 1, "first stage")
 	lastStage := flag.Int("last-stage", 5, "last stage")
 	scorings := flag.Int("scorings", 10, "scorings per stage to draw")
 	phase := flag.String("phase", "pilot", "pilot (stage 5 is a temporary milestone) or main")
@@ -28,6 +30,11 @@ func main() {
 	flag.Parse()
 	if *dir == "" {
 		fmt.Fprintln(os.Stderr, "-dir is required")
+		os.Exit(1)
+	}
+	draws, err := stages(*firstStage, *lastStage, *phase)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	abs, err := filepath.Abs(filepath.Join(*harness, "oracle"))
@@ -41,7 +48,6 @@ func main() {
 	}
 	defer servers.Close()
 	store := sample.Store{Dir: *dir}
-	draws := stages(*lastStage, *phase)
 	for p := *firstPair; p <= *lastPair; p++ {
 		for _, d := range draws {
 			k, scope := d.stage, d.scope
@@ -70,16 +76,19 @@ type draw struct {
 	scope protocol.Scope
 }
 
-// stages returns the stages 1..last with their scopes; the pilot scores
+// stages returns the stages first..last with their scopes; the pilot scores
 // stage 5 as a temporary milestone (DR-058).
-func stages(last int, phase string) []draw {
+func stages(first, last int, phase string) ([]draw, error) {
+	if first < 1 || last < first || last > stage.Count {
+		return nil, fmt.Errorf("pregen: want 1 <= -first-stage <= -last-stage <= %d, got %d and %d", stage.Count, first, last)
+	}
 	var out []draw
-	for k := 1; k <= last; k++ {
+	for k := first; k <= last; k++ {
 		scope := protocol.ScopeOf(k)
 		if phase == "pilot" && k == 5 {
 			scope = protocol.Milestone
 		}
 		out = append(out, draw{stage: k, scope: scope})
 	}
-	return out
+	return out, nil
 }
