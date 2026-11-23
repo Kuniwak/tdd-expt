@@ -7,7 +7,7 @@
 #   codes-<scheme>.tsv  per coding directory: items per group, time point and category
 #   codes-<scheme>-pairs.tsv  the T and C categories of each pair at a stage
 #
-# Usage: Rscript run_prior.R <runs dir> <cost.tsv | -> <out dir> <groups | pooled> [B] [coding dir]... [milestones=k,k,...]
+# Usage: Rscript run_prior.R <runs dir> <cost.tsv | -> <out dir> <groups | pooled> [B] [coding dir]... [milestones=k,k,... | stage_plan=<file>]
 # "pooled" drops the group labels (the pilot, G56): no pair differences,
 # every table and figure pools both groups. B is the bootstrap replicates
 # (B_boot of assumption G24). A coding directory is one of harness/cmd/style,
@@ -24,7 +24,15 @@ codings <- if (length(args) >= 6) args[6:length(args)] else character()
 # cut of 3.4 (stages.R, G75); the time points of every table below.
 opts <- grepl("^milestones=", codings)
 if (any(opts)) milestones <- as.numeric(strsplit(sub("^milestones=", "", codings[opts][1]), ",", fixed = TRUE)[[1]])
-codings <- codings[!opts]
+# stage_plan=<stage-plan.txt>: the milestones of that plan of 3.4 (stages.R).
+planned <- grepl("^stage_plan=", codings)
+if (any(planned) && any(opts)) stop("give stage_plan= or milestones=, not both")
+order <- 1:43
+if (any(planned)) {
+  plan <- stage_plan_from_file(sub("^stage_plan=", "", codings[planned][1]))
+  milestones <- plan$milestones; order <- plan$order
+}
+codings <- codings[!opts & !planned]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 write_tsv <- function(d, name) write.table(d, file.path(out, name), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
 
@@ -45,6 +53,8 @@ for (dir in codings) {
   if (!file.exists(file.path(dir, "scheme.txt"))) stop("no scheme.txt in the coding directory ", dir)
   scheme <- trimws(readLines(file.path(dir, "scheme.txt"))[1])
   codes <- read_codes(dir)
+  # The key keeps the stages of the records; number them as the plan runs them.
+  codes$stage <- renumber_stages(codes$stage, order)
   write_tsv(code_table(codes, pooled = pooled), paste0("codes-", scheme, ".tsv"))
   if (!pooled) write_tsv(code_pairs(codes), paste0("codes-", scheme, "-pairs.tsv"))
 }

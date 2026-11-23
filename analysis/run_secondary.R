@@ -19,6 +19,7 @@
 #   n=43 B_perm=2000 B_boot=1000 se=model seed=1
 #   center=<centre of l_k> milestones=<k,k,...>   after a cut of 3.4 (the
 #                               centre and milestones of that cut unless given; G75)
+#   stage_plan=<stage-plan.txt>   n and the milestones of the plan the trials ran
 #   caps=<TSV of cmd/caps -caps caps.json -table>        truncation sensitivity
 #   human=<h>:<TSV of cmd/caps -human-minutes h -table>,...  the person's time
 #   models=1 variation=1   0 skips the model fits (they take the longest)

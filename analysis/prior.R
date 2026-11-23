@@ -59,7 +59,8 @@ subject_test_rates <- function(path) {
 }
 
 # One trial's rows: a row per completed stage found in any of the files,
-# with the counterexamples of the stage (0 when none was sent).
+# with the counterexamples of the stage (0 when none was sent), numbered in
+# the order the record's plan runs them.
 read_prior_trial <- function(dir) {
   se <- read_tsv(file.path(dir, "stage-end.tsv"))
   if (!is.null(se)) se <- se[, c("stage", "q", "q_new", "q_old", "q_invalid")]
@@ -73,6 +74,8 @@ read_prior_trial <- function(dir) {
   for (m in c("ce_new", "ce_old", "ce_invalid")) {
     d[[m]] <- if (is.null(ce)) 0 else { v <- ce[[m]][match(d$stage, ce$stage)]; ifelse(is.na(v), 0, v) }
   }
+  # The stages in the order the record's plan runs them (G75).
+  d$stage <- renumber_stages(d$stage, record_stage_order(dir))
   d[order(d$stage), , drop = FALSE]
 }
 

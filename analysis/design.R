@@ -109,11 +109,13 @@ f5_rates <- function(path) {
 }
 
 # One trial's rows: design.tsv with the F5 columns joined by stage and the
-# stage means of the change metrics.
+# stage means of the change metrics. The stages are numbered in the order
+# the record's plan runs them (its stage-plan.txt; G75).
 read_trial <- function(dir) {
   d <- read.delim(file.path(dir, "design.tsv"), na.strings = "NA")
   d$stage <- as.integer(d$stage)
   m <- merge(d, f5_rates(file.path(dir, "testability.jsonl")), by = "stage", all.x = TRUE)
+  m$stage <- renumber_stages(m$stage, record_stage_order(dir))
   with_means(m[order(m$stage), ])
 }
 

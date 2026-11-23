@@ -11,6 +11,8 @@
 #   n=43 center=<centre of l_k> milestones=<k,k,...>   the stages after a cut
 #                        of 3.4 (stages 4..n; the centre and milestones of
 #                        that cut unless given; G35, G75)
+#   stage_plan=<stage-plan.txt>   n and the milestones of the plan the trials
+#                        ran (harness/cmd/paircount), in place of n= and milestones=
 #   mde=<tsv with metric, param, mde>   the MDE of 3.5 for the sentences
 #   runs=<runs dir> hostmon=<hostmon-report TSV>   enable the sensitivity sets
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "primary.R"))

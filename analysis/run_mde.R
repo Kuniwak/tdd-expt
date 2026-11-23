@@ -6,8 +6,9 @@
 # Usage: Rscript run_mde.R <pilot cost.tsv> <calibration cost.tsv> <|P|> [reps] [key=value ...]
 #   n=43 center=<centre of l_k> milestones=<k,k,...>   the simulated stages
 #   4..n after a cut of 3.4 (the centre and milestones of that cut unless
-#   given; G35, G75). The variance components come from every stage of the
-#   pilot and the calibration, as without a cut.
+#   given; G35, G75), or stage_plan=<stage-plan.txt> for those of the plan.
+#   The variance components come from every stage of the pilot and the
+#   calibration, as without a cut.
 #   seed=1   the simulations use seed + r for replicate r
 # It prints no group estimate: the group column is set to 0 before fitting.
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "mde.R"))

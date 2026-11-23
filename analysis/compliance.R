@@ -87,11 +87,17 @@ read_compliance <- function(runs) {
 }
 
 # The secondary results of a record: list(error = ...) when cmd/compliance
-# could not compute them or the file is missing.
+# could not compute them or the file is missing. The stages are numbered in
+# the order the record's plan runs them (its stage-plan.txt; G75).
 read_secondary <- function(rec) {
   path <- file.path(rec, "compliance-secondary.json")
   if (!file.exists(path)) return(list(error = "missing"))
-  jsonlite::fromJSON(path)
+  j <- jsonlite::fromJSON(path)
+  order <- record_stage_order(rec)
+  if (is.data.frame(j$by_stage) && nrow(j$by_stage) > 0) j$by_stage$stage <- renumber_stages(j$by_stage$stage, order)
+  if (is.data.frame(j$refactoring$by_stage) && nrow(j$refactoring$by_stage) > 0)
+    j$refactoring$by_stage$stage <- renumber_stages(j$refactoring$by_stage$stage, order)
+  j
 }
 
 # The within-pair differences of the trial-level values: pair, type, point

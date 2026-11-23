@@ -5,17 +5,25 @@
 #   compliance-summary.tsv   median and pair bootstrap interval per metric and time point
 #   compliance.pdf           the figures
 #
-# Usage: Rscript run_compliance.R <runs dir> <out dir> [n] [B] [milestones]
+# Usage: Rscript run_compliance.R <runs dir> <out dir> [n | -] [B] [milestones] [stage_plan=<file>]
 # n is the last stage (43 unless stages were cut); B the bootstrap
 # replicates (B_boot of assumption G24); milestones "k,k,..." (those of the
 # cut with this n unless given; stages.R, G75).
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "compliance.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 2) stop("usage: run_compliance.R <runs dir> <out dir> [n] [B]")
-n <- if (length(args) >= 3) as.integer(args[3]) else 43
+# stage_plan=<stage-plan.txt> anywhere after the runs dir: n and the
+# milestones of that plan of 3.4 (stages.R), in place of [n] and [milestones].
+planned <- grepl("^stage_plan=", args)
+plan_file <- if (any(planned)) sub("^stage_plan=", "", args[planned][1]) else NULL
+args <- args[!planned]
+if (length(args) < 2) stop("usage: run_compliance.R <runs dir> <out dir> [n] [B] [milestones] [stage_plan=<file>]")
+if (!is.null(plan_file) && (length(args) >= 3 && args[3] != "-" || length(args) >= 5)) stop("give stage_plan= or n and milestones, not both")
+n <- if (length(args) >= 3 && args[3] != "-") as.integer(args[3]) else 43
 B <- if (length(args) >= 4) as.integer(args[4]) else 1000
-plan <- stage_plan(n, milestones = if (length(args) >= 5) as.numeric(strsplit(args[5], ",", fixed = TRUE)[[1]]) else NULL)
+plan <- if (!is.null(plan_file)) stage_plan_from_file(plan_file) else
+  stage_plan(n, milestones = if (length(args) >= 5) as.numeric(strsplit(args[5], ",", fixed = TRUE)[[1]]) else NULL)
+n <- plan$n
 out <- args[2]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 

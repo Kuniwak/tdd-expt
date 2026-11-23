@@ -7,17 +7,25 @@
 #                        its limits (G9 as DR-107 revised it, G8 as DR-108)
 #   design-prediction.tsv  the coefficients of 2.8 (unless <cost.tsv> is "-")
 #
-# Usage: Rscript run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B] [milestones]
+# Usage: Rscript run_design.R <runs dir> <cost.tsv | -> <out dir> [n | -] [B] [milestones] [stage_plan=<file>]
 # n is the last stage (43 unless stages were cut, 3.4); B the bootstrap
 # replicates (B_boot of assumption G24); milestones "k,k,..." (those of
 # the cut with this n unless given; stages.R, G75).
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "design.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 3) stop("usage: run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B]")
-n <- if (length(args) >= 4) as.integer(args[4]) else 43
+# stage_plan=<stage-plan.txt> anywhere after the runs dir: n and the
+# milestones of that plan of 3.4 (stages.R), in place of [n] and [milestones].
+planned <- grepl("^stage_plan=", args)
+plan_file <- if (any(planned)) sub("^stage_plan=", "", args[planned][1]) else NULL
+args <- args[!planned]
+if (length(args) < 3) stop("usage: run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B] [milestones] [stage_plan=<file>]")
+if (!is.null(plan_file) && (length(args) >= 4 && args[4] != "-" || length(args) >= 6)) stop("give stage_plan= or n and milestones, not both")
+n <- if (length(args) >= 4 && args[4] != "-") as.integer(args[4]) else 43
 B <- if (length(args) >= 5) as.integer(args[5]) else 1000
-plan <- stage_plan(n, milestones = if (length(args) >= 6) as.numeric(strsplit(args[6], ",", fixed = TRUE)[[1]]) else NULL)
+plan <- if (!is.null(plan_file)) stage_plan_from_file(plan_file) else
+  stage_plan(n, milestones = if (length(args) >= 6) as.numeric(strsplit(args[6], ",", fixed = TRUE)[[1]]) else NULL)
+n <- plan$n
 out <- args[3]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 
