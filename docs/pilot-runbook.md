@@ -341,7 +341,7 @@ caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トーク
 
 `pairs.sh` は、本実験では `../runs/main/stage-plan.txt` がなければ始めない。各試行に `-stage-plan` で渡し、試行の記録にも `stage-plan.txt` が残る（G79）。前に全段階で作った標本のうち、構文の段階の標本は段階を削っても同じなのでそのまま使われ、モードと削除の段階の標本だけが段階の列ごとに引き直される（`pregen` が上書きする）。
 
-期限に達したら止め、受け入れた組だけを解析に入れる（G29）。
+新しい組とやり直しの attempt は、期限の 6 日前（2026-12-15）までしか始めない。`pairs.sh` は、その日の後には組も attempt も始めず、`pairs.log` に `not started` の行を書いて終わる。その時点で動いている組は、上限か完了まで続け、受け入れられたら解析に入れる。受け入れた組だけを解析に入れる（計画 3.4、DR-116 の決定 2、G29）。
 
 Claude Code がエラーで終えたターンは、予備実験と同じく回復するまで送り直す。そのターンの時間と送り直しの前の待ち（最大 30 分）は、段階の時間の上限 $B^{\text{time}}_k$ の判定に入らず、試行全体の待ちの予算（`caps.json` の全段階の時間の上限の和）から差し引かれる。そのターンのトークンは、段階のトークンの上限の判定に入る。予算が尽きたら、その時点の段階で打ち切りになる（計画 1.9、1.11、DR-115、DR-116）。短い障害や、Claude Code が内部で数分かけて再試行してから終えたエラーで、早い段階が打ち切られないためである。回復しないエラーが続くと、予算が尽きるまで日単位でかかりうる。`pairs.log` が長く進まないか、`/usage` が長く増えないなど、すべての試行が同時に送り直しを続けている兆しに気づいたら、利用者に報告する（DR-115）。
 
@@ -365,7 +365,7 @@ go run ./cmd/hostmon-report ../runs/main > ../runs/main/hostmon-report.tsv   # �
 go run ./cmd/compliance -harness . ../runs/main                          # 遵守と遵守の内訳（compliance.json、compliance-secondary.json）
 go run ./cmd/observe ../runs/main                                        # 文脈の長さ、自動要約（注記があれば利用者に伝える。G86）ほか
 go run ./cmd/metrics -harness . $recs                                    # 設計の指標（design.tsv）
-go run ./cmd/testability -token-file <トークンのファイル> $recs           # F5（testability.jsonl）。各流派の最後の段階だけで測るときは -stages（上の節）
+go run ./cmd/testability -token-file <トークンのファイル> -stop-on 2026-12-18 $recs   # F5（testability.jsonl）。組の番号の順に測り、期限の 3 日前に止める。各流派の最後の段階だけで測るときは -stages（上の節）
 go run ./cmd/stageend -harness . -samples ../runs/samples-main-stageend ../runs/main   # stage-end.tsv、counterexamples.tsv、residual.tsv
 go run ./cmd/subjecttests -harness . $recs                               # subject-tests.jsonl
 go run ./cmd/overfit -harness . $recs                                    # overfit.tsv、overfit-matches.tsv
@@ -379,6 +379,8 @@ for h in 0 2 5 15; do                                                    # 人�
   go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration -human-minutes $h -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps-h$h.tsv
 done
 ```
+
+`cmd/testability` は、受け入れた組を組の番号の順に測り、2026-12-18（期限の 3 日前）になったら、新しい記録も、記録の中の新しい時点の測定も始めない。止まったときは、標準エラーに `testability: stopped at 2026-12-18: <記録の数> records of <組の数> pairs not measured (missing)` を出す。この組は $F_5$ の欠測として、その数を報告する（計画 3.4、DR-116 の決定 2）。ほかの試行の後のツールより先に動かすと、測定に使える日を多く残せる。
 
 2 つのコード化（計画 2.6 の指標 3 と 8、G64）は、`cmd/style blind -scheme overfit -seed 1 -out ../runs/main/style-overfit $recs` と `cmd/style blind -scheme testform -seed 1 -out ../runs/main/style-testform $recs` の後に、それぞれ `code`（反例への過剰適合は `review` と `agree` も）を済ませる。`key.tsv` は、コード化と読み直しが済むまで開かない（G51）。
 
