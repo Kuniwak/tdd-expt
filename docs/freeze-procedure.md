@@ -151,7 +151,7 @@ A1〜A20 と G1〜G79 の判定の結果は DR-107、DR-108、DR-110 にあり�
 
 凍結の対象のコミットの `scripts/` と `cmd/runtrial` に `-group` の引数が残っていないこと（`grep -rn -- '-group ' harness/scripts harness/cmd/runtrial/main.go` が何も出さないこと）を確かめる（DR-109 の決定 2）。
 
-予備実験の間の盲検の規則は、runbook の「盲検の規則」の許可リストの形（試行のディレクトリの下は、決められた道具と `host-versions.json` のほかは何も開かない。試行のディレクトリより上も、並べたファイルのほかは開かず、`runs/pilot/cost.tsv` と道具の出力のディレクトリは開かない。試行のコンテナの中身が見える docker の操作と、Docker Desktop の Files、Logs、Exec のタブは使わない）である。凍結の後もこの規則に従い、ハーネスの故障は runbook の「ハーネスの故障を盲検のまま調べる」の手順で調べる（G82）。
+予備実験の間と、本実験の最後の組が終わるまでの盲検の規則は、runbook の「盲検の規則」の許可リストの形（試行のディレクトリの下は、決められた道具と `host-versions.json` のほかは何も開かない。試行のディレクトリより上も、並べたファイルのほかは開かず、`runs/pilot/cost.tsv` と道具の出力のディレクトリは開かない。試行のコンテナの中身が見える docker の操作と、Docker Desktop の Files、Logs、Exec のタブは使わない）である。凍結の後もこの規則に従い、ハーネスの故障は runbook の「ハーネスの故障を盲検のまま調べる」の手順で調べる（G82）。
 
 段階を削る仕組み（DR-109 の決定 1、G79）は凍結の対象のコミットに含まれ、凍結の後に変えない。段階を削るかは、予備実験の後に `cmd/paircount -write-stage-plan` が機械的に決める（計画 3.4、G35、G77）。本実験を始める前に、書かれた `runs/main/stage-plan.txt` の中身（1 行目の `# cut:` の行）と sha256 を `freeze.md` に追記する。これはコードの変更ではない。
 
