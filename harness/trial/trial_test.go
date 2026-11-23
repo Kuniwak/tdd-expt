@@ -870,6 +870,26 @@ func TestRun_shouldTruncateWhenTheRetriesUseUpTheWaitBudget(t *testing.T) {
 	}
 }
 
+func TestRun_shouldNameTheTimeLimitForATurnStoppedThereAfterTheRetriesUsedUpTheWaitBudget(t *testing.T) {
+	// setup: the harness stopped the turn at its time limit, and its
+	// retries used up the wait budget too
+	f := &fake{turns: map[int]session.Turn{0: {Stopped: true, Wall: 2 * time.Minute, RetryWait: time.Minute}}}
+	cfg := f.config(never)
+	cfg.WaitBudget = time.Minute
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: truncated at the stage as a turn stopped at the time limit,
+	// not while waiting on the API (G125)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || sum.TruncatedAtError || f.scorings != 0 || len(f.messages) != 1 {
+		t.Errorf("want truncation at stage 1 at the time limit, got %+v after %d messages and %d scorings", sum, len(f.messages), f.scorings)
+	}
+}
+
 func TestRun_shouldNotCountTheRetriesOfAnErroredTurnTwice(t *testing.T) {
 	// setup: a turn ends with an error after a minute, 50 seconds of which
 	// were retries; all of its minute is already lost (DR-093)

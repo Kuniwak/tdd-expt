@@ -241,9 +241,12 @@ func (c Config) Run() (Summary, error) {
 		// final usage came in below the running estimate, and a turn
 		// stopped at the time limit even if the time cost, which leaves out
 		// the hooks, came in below it (formal-plan.md 1.11). A turn whose
-		// retries used up the wait budget truncates it too (G117).
-		if spent, ran := used(); turn.TokenCapped || turn.Stopped && !turn.RetryCapped || c.Truncated(k, spent, ran, sum.SendBacks[k]) || !incomplete && budgetUsed() {
-			sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, incomplete || budgetUsed()
+		// retries used up the wait budget truncates it too (G117). A turn
+		// stopped at the time limit is named as such even if the wait
+		// budget is used up as well (G125).
+		atTimeLimit := turn.Stopped && !turn.RetryCapped
+		if spent, ran := used(); turn.TokenCapped || atTimeLimit || c.Truncated(k, spent, ran, sum.SendBacks[k]) || !incomplete && budgetUsed() {
+			sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, incomplete || budgetUsed() && !atTimeLimit
 			return sum, c.Log(e)
 		}
 		if !incomplete {
