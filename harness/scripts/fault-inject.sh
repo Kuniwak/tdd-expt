@@ -11,11 +11,15 @@ export PATH="$HOME/.docker/bin:$PATH"
 bin=$(mktemp -d)/runtrial
 go build -o "$bin" ./cmd/runtrial || exit 1
 classify() { go run ./cmd/classify "$1"; }
+# Every scenario runs as the C group, which runtrial reads from a groups
+# file, not from its command line (DR-109, decision 2).
+groups=$runs/groups.tsv
+for d in container-kill oracle-crash network-cut log-write disk-full inode power-loss; do printf 'fault-%s\tC\n' "$d"; done > "$groups"
 pass=0 fail=0
 
 start() { # start <record dir> [extra runtrial flags]
   local d=$1; shift
-  "$bin" "$@" -group C -type a -pair 99 -phase shakedown -record "$d" -token-file "$token" -harness . > "$d.out" 2>&1 &
+  "$bin" "$@" -groups "$groups" -type a -pair 99 -phase shakedown -record "$d" -token-file "$token" -harness . > "$d.out" 2>&1 &
   pid=$!
   for _ in $(seq 1 300); do
     [ -s "$d/transcript.jsonl" ] && [ -f "$d/containers.json" ] && return 0

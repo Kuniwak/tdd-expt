@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs the trials of the pilot b (docs/pilot-b-plan.md): each start of the
 # work directory (an existing parser), <reps> times, from <first stage> to
-# <last stage>, in a new session without CLAUDE.md (as the C group), with
+# <last stage>, in a new session without CLAUDE.md (as the C group, which
+# runtrial takes for the pilot b without -groups), with
 # the request type <type> for every trial.
 # The order of the trials is drawn once and kept in order.txt; two trials run
 # at a time, as the two trials of a pair do in the experiment. The starts of
@@ -65,7 +66,7 @@ run_trial() {
   used=$(ls -d "$t"/attempt*/ 2>/dev/null | wc -l | tr -d ' ')
   for attempt in $(seq $((used + 1)) 4); do
     d="$t/attempt$attempt"
-    "$bin/runtrial" -group C -type "$type" -pair $((3000 + rep)) -phase pilot-b -start-dir "$(start_of "$name")" \
+    "$bin/runtrial" -type "$type" -pair $((3000 + rep)) -phase pilot-b -start-dir "$(start_of "$name")" \
       -first-stage "$first" -last-stage "$last" -record "$d" -token-file "$token" -harness . ${samples:+-samples "$samples"} > "$d.out" 2>&1
     # Remove containers a crashed run may have left behind.
     [ -f "$d/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$d/containers.json") > /dev/null 2>&1

@@ -23,6 +23,7 @@ import (
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/env"
+	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/sample"
@@ -41,7 +42,7 @@ const (
 )
 
 func main() {
-	group := flag.String("group", "", "T or C")
+	groups := flag.String("groups", "", "groups file mapping the base name of -record to T or C (scripts/pairs.sh writes it; not needed in -phase pilot-b, which runs as C)")
 	typ := flag.String("type", "", "request type: a, b, or c")
 	pair := flag.Uint64("pair", 0, "pair number; seeds the samples of both trials of the pair")
 	phase := flag.String("phase", "", "survey, shakedown, pilot, pilot-b, calibration, or main")
@@ -58,7 +59,12 @@ func main() {
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
-	r, err := newRun(options{group: *group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
+	group, err := groupOf(*groups, *record, *phase)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "usage:", err)
+		os.Exit(1)
+	}
+	r, err := newRun(options{group: group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
 		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
@@ -75,6 +81,31 @@ func main() {
 		os.Exit(2)
 	}
 	fmt.Printf("outcome=%d stage=%d\n", sum.Outcome, sum.Stage)
+}
+
+// groupOf returns the group of the trial (DR-109, decision 2): from the
+// groups file, which maps the record's base name to its group, so that the
+// group is not on the command line; C in the pilot b without one, which runs
+// without CLAUDE.md.
+func groupOf(groups, record, phase string) (string, error) {
+	if groups == "" {
+		if phase == "pilot-b" {
+			return "C", nil
+		}
+		return "", fmt.Errorf("-groups is required")
+	}
+	return layout.GroupOf(groups, record)
+}
+
+// instructionFiles are the files put into the work directory before the
+// probe: CLAUDE.md for the T group, none for the C group. Both go through
+// the same docker command (env.PutFiles), so that its command line does
+// not tell the groups apart (DR-109, decision 2).
+func (r *run) instructionFiles() map[string][]byte {
+	if r.group == "T" {
+		return map[string][]byte{"CLAUDE.md": []byte(stage.Instruction())}
+	}
+	return map[string][]byte{}
 }
 
 func errString(err error) string {
@@ -222,7 +253,7 @@ func newRun(o options) (*run, error) {
 		// The pilot b takes over an existing project with no CLAUDE.md, as
 		// the C group (docs/pilot-b-plan.md).
 		if o.group != "C" {
-			return nil, fmt.Errorf("-phase pilot-b runs without CLAUDE.md: use -group C")
+			return nil, fmt.Errorf("-phase pilot-b runs without CLAUDE.md, as the C group")
 		}
 		s, err := newStart(o.startDir, o.firstStage, o.lastStage)
 		if err != nil {
@@ -315,10 +346,8 @@ func (r *run) execute() (trial.Summary, error) {
 	if err := os.WriteFile(r.path("network.log"), []byte(tr.NetworkLog), 0o644); err != nil {
 		return trial.Summary{}, err
 	}
-	if r.group == "T" {
-		if err := tr.PutFile("CLAUDE.md", []byte(stage.Instruction())); err != nil {
-			return trial.Summary{}, err
-		}
+	if err := env.PutFiles(tr.Agent, r.instructionFiles()); err != nil {
+		return trial.Summary{}, err
 	}
 	transcript, err := os.Create(r.path("transcript.jsonl"))
 	if err != nil {

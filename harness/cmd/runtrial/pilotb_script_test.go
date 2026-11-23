@@ -83,7 +83,10 @@ func TestPilotBScript_shouldRunEveryStartEveryRepetitionOnce(t *testing.T) {
 		t.Fatalf("want 4 trials, got %d: %v", len(calls), calls)
 	}
 	for _, c := range calls {
-		for _, want := range []string{"-group C", "-type a", "-phase pilot-b", "-first-stage 11", "-last-stage 20", "-start-dir /"} {
+		if strings.Contains(c, "-group") {
+			t.Errorf("want no group on the command line (DR-109; the pilot b runs as C), got %q", c)
+		}
+		for _, want := range []string{"-type a", "-phase pilot-b", "-first-stage 11", "-last-stage 20", "-start-dir /"} {
 			if !strings.Contains(c, want) {
 				t.Errorf("want %q in %q", want, c)
 			}

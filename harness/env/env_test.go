@@ -18,7 +18,12 @@ func TestUp_shouldIsolateTheAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tr.Down()
-	if err := tr.PutFile("CLAUDE.md", []byte("# hello\n")); err != nil {
+	// The C group puts no files the same way (DR-109); it must leave the
+	// working directory as it was.
+	if err := env.PutFiles(tr.Agent, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.PutFiles(tr.Agent, map[string][]byte{"CLAUDE.md": []byte("# hello\n")}); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(cmd string) (string, error) { return tr.Docker("exec", tr.Agent, "sh", "-c", cmd) }

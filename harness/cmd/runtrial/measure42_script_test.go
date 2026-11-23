@@ -304,7 +304,10 @@ func TestMeasure42Script_shouldDrawTheSamplesAndRunBothStartsAtStage42(t *testin
 		}
 	}
 	for _, c := range trials {
-		for _, want := range []string{"-group C", "-type c", "-pair 4001", "-phase pilot-b", "-first-stage 42", "-last-stage 42", "-limit-scale 3",
+		if strings.Contains(c, "-group") {
+			t.Errorf("want no group on the command line (DR-109; the pilot b runs as C), got %q", c)
+		}
+		for _, want := range []string{"-type c", "-pair 4001", "-phase pilot-b", "-first-stage 42", "-last-stage 42", "-limit-scale 3",
 			"-stop-file " + filepath.Join(runs, "stop"), "-token-file /dev/null", "-samples " + samples} {
 			if !strings.Contains(c, want) {
 				t.Errorf("want %q in %q", want, c)

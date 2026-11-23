@@ -5,14 +5,15 @@
 package env
 
 import (
+	"archive/tar"
 	"bytes"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 )
@@ -132,12 +133,41 @@ func (t *Trial) waitNet() error {
 	return fmt.Errorf("env: network setup failed: %s", logs)
 }
 
-// PutFile writes content to a file in the working directory as the agent's
-// user (the container's root has no capabilities to write there).
-func (t *Trial) PutFile(name string, content []byte) error {
-	b64 := base64.StdEncoding.EncodeToString(content)
-	_, err := t.Docker("exec", t.Agent, "sh", "-c", `printf '%s' "$1" | base64 -d > "$2"`, "sh", b64, WorkDir+"/"+name)
-	return err
+// PutFiles writes files (name to content, none for an empty map) into the
+// working directory of a container as the agent's user (the container's
+// root has no capabilities to write there). The files go as a tar archive
+// on the standard input of one docker command, which is the same whatever
+// the files are, so that the command line does not show whether a trial
+// has a CLAUDE.md (DR-109, decision 2).
+func PutFiles(container string, files map[string][]byte) error {
+	var archive bytes.Buffer
+	w := tar.NewWriter(&archive)
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	now := time.Now()
+	for _, name := range names {
+		h := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(files[name])), ModTime: now, Typeflag: tar.TypeReg}
+		if err := w.WriteHeader(h); err != nil {
+			return err
+		}
+		if _, err := w.Write(files[name]); err != nil {
+			return err
+		}
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	cmd := exec.Command("docker", "exec", "-i", container, "tar", "-x", "-C", WorkDir)
+	cmd.Env = append(os.Environ(), "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH"))
+	var errb bytes.Buffer
+	cmd.Stdin, cmd.Stderr = &archive, &errb
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("env: put files: %w: %s", err, strings.TrimSpace(errb.String()))
+	}
+	return nil
 }
 
 // CopyOut copies a directory of the agent's container to the host directory dst.

@@ -95,7 +95,7 @@ run_trial() {
   used=$(ls -d "$t"/attempt*/ 2>/dev/null | wc -l | tr -d ' ')
   for attempt in $(seq $((used + 1)) 4); do
     d="$t/attempt$attempt"
-    "$bin/runtrial" -group C -type $type -pair $pair -phase pilot-b -start-dir "$runs/starts/$name" \
+    "$bin/runtrial" -type $type -pair $pair -phase pilot-b -start-dir "$runs/starts/$name" \
       -first-stage $stage -last-stage $stage -limit-scale $scale -stop-file "$stop" \
       -record "$d" -token-file "$token" -harness . -samples "$samples" > "$d.out" 2>&1
     # Remove containers a crashed run may have left behind.

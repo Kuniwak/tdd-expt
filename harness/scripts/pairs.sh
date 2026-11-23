@@ -5,6 +5,12 @@
 # fault in either trial is redone (attempt directories keep every record), at
 # most 3 times; a pair failing a fourth time is recorded as missing. The
 # decision is mechanical and made before any outcome is computed.
+# No process the script starts has a group on its command line or in its
+# environment (DR-109, decision 2): the two records of an attempt have
+# random names, and groups.tsv in the attempt directory, readable by the
+# owner only, maps the names to the groups. runtrial reads its group from
+# it; the tools after the trials read it only for the analysis and the gate
+# (harness/layout).
 # Usage: pairs.sh <phase> <first pair> <last pair> <runs dir> <token file> [samples dir] [caps file]
 # The main phase needs the caps file of cmd/caps.
 # PAIRS_BIN, a directory with runtrial, classify and health, exists for the
@@ -27,6 +33,8 @@ HOSTMON_PARENT=$$ bash scripts/hostmon.sh "$runs/hostmon" > /dev/null 2>> "$runs
 hostmon=$!
 trap 'kill "$hostmon" 2> /dev/null' EXIT
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$runs/pairs.log"; }
+# record_name prints a random record name: 12 hexadecimal digits.
+record_name() { od -An -N6 -tx1 /dev/urandom | tr -d ' \n'; }
 touch "$runs/types.txt" "$runs/done.txt" "$runs/missing.txt"
 for pair in $(seq "$first" "$last"); do
   # A pair already accepted or recorded as missing is skipped, so that the
@@ -46,26 +54,33 @@ for pair in $(seq "$first" "$last"); do
   for attempt in $(seq $((used + 1)) 4); do
     dir="$runs/pair$pair/attempt$attempt"
     mkdir -p "$dir"
+    # T goes to the first name drawn; the trials start in the order of the
+    # names, which does not tell the groups either.
+    t=$(record_name); c=$(record_name)
+    while [ "$c" = "$t" ]; do c=$(record_name); done
+    (umask 077 && printf '%s\tT\n%s\tC\n' "$t" "$c" | sort > "$dir/groups.tsv")
+    names=($(printf '%s\n%s\n' "$t" "$c" | sort))
     trials=
-    for g in T C; do
-      "$bin/runtrial" -group "$g" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$g" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} > "$dir/$g.out" 2>&1 &
+    for n in "${names[@]}"; do
+      "$bin/runtrial" -groups "$dir/groups.tsv" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$n" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} > "$dir/$n.out" 2>&1 &
       trials="$trials $!"
     done
     # Wait for the two trials only, not for other background jobs of the script.
     wait $trials
     # Remove containers a crashed run may have left behind.
-    for g in T C; do
-      [ -f "$dir/$g/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$dir/$g/containers.json") >/dev/null 2>&1
+    for n in "${names[@]}"; do
+      [ -f "$dir/$n/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$dir/$n/containers.json") >/dev/null 2>&1
     done
-    t=$("$bin/classify" "$dir/T"); c=$("$bin/classify" "$dir/C")
+    classes=
+    for n in "${names[@]}"; do classes="$classes$("$bin/classify" "$dir/$n" | cut -d' ' -f1)"$'\n'; done
     # A failed health check is a harness component anomaly, which redoes the
     # pair like any harness-side fault (formal-plan.md 3.6).
     health=ok
-    "$bin/health" "$dir/T" "$dir/C" > "$dir/health.txt" 2>&1 || health=fail
+    "$bin/health" "$dir/${names[0]}" "$dir/${names[1]}" > "$dir/health.txt" 2>&1 || health=fail
     # The log shows only the fault classes, unordered and without the group
     # labels or outcomes, so that the pilot stays blinded (formal-plan.md 3.1).
-    log "pair $pair attempt $attempt: faults=[$(printf '%s\n%s\n' "${t%% *}" "${c%% *}" | sort | tr '\n' ' ')] health=$health"
-    if [ "${t%% *}" != harness ] && [ "${c%% *}" != harness ] && [ "$health" = ok ]; then
+    log "pair $pair attempt $attempt: faults=[$(printf '%s' "$classes" | sort | tr '\n' ' ')] health=$health"
+    if ! printf '%s' "$classes" | grep -qx harness && [ "$health" = ok ]; then
       echo "$pair $type attempt$attempt" >> "$runs/done.txt"
       continue 2
     fi
