@@ -85,3 +85,33 @@ func TestInstruction_shouldMatchFormalPlan(t *testing.T) {
 		t.Errorf("CLAUDE.md differs from appendix A.1")
 	}
 }
+
+func TestPlanRequest_shouldMatchAppendixA4AtTheModeStageAfterACut(t *testing.T) {
+	// setup
+	a4 := formalplan.Section(t, formalplan.Read(t), "### A.4 段階を削った場合のモードの段階の依頼文", "## 付録 C")
+	types := map[string]stage.RequestType{"a": stage.TypeA, "b": stage.TypeB, "c": stage.TypeC}
+	want := map[stage.RequestType]string{}
+	supplement := ""
+	for _, line := range strings.Split(a4, "\n") {
+		if m := regexp.MustCompile(`^- ([abc])：(.*)$`).FindStringSubmatch(line); m != nil {
+			want[types[m[1]]] = m[2]
+		} else if m := regexp.MustCompile(`^> (.*)$`).FindStringSubmatch(line); m != nil {
+			supplement += m[1]
+		}
+	}
+	if len(want) != 3 || supplement == "" {
+		t.Fatalf("appendix A.4 has %d types and supplement %q", len(want), supplement)
+	}
+
+	for _, c := range []stage.Cut{stage.CutTypeScript, stage.CutTypeScriptAndJSDuck} {
+		for tau, text := range want {
+			// execute
+			got := stage.PlanOf(c).Request(tau, stage.Mode)
+
+			// assert
+			if got != text+supplement {
+				t.Errorf("%v type %d: want %q, got %q", c, tau, text+supplement, got)
+			}
+		}
+	}
+}

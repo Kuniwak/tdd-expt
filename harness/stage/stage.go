@@ -98,16 +98,38 @@ const (
 var requestsJSON []byte
 
 type requestTable struct {
-	Fixed  string `json:"fixed"`
-	Stages []struct {
-		Stage int    `json:"stage"`
-		A     string `json:"a"`
-		B     string `json:"b"`
-		C     string `json:"c"`
-		// Supplement follows the request of every type at the stage; it
-		// is not counted in the length of a type (formal-plan.md 1.8).
-		Supplement string `json:"supplement,omitempty"`
-	} `json:"stages"`
+	Fixed  string         `json:"fixed"`
+	Stages []requestEntry `json:"stages"`
+	// CutMode is the request of the mode stage after a cut of
+	// formal-plan.md 3.4, which names only the modes of the dialects left
+	// (appendix A.4).
+	CutMode requestEntry `json:"cut_mode"`
+}
+
+type requestEntry struct {
+	Stage int    `json:"stage"`
+	A     string `json:"a"`
+	B     string `json:"b"`
+	C     string `json:"c"`
+	// Supplement follows the request of every type at the stage; it is not
+	// counted in the length of a type (formal-plan.md 1.8).
+	Supplement string `json:"supplement,omitempty"`
+}
+
+// text returns the request of the type with the supplement.
+func (e requestEntry) text(tau RequestType) string {
+	var body string
+	switch tau {
+	case TypeA:
+		body = e.A
+	case TypeB:
+		body = e.B
+	case TypeC:
+		body = e.C
+	default:
+		panic("stage: unknown request type")
+	}
+	return body + e.Supplement
 }
 
 var requests = mustLoadRequests(requestsJSON)
@@ -125,6 +147,9 @@ func mustLoadRequests(data []byte) requestTable {
 	if len(t.Stages) != Count {
 		panic("stage: requests.json does not cover all stages")
 	}
+	if t.CutMode.Stage != Mode || t.CutMode.A == "" || t.CutMode.B == "" || t.CutMode.C == "" {
+		panic("stage: requests.json has no request of the mode stage after a cut")
+	}
 	return t
 }
 
@@ -135,19 +160,7 @@ func Request(tau RequestType, k int) string {
 	if k < FirstJSDoc || k > Count {
 		panic("stage: Request called with a stage out of range")
 	}
-	s := requests.Stages[k-1]
-	var body string
-	switch tau {
-	case TypeA:
-		body = s.A
-	case TypeB:
-		body = s.B
-	case TypeC:
-		body = s.C
-	default:
-		panic("stage: unknown request type")
-	}
-	body += s.Supplement
+	body := requests.Stages[k-1].text(tau)
 	if k == FirstJSDoc {
 		return requests.Fixed + body
 	}
