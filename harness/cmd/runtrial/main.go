@@ -25,6 +25,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
+	"github.com/Kuniwak/tdd-expt/harness/pilotb"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/sample"
 	"github.com/Kuniwak/tdd-expt/harness/scorer"
@@ -57,6 +58,7 @@ func main() {
 	limitScale := flag.Int("limit-scale", 1, "multiplies the pilot's run-time and send-back limits (-phase pilot-b only; docs/stage42-measurement-plan.md)")
 	stagePlan := flag.String("stage-plan", "", "the plan of stages (stage-plan.txt of cmd/paircount; default: every stage)")
 	stopFile := flag.String("stop-file", "", "the trial stops at the end of the turn once this file exists (-phase pilot-b only; docs/stage42-measurement-plan.md)")
+	merge := flag.Bool("merge", false, "merge pairs of stages, 11 and 12, 13 and 14, ... (-phase pilot-b only; docs/pilot-b-plan.md 8.4)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
@@ -66,7 +68,7 @@ func main() {
 		os.Exit(1)
 	}
 	r, err := newRun(options{group: group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
-		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile, stagePlan: *stagePlan})
+		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile, stagePlan: *stagePlan, merge: *merge})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -145,6 +147,9 @@ type run struct {
 	// stopFile stops a trial of the pilot b at the end of a turn once it
 	// exists (the stop of the stage-42 measurement); empty for none.
 	stopFile string
+	// merge runs the pilot b on merged pairs of stages (docs/pilot-b-plan.md
+	// 8.4, pilotb.MergedScorer).
+	merge bool
 }
 
 // start is the existing project a trial of the pilot b takes over
@@ -218,6 +223,8 @@ type options struct {
 	stopFile              string
 	// stagePlan is the file of the plan of stages; empty for every stage.
 	stagePlan string
+	// merge merges pairs of stages in the pilot b (docs/pilot-b-plan.md 8.4).
+	merge bool
 }
 
 func newRun(o options) (*run, error) {
@@ -238,6 +245,9 @@ func newRun(o options) (*run, error) {
 	}
 	if o.phase != "pilot-b" && (o.startDir != "" || o.firstStage != 0 || o.lastStage != 0 || o.limitScale != 1 || o.stopFile != "") {
 		return nil, fmt.Errorf("-start-dir, -first-stage, -last-stage, -limit-scale and -stop-file are for -phase pilot-b only")
+	}
+	if o.phase != "pilot-b" && o.merge {
+		return nil, fmt.Errorf("-merge is for -phase pilot-b only")
 	}
 	if o.limitScale < 1 {
 		return nil, fmt.Errorf("-limit-scale must be at least 1")
@@ -273,7 +283,12 @@ func newRun(o options) (*run, error) {
 		if !plan.Contains(o.firstStage) || !plan.Contains(o.lastStage) {
 			return nil, fmt.Errorf("-first-stage and -last-stage must be stages of the plan")
 		}
-		r.start, r.lastStage = s, o.lastStage
+		if o.merge {
+			if err := pilotb.CheckMerge(o.firstStage, o.lastStage); err != nil {
+				return nil, err
+			}
+		}
+		r.start, r.lastStage, r.merge = s, o.lastStage, o.merge
 	case "main":
 		if o.capsFile == "" {
 			return nil, fmt.Errorf("-phase main needs -caps")
@@ -427,7 +442,31 @@ func (r *run) execute() (trial.Summary, error) {
 			return r.appendJSON("usage.jsonl", u)
 		},
 	}
+	if r.merge {
+		// docs/pilot-b-plan.md 8.4: a turn passes when stage k and then
+		// stage k+1 pass; the trial goes two stages on.
+		m := pilotb.NewMergedScorer(r.pairScore(func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
+			return r.score(tr, servers.Asks(), k, scope, n)
+		}), r.scope)
+		cfg.Score = func(k int, _ protocol.Scope, _ int) (protocol.Result, error) { return m.Score(k) }
+		cfg.Next = func(k int, res protocol.Result) protocol.Step { return pilotb.MergedNext(r.typ, r.lastStage, k, res) }
+	}
 	return cfg.Run()
+}
+
+// pairScore wraps the scoring of single stages for merged stages: a pass at
+// the first stage of a pair does not replace the counterexample last sent at
+// the second, so that the scoring of the second checks it again first
+// (DR-096). Pairs start at the trial's first stage.
+func (r *run) pairScore(score pilotb.ScoreStage) pilotb.ScoreStage {
+	return func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
+		prev, at := r.prev, r.prevStage
+		res, err := score(k, scope, n)
+		if err == nil && res.Counterexample == nil && (k-r.start.first)%2 == 0 {
+			r.prev, r.prevStage = prev, at
+		}
+		return res, err
+	}
 }
 
 func readDomains(path string) []string {
@@ -579,6 +618,9 @@ func (r *run) diskUsage(tr *env.Trial, k int) map[string]any {
 // request, or in the pilot b the first stage of the start with the note on
 // the existing project (stage.Continuation) in a new session.
 func (r *run) opening() (int, string) {
+	if r.start != nil && r.merge {
+		return r.start.first, pilotb.MergedOpening(r.typ, r.start.first)
+	}
 	if r.start != nil {
 		return r.start.first, stage.Continuation(r.typ, r.start.first)
 	}
@@ -618,7 +660,7 @@ func (r *run) seed(d env.Docker, copyIn func(container, src, dst string) error, 
 	if _, err := d("exec", agent, "sh", "-c", "git -C "+env.WorkDir+" add -A && git -C "+env.WorkDir+" commit -q -m '"+startCommit+"'"); err != nil {
 		return err
 	}
-	return r.writeJSON("start.json", map[string]any{"dir": r.start.dir, "first_stage": r.start.first, "last_stage": r.lastStage, "files": files, "commit": startCommit, "limit_scale": r.scale()})
+	return r.writeJSON("start.json", map[string]any{"dir": r.start.dir, "first_stage": r.start.first, "last_stage": r.lastStage, "files": files, "commit": startCommit, "limit_scale": r.scale(), "merged": r.merge})
 }
 
 // scope picks the scored scope of stage k: stage 5 is a temporary milestone
