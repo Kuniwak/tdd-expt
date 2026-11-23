@@ -192,15 +192,17 @@ func TestFormatRows_shouldWriteATSVWithNAWhereUndefined(t *testing.T) {
 	rows := []stageend.Row{
 		{Stage: 4, Tally: stageend.Tally{All: stageend.Count{Decided: 4, Wrong: 1}, By: [3]stageend.Count{{2, 1}, {1, 0}, {1, 0}}, TimedOut: 1}},
 		{Stage: 5, LoadError: true},
+		{Stage: 6, Restored: true},
 	}
 
 	// execute
 	got := stageend.FormatRows(rows)
 
 	// assert
-	want := "stage\tdecided\twrong\tq\tnew_decided\tnew_wrong\tq_new\told_decided\told_wrong\tq_old\tinvalid_decided\tinvalid_wrong\tq_invalid\ttimed_out\tuncallable\tload_error\n" +
-		"4\t4\t1\t0.25\t2\t1\t0.5\t1\t0\t0\t1\t0\t0\t1\t0\t0\n" +
-		"5\t0\t0\tNA\t0\t0\tNA\t0\t0\tNA\t0\t0\tNA\t0\t0\t1\n"
+	want := "stage\tdecided\twrong\tq\tnew_decided\tnew_wrong\tq_new\told_decided\told_wrong\tq_old\tinvalid_decided\tinvalid_wrong\tq_invalid\ttimed_out\tuncallable\tload_error\trestored\n" +
+		"4\t4\t1\t0.25\t2\t1\t0.5\t1\t0\t0\t1\t0\t0\t1\t0\t0\t0\n" +
+		"5\t0\t0\tNA\t0\t0\tNA\t0\t0\tNA\t0\t0\tNA\t0\t0\t1\t0\n" +
+		"6\t0\t0\tNA\t0\t0\tNA\t0\t0\tNA\t0\t0\tNA\t0\t0\t0\t1\n"
 	if got != want {
 		t.Errorf("want\n%s\ngot\n%s", want, got)
 	}
@@ -223,5 +225,49 @@ func TestClassify_shouldTreatTheLastSyntaxStageLikeTheOthers(t *testing.T) {
 		if got := stageend.Classify(stage.LastSyntax, in, requirement.ModeNone); got != stageend.New {
 			t.Errorf("Classify(41, %q): want new, got %v", in, got)
 		}
+	}
+}
+
+// DR-074: the residual defect rate uses a sample of N' = 2,000 inputs of the
+// milestone scope, valid and invalid 3:1, apart from every other sample.
+func TestResidual_shouldDrawTwoThousandInputsFromASourceOfItsOwn(t *testing.T) {
+	if stageend.ResidualSize != (sample.Size{Valid: 1500, Invalid: 500}) {
+		t.Errorf("want 1500 valid and 500 invalid, got %+v", stageend.ResidualSize)
+	}
+	if stageend.ResidualRand(7).Uint64() != stageend.ResidualRand(7).Uint64() {
+		t.Error("the same pair must give the same source")
+	}
+	r := stageend.ResidualRand(7).Uint64()
+	for _, other := range []uint64{stageend.ResidualRand(8).Uint64(), stageend.Rand(7, 43).Uint64(), sample.Key{Pair: 7, Stage: 43}.Rand().Uint64()} {
+		if r == other {
+			t.Error("the residual source must differ from the others")
+		}
+	}
+	if stageend.ResidualKey(7) == stageend.Key(7, 43) {
+		t.Error("the residual sample must be kept apart from q_r(43)")
+	}
+}
+
+// A16 as DR-108 decided it: the dependencies of a stage-end copy are restored
+// only when the copy declares some.
+func TestDeclaresDependencies(t *testing.T) {
+	cases := map[string]bool{
+		`{"dependencies":{"chevrotain":"^11.0.0"}}`:     true,
+		`{"devDependencies":{"vitest":"^3.0.0"}}`:       true,
+		`{"name":"p","scripts":{"test":"node --test"}}`: false,
+		`{"dependencies":{}}`:                           false,
+		`not json`:                                      false,
+	}
+	for pj, want := range cases {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pj), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := stageend.DeclaresDependencies(dir); got != want {
+			t.Errorf("%s: want %v, got %v", pj, want, got)
+		}
+	}
+	if stageend.DeclaresDependencies(t.TempDir()) {
+		t.Error("no package.json: want false")
 	}
 }

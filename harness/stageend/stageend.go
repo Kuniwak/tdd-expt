@@ -3,8 +3,10 @@
 // completed stage after the trial, and splits it and the counterexamples by
 // whether an input uses the element the stage added (DR-106 metric 1).
 //
-// Measuring after the trial on the stage-end copies is provisional until
-// the owner decides how q_r(k) is measured (assumption G64).
+// q_r(k) is measured after the trial on the stage-end copies (A16 as DR-108
+// decided it, reading DR-103's "added to the scoring" so), with the copy's
+// dependencies restored when it cannot be loaded without them. The residual
+// defect rate (DR-074) is measured the same way on the copy of stage 43.
 package stageend
 
 import (
@@ -214,10 +216,58 @@ func CountCounterexamples(sent []Sent) []StageCounts {
 
 // Row is q_r(k) at one completed stage. LoadError marks a stage-end copy
 // whose module could not be loaded; its q_r(k) is missing (assumption G64).
+//
+// Restored marks a copy measured after its dependencies were restored from
+// its package.json and lockfile (A16 as DR-108 decided it): runtrial keeps
+// no node_modules in the copies.
 type Row struct {
 	Stage int
 	Tally
 	LoadError bool
+	Restored  bool
+}
+
+func flag(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// ResidualSize is the sample of the residual defect rate (formal-plan.md 3.7,
+// DR-074): N' = 2,000 inputs of the milestone scope, valid and invalid 3:1,
+// none of them used for sending back.
+var ResidualSize = sample.Size{Valid: 1500, Invalid: 500}
+
+// ResidualRand returns the random source of the residual sample of a pair:
+// the same for both trials, and labelled apart from q_r(k) and the scoring.
+func ResidualRand(pair uint64) *rand.Rand {
+	h := fnv.New64a()
+	fmt.Fprintf(h, "residual/%d", pair)
+	return rand.New(rand.NewPCG(h.Sum64(), pair))
+}
+
+// ResidualKey is where the residual sample is kept, next to the samples of
+// q_r(k) (whose keys have N = 0).
+func ResidualKey(pair uint64) sample.Key {
+	return sample.Key{Pair: pair, Stage: stage.Count, N: 1}
+}
+
+// DeclaresDependencies reports whether the package.json of a directory lists
+// dependencies or devDependencies, which the copy then needs restored.
+func DeclaresDependencies(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return false
+	}
+	var pj struct {
+		Dependencies    map[string]string `json:"dependencies"`
+		DevDependencies map[string]string `json:"devDependencies"`
+	}
+	if json.Unmarshal(b, &pj) != nil {
+		return false
+	}
+	return len(pj.Dependencies)+len(pj.DevDependencies) > 0
 }
 
 func rate(c Count) string {
@@ -235,17 +285,13 @@ func FormatRows(rows []Row) string {
 	for c := New; c <= Invalid; c++ {
 		fmt.Fprintf(&b, "\t%[1]s_decided\t%[1]s_wrong\tq_%[1]s", c)
 	}
-	b.WriteString("\ttimed_out\tuncallable\tload_error\n")
+	b.WriteString("\ttimed_out\tuncallable\tload_error\trestored\n")
 	for _, r := range rows {
 		fmt.Fprintf(&b, "%d\t%d\t%d\t%s", r.Stage, r.All.Decided, r.All.Wrong, rate(r.All))
 		for _, c := range r.By {
 			fmt.Fprintf(&b, "\t%d\t%d\t%s", c.Decided, c.Wrong, rate(c))
 		}
-		load := 0
-		if r.LoadError {
-			load = 1
-		}
-		fmt.Fprintf(&b, "\t%d\t%d\t%d\n", r.TimedOut, r.Uncallable, load)
+		fmt.Fprintf(&b, "\t%d\t%d\t%d\t%d\n", r.TimedOut, r.Uncallable, flag(r.LoadError), flag(r.Restored))
 	}
 	return b.String()
 }

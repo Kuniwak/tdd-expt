@@ -2,12 +2,16 @@
 // (formal-plan.md 1.6, DR-103, assumption G56) after the trials, on the
 // subject copy of each completed stage (scoring/<k>-<n>/subject of the
 // stage's last scoring), and splits it and the counterexamples by whether
-// an input uses the element the stage added (DR-106 metric 1). Measuring
-// after the trial is provisional until the owner decides (assumption G64).
+// an input uses the element the stage added (DR-106 metric 1). q_r(k) is
+// measured after the trial (A16 as DR-108 decided it). A copy that cannot
+// be loaded and declares dependencies is measured again with its
+// dependencies restored (Restored).
 //
 // For every accepted pair of a runs directory it writes, into each trial
-// record, stage-end.tsv (q_r(k) by class) and counterexamples.tsv (the
-// counterexamples sent per stage, by class).
+// record, stage-end.tsv (q_r(k) by class), counterexamples.tsv (the
+// counterexamples sent per stage, by class) and, for a trial that completed
+// stage 43, residual.tsv: the residual defect rate on N' = 2,000 inputs
+// (formal-plan.md 3.7, DR-074) in the same columns.
 //
 // Usage: stageend -harness . -samples <dir> <runs dir>
 // The samples of q_r(k) are kept in -samples, drawn when missing. Run it
@@ -32,15 +36,17 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/sample"
 	"github.com/Kuniwak/tdd-expt/harness/scorer"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/stageend"
 )
 
 const theta = 60 * time.Second
 
 type tool struct {
-	harness string
-	asks    oracle.Asks
-	store   sample.Store
+	harness      string
+	asks         oracle.Asks
+	store        sample.Store
+	allow, proxy []string
 }
 
 func main() {
@@ -59,7 +65,8 @@ func main() {
 		fail(err)
 	}
 	defer servers.Close()
-	t := tool{harness: abs, asks: servers.Asks(), store: sample.Store{Dir: *samples}}
+	t := tool{harness: abs, asks: servers.Asks(), store: sample.Store{Dir: *samples},
+		allow: readDomains(filepath.Join(abs, "env", "allow-domains.txt")), proxy: readDomains(filepath.Join(abs, "env", "proxy-domains.txt"))}
 	runs := flag.Arg(0)
 	f, err := os.Open(filepath.Join(runs, "done.txt"))
 	if err != nil {
@@ -91,6 +98,20 @@ func fail(err error) {
 	os.Exit(2)
 }
 
+func readDomains(path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		fail(err)
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(strings.SplitN(line, "#", 2)[0]); len(f) > 0 {
+			out = append(out, f[0])
+		}
+	}
+	return out
+}
+
 func (t tool) record(rec string, pair uint64) error {
 	sent, err := stageend.Counterexamples(rec)
 	if err != nil {
@@ -120,7 +141,40 @@ func (t tool) record(rec string, pair uint64) error {
 		}
 		rows = append(rows, row)
 	}
-	return os.WriteFile(filepath.Join(rec, "stage-end.tsv"), []byte(stageend.FormatRows(rows)), 0o644)
+	if err := os.WriteFile(filepath.Join(rec, "stage-end.tsv"), []byte(stageend.FormatRows(rows)), 0o644); err != nil {
+		return err
+	}
+	// The residual defect rate, for a trial that completed stage 43.
+	if len(stages) == 0 || stages[len(stages)-1] != stage.Count {
+		return nil
+	}
+	cases, err := t.residualCases(pair)
+	if err != nil {
+		return err
+	}
+	row, err := t.measure(dirs[len(dirs)-1], filepath.Join(scratch, "residual"), stage.Count, cases)
+	if err != nil {
+		return fmt.Errorf("residual: %w", err)
+	}
+	return os.WriteFile(filepath.Join(rec, "residual.tsv"), []byte(stageend.FormatRows([]stageend.Row{row})), 0o644)
+}
+
+// residualCases returns the residual sample of the pair (DR-074): N' =
+// 2,000 inputs of the milestone scope of stage 43, drawn once and kept.
+func (t tool) residualCases(pair uint64) ([]sample.Case, error) {
+	key := stageend.ResidualKey(pair)
+	st, ok, err := t.store.Load(key)
+	if err != nil {
+		return nil, err
+	}
+	if ok && st.Scope == protocol.Milestone && len(st.Cases) == stageend.ResidualSize.Valid+stageend.ResidualSize.Invalid {
+		return st.Cases, nil
+	}
+	cases, rep, err := sample.DrawSized(stageend.ResidualRand(pair), stage.Count, protocol.Milestone, stageend.ResidualSize, t.asks)
+	if err != nil {
+		return nil, err
+	}
+	return cases, t.store.Save(key, sample.Stored{Generator: generator.Version, Scope: protocol.Milestone, Cases: cases, Report: rep})
 }
 
 // cases returns the sample of q_r(k) of the pair: 400 inputs of the
@@ -144,12 +198,52 @@ func (t tool) cases(pair uint64, k int) ([]sample.Case, error) {
 // measure calls parse on the cases at a stage-end copy in a scoring
 // container like the trial's (no network, 1 GB). The copy goes to scratch
 // first so that nothing the subject writes reaches the record. The copy has
-// no node_modules (runtrial removes them), so a subject that needs a
-// dependency at run time cannot be loaded: its q_r(k) is missing.
+// no node_modules (runtrial removes them): when it cannot be loaded and
+// declares dependencies, they are restored (restore) and the copy is
+// measured again. A copy that still cannot be loaded has q_r(k) missing.
 func (t tool) measure(subject, scratch string, k int, cases []sample.Case) (stageend.Row, error) {
 	if err := scorer.CopySubject(subject, scratch); err != nil {
 		return stageend.Row{}, err
 	}
+	row, err := t.score(scratch, k, cases)
+	if err != nil || !row.LoadError || !stageend.DeclaresDependencies(scratch) {
+		return row, err
+	}
+	if err := t.restore(scratch); err != nil {
+		// The install failed (a denied package, A12, or one the registry no
+		// longer has): the copy stays unloadable and q_r(k) missing.
+		fmt.Fprintf(os.Stderr, "stage %d: restoring the dependencies failed: %v\n", k, err)
+		return row, nil
+	}
+	row, err = t.score(scratch, k, cases)
+	row.Restored = true
+	return row, err
+}
+
+// restore installs the dependencies of the copy in scratch as the trial
+// could have: in a trial environment whose npm reaches the registry only
+// through the harness's proxy and its deny list (A12), with npm ci from the
+// lockfile when there is one (the versions of the trial) and npm install
+// otherwise. Install scripts are not run, as in replay.Load.
+func (t tool) restore(scratch string) error {
+	tr, err := env.Up(env.LocalDocker, t.allow, t.proxy)
+	if err != nil {
+		return err
+	}
+	defer tr.Down()
+	const dir = "/home/dev/restore"
+	if err := env.CopyIn(tr.Agent, scratch, dir); err != nil {
+		return err
+	}
+	install := "cd " + dir + " && if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi"
+	if out, err := tr.Docker("exec", tr.Agent, "sh", "-c", install); err != nil {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return tr.CopyOut(dir+"/node_modules", filepath.Join(scratch, "node_modules"))
+}
+
+// score runs the cases against the copy in scratch.
+func (t tool) score(scratch string, k int, cases []sample.Case) (stageend.Row, error) {
 	name := env.NewName()
 	p, err := scorer.Start(scorer.Spec{
 		Command: "docker",
