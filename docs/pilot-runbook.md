@@ -136,7 +136,7 @@ for r in $(bash scripts/records.sh ../runs/main-check/pair5001/attempt1); do go 
 - **試行のコンテナ**：試行のコンテナ（エージェント、ネットワーク、npm のプロキシ、採点のコンテナ。試行の後に残ったものを含む）の中身が見える docker の操作をしない。`docker exec`、`docker cp`、`docker diff`、`docker logs`、`docker top`、`docker export`、コンテナに対する `docker inspect`（引数、環境変数、マウントが見える）を使わず、Docker Desktop のコンテナの Files、Logs、Exec、Inspect のタブも開かない。コンテナの中には、試行のディレクトリと同じく、群が分かるもの（T 群だけの `CLAUDE.md`）と結果（作業ディレクトリ、Claude Code の出力）があるためである。ハーネスとスクリプト（`runtrial`、`pairs.sh`、`hostmon.sh`）が中で行う操作は対象でない。コンテナを確かめるときは、`docker ps -q | wc -l` で件数だけを見る。メモリは `hostmon/mem.tsv` で見る。
 - **runs の最上位**：試行のディレクトリより上（`runs/` 直下、`runs/pilot/` 直下など）も、許可リストの形にする。開いてよいのは次のファイルだけである。「開く」の意味は上と同じだが、`runs/pilot/` 直下の名前を並べること（`ls ../runs/pilot`）は、名前が群を含まないので許す。組と attempt の数を確かめるときは、`ls -d ../runs/pilot/pair*/attempt* | wc -l` のように attempt の数までにする。
   - `runs/pilot/` の `pairs.log`、`types.txt`、`done.txt`、`missing.txt`、`gate.json`（判定の日付と判定）と、`runs/pilot/hostmon/` の `mem.tsv`、`oom.tsv`、`hostmon.err`。
-  - `runs/caps.json`（両群をまとめた上限）、`runs/main/stage-plan.txt`、`runs/main/mde.tsv`、`runs/main/mde-10.tsv`（群を 0 にした MDE）。
+  - `runs/caps.json`（両群をまとめた上限）、`runs/main/stage-plan.txt`、`runs/main/mde.tsv`、`runs/main/mde-10.tsv`（群を 0 にした MDE）、`runs/main/timing.txt`（模擬データでの計算時間の見積もり。G130）。
   - 凍結の前の確かめの最上位にある同じ名前のファイル（`runs/shakedown/batch12/` と `runs/main-check/` の `pairs.log`、`types.txt`、`done.txt`、`missing.txt`、`hostmon/` の上の 3 つ）、`runs/main-check/caps.json`、`runs/main-check/stage-plan.txt`、`runs/faults-6.txt`。
 
   ほかは開かない。とくに、`cmd/dataset` の出力の `runs/pilot/cost.tsv`（群の列を持つ）と、道具の出力のディレクトリ（`run_reading.R` の `runs/pilot/reading/`、試運転の `runs/shakedown/batch12-out/` と `batch12-reading/`）は開かず、`cost.tsv` は `run_mde.R` に渡すだけにする。新しいファイルが最上位に足されても、この一覧に足すまでは開かない。
@@ -165,7 +165,7 @@ Claude Code がエラーで終えたターンは、回復するまで同じ発�
 
 試行の間は、ホストで重い処理を動かさない（A20）。ホストで実装の作業をせず、同じアカウントの利用枠を別のセッションで使うのは最小限にする（A20、DR-108）。
 7 日間の枠の使用率は、数時間おきに Claude Code の `/usage` で手で見て記録する。手で見るのは、段階 42 の効果の測定で記録に `rate_limit_event` が出ず、記録から自動で見積もれなかったためである（`stage42-measurement-plan.md` 13 節）。
-本実験の前の実行（準備の手順の試運転、故障注入テスト、実物の試行と組、予備実験 b とその段階 42 の測定、凍結の前の実行、予備実験 a）の途中で 5 時間の枠か 7 日間の枠が尽きたら、リセットを使わず、利用上限を待っている試行は解除の時刻まで待つ（DR-108、G128）。7 日間の枠のリセットは、本実験の途中で枠が初めて尽きた時点で使う（「本実験の開始」）。`runs/usage-reset` に触れて起こせるのは本実験の試行だけで、本実験の前の実行の試行は触れても起きない。待っている間は、枠を使うほかの実行を始めない。Claude は `/usage` で解除の時刻を見て、利用者に伝える。
+本実験の前の実行（準備の手順の試運転、故障注入テスト、実物の試行と組、予備実験 b とその段階 42 の測定、凍結の前の実行、予備実験 a）の途中で 5 時間の枠か 7 日間の枠が尽きたら、リセットを使わず、利用上限を待っている試行は解除の時刻まで待つ（DR-118、G128）。7 日間の枠のリセットは、本実験の途中で枠が初めて尽きた時点で使う（「本実験の開始」）。`runs/usage-reset` に触れて起こせるのは本実験の試行だけで、本実験の前の実行の試行は触れても起きない。待っている間は、枠を使うほかの実行を始めない。Claude は `/usage` で解除の時刻を見て、利用者に伝える。
 Chrome と Slack も閉じておく（G45 への追記）。どちらも合わせて数 GB を使い、Docker の仮想マシン（約 7.9 GB）と合わせると 16 GB のホストのメモリを超えうるためである。
 
 ### ホストのメモリの監視（G45）
@@ -309,7 +309,7 @@ go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json 
 
 テストのしやすさの測定 1 回あたりの費用と時間は、固定のエージェントの上限（20 ドル、8 時間）で見積もる（DR-115 の決定 1。出力の `testability_cost_per_measurement` と `testability_hours_per_measurement`）。予備実験の段階 1〜5 の小さなコードでの測定は本実験の費用を少なく見積もるので、予備実験の `testability.jsonl` は使わない。
 
-較正は Max プランで動かし、利用者は今 Ultra プランを使う（DR-108）。5 時間の枠はないものとして、W から利用上限の待ち時間を除く（DR-108 の追記の 5 の続き）。7 日間の枠の比は、Ultra プランの 7 日間の枠を Max プランの枠で割った値で、公式の料金ページから求めた 2 に固定する（`-window-scale` の既定。DR-108 の追記の 5、G69 への追記）。7 日間の枠のリセットは研究の期間に 1 回だけ使え、本実験の前には使わない（DR-108、G128）ので、本実験の開始の時点で残っているリセットは 1 回で、`-resets 1` を渡す（G69）。`-resets` は `pairs_with_reset` だけに効く。
+較正は Max プランで動かし、利用者は今 Ultra プランを使う（DR-108）。5 時間の枠はないものとして、W から利用上限の待ち時間を除く（DR-108 の追記の 5 の続き）。7 日間の枠の比は、Ultra プランの 7 日間の枠を Max プランの枠で割った値で、公式の料金ページから求めた 2 に固定する（`-window-scale` の既定。DR-108 の追記の 5、G69 への追記）。7 日間の枠のリセットは研究の期間に 1 回だけ使え（DR-108）、本実験の前には使わない（DR-118、G128）ので、本実験の開始の時点で残っているリセットは 1 回で、`-resets 1` を渡す（G69）。`-resets` は `pairs_with_reset` だけに効く。
 リセットを実際に使う時点は、`decision` や組の数の見込みによらず、本実験の途中で 7 日間の枠が初めて尽きた時点である（計画 3.4、DR-117 の決定 1）。下の「本実験の開始」の節の手順で使う。
 
 出力の `pairs` が目標の |P| で、7 日間の枠のリセットを含めない。`pairs_with_reset` は、リセットを使った場合の組の数で、参考として並べて出す（DR-108 の追記「独立した監査の後の決定」の 1）。`decision` が次のどれかを示す（計画 3.4、G35）。

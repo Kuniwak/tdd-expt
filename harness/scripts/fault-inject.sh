@@ -65,8 +65,8 @@ if go run ./cmd/health "$d" | grep -q "without a snapshot"; then echo "PASS inod
 docker rm -f "$(name "$d" agent)" "$(name "$d" proxy)" "$(name "$d" net)" >/dev/null 2>&1 || true
 
 # A turn stopped at its time limit truncates the trial at its stage, even
-# though the time cost, which leaves out the hooks, stays below the limit
-# (formal-plan.md 1.11, G125). The run-time limit is cut to a minute
+# if the time cost stays below the limit by a hook still running at the stop
+# (formal-plan.md 1.11, G125, G132). The run-time limit is cut to a minute
 # (accelerated test), so that the first turn of stage 1 is stopped; the
 # reason names the path without the group.
 d=$runs/fault-time-limit; start "$d" -run-limit 1m; wait "$pid"; code=$?
