@@ -14,6 +14,10 @@
 #   secondary-models.tsv        the model on stages 2..n, tok_nocw, tok_nocr,
 #                               truncation at the caps, the person's time
 #   secondary-variation.tsv     the variation ratios and their p values
+#   design-conditions.tsv       with primary=: the conditions of 4.2 in both
+#                               directions (condition 3 on the final ratio
+#                               tipped against the direction; DR-110, G72)
+#   design.txt                  with primary=: the sentence of 4.2
 #
 # Usage: Rscript run_secondary.R <cost.tsv> <out dir> [key=value ...]
 #   n=43 B_perm=2000 B_boot=1000 se=model seed=1
@@ -23,6 +27,7 @@
 #   caps=<TSV of cmd/caps -caps caps.json -table>        truncation sensitivity
 #   human=<h>:<TSV of cmd/caps -human-minutes h -table>,...  the person's time
 #   models=1 variation=1   0 skips the model fits (they take the longest)
+#   primary=<primary.tsv of run_primary.R>   the sentence of 4.2 (needs models=1)
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "secondary.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -62,8 +67,14 @@ if (opt$models == "1") {
     hp <- strsplit(x, ":", fixed = TRUE)[[1]]
     human[[hp[1]]] <- read_caps(paste(hp[-1], collapse = ":"))
   }
-  write_tsv(secondary_models(tsv, n, caps, human, B_perm = B_perm, B_boot = B_boot, se = opt$se, seed = seed, plan = plan), "secondary-models.tsv")
-}
+  models <- secondary_models(tsv, n, caps, human, B_perm = B_perm, B_boot = B_boot, se = opt$se, seed = seed, plan = plan)
+  write_tsv(models, "secondary-models.tsv")
+  if (!is.null(opt$primary)) {
+    primary <- read.delim(opt$primary, colClasses = c(metric = "character", param = "character"))
+    write_tsv(design_conditions(primary, models, tf), "design-conditions.tsv")
+    writeLines(design_statement(primary, models, tf, n), file.path(out, "design.txt"))
+  }
+} else if (!is.null(opt$primary)) stop("primary= needs models=1 (condition 2 of 4.2 uses the model without cache reads)")
 if (opt$variation == "1") {
   write_tsv(do.call(rbind, lapply(c("tok", "time"), function(m) variation_table(tsv, m, n, B_perm = B_perm, seed = seed, plan = plan))), "secondary-variation.tsv")
 }

@@ -54,6 +54,53 @@ check(near(g$mean[g$group == "T" & g$metric == "completed"], 0.5) && g$n[g$group
 rt <- reached_table(tf)
 check(rt$trials[rt$group == "T" & rt$reached == 3] == 1 && sum(rt$trials) == 4, "the stage reached per group")
 
+# ---- condition 3 of 4.2: the final ratio tipped against the direction judged (DR-110, G72 (b)) ----
+# pair 1: T truncated, 2 against 10; pair 2: 1 against 4; pair 3: C truncated, 3 against 2
+ptsv <- rbind(trial_rows(1, "T", c(1, 1), truncated = TRUE), trial_rows(1, "C", c(5, 5), n = 2),
+              trial_rows(2, "T", c(0.5, 0.5), n = 2), trial_rows(2, "C", c(2, 2), n = 2),
+              trial_rows(3, "T", c(1, 2), n = 2), trial_rows(3, "C", c(1, 1), truncated = TRUE))
+ptf <- trial_frame(ptsv, n = 2)
+check(near(payback_ratio(ptf, "tok", "better"), 1.5), "better: a pair whose T trial was truncated counts as an infinite ratio")
+check(near(payback_ratio(ptf, "tok", "worse"), 0.2), "worse: a pair whose C trial was truncated counts as a ratio of 0")
+check(payback_ratio(ptf[ptf$pair == "1", ], "time", "better") == Inf && payback_ratio(ptf[ptf$pair == "3", ], "time", "worse") == 0,
+      "the ratio can be infinite or 0")
+pts <- trial_summary(trial_pairs(ptf), B = 20, B_perm = 20)
+check(near(exp(pts$estimate[pts$metric == "final_tok"]), 0.25) && pts$bound[pts$metric == "final_tok"] == 2,
+      "the final ratio of 2.6 keeps the lower bounds as they are")
+
+# The sentence of 4.2 from the primary table, the model without cache reads
+# and the tipped ratio.
+prim <- function(est_tok, rej_tok, est_time, rej_time) data.frame(metric = c("tok", "tok", "time", "time"), param = c("gamma", "delta", "gamma", "delta"),
+  estimate = c(0, est_tok, 0, est_time), p = 0.01, rejected = c(FALSE, rej_tok, FALSE, rej_time), stringsAsFactors = FALSE)
+mods <- function(est) data.frame(analysis = "tok_nocr", metric = "tok_nocr", param = c("gamma", "delta"), estimate = c(0, est), stringsAsFactors = FALSE)
+# every pair: T 1, C 4 except pair 1, whose T trial was truncated at 1 against 4
+btsv <- do.call(rbind, lapply(1:5, function(p) rbind(trial_rows(p, "T", c(0.5, 0.5), truncated = p == 1, n = 2), trial_rows(p, "C", c(2, 2), n = 2))))
+btf <- trial_frame(btsv, n = 2)
+s <- design_statement(prim(-0.1, TRUE, -0.05, FALSE), mods(-0.02), btf, n = 2)
+check(grepl("より良い設計になる", s[1]) && grepl("2 段階にわたって", s[3]) && grepl("回収された", s[3]) && length(s) == 3,
+      "better: the three sentences of 4.2 when every condition holds")
+c3 <- design_conditions(prim(-0.1, TRUE, -0.05, FALSE), mods(-0.02), btf)
+check(near(c3$value[c3$direction == "better" & c3$condition == "3 tok"], 0.25) && all(c3$met[c3$direction == "better"]),
+      "better: the conditions and the tipped ratio of the rejected metric")
+# five pairs with T truncated in three: the tipped median is infinite
+ttsv <- do.call(rbind, lapply(1:5, function(p) rbind(trial_rows(p, "T", c(0.5, 0.5), truncated = p <= 3, n = 2), trial_rows(p, "C", c(2, 2), n = 2))))
+s <- design_statement(prim(-0.1, TRUE, -0.05, FALSE), mods(-0.02), trial_frame(ttsv, n = 2), n = 2)
+check(length(s) == 1 && grepl("書かない", s) && grepl("条件 3", s), "better: not written when the T truncations keep the ratio from falling below 1")
+check(grepl("書かない", design_statement(prim(-0.1, TRUE, 0.05, FALSE), mods(-0.02), btf, n = 2)), "better: a positive delta not rejected fails condition 1")
+check(grepl("書かない", design_statement(prim(-0.1, TRUE, -0.05, FALSE), mods(0.01), btf, n = 2)), "better: the model without cache reads must have delta below 0")
+check(grepl("書かない", design_statement(prim(-0.1, FALSE, -0.05, FALSE), mods(-0.02), btf, n = 2)), "nothing rejected: not written")
+check(grepl("書かない", design_statement(prim(NA, TRUE, -0.05, FALSE), mods(-0.02), btf, n = 2)), "an estimate that could not be made: not written")
+# worse: T costs more; C truncated in pair 1
+wtsv <- do.call(rbind, lapply(1:5, function(p) rbind(trial_rows(p, "T", c(2, 2), n = 2), trial_rows(p, "C", c(0.5, 0.5), truncated = p == 1, n = 2))))
+s <- design_statement(prim(0.1, FALSE, 0.2, TRUE), mods(0.03), trial_frame(wtsv, n = 2), n = 2)
+check(grepl("より悪い設計になる", s[1]) && grepl("伸びが大きく", s[3]) && grepl("上回った", s[3]), "worse: the reversed sentences when every condition holds")
+w3 <- design_conditions(prim(0.1, FALSE, 0.2, TRUE), mods(0.03), trial_frame(wtsv, n = 2))
+check(identical(w3$condition[w3$direction == "worse"], c("1", "2", "3 time")) && near(w3$value[w3$direction == "worse" & w3$condition == "3 time"], 4),
+      "worse: condition 3 only for the rejected metric")
+ctsv <- do.call(rbind, lapply(1:5, function(p) rbind(trial_rows(p, "T", c(2, 2), n = 2), trial_rows(p, "C", c(0.5, 0.5), truncated = p <= 3, n = 2))))
+check(grepl("書かない", design_statement(prim(0.1, FALSE, 0.2, TRUE), mods(0.03), trial_frame(ctsv, n = 2), n = 2)),
+      "worse: not written when the C truncations keep the ratio from rising above 1")
+
 # ---- the permutation test of the stage 1 ratio ----
 check(near(sign_flip_test(c(1, 2, 3)), 2 / 8), "exact sign flips: 3 positive differences give p = 2 / 8")
 check(near(sign_flip_test(c(1, -1, 2, -2)), 1), "symmetric differences give p = 1")
@@ -121,6 +168,20 @@ check(g$estimate < -0.3 && g$lo < g$estimate && g$estimate < g$hi && g$se_boot >
 check(near(models$estimate[models$analysis == "tok_nocw" & models$param == "gamma"], models$estimate[models$analysis == "stages 2..n" & models$param == "gamma" & models$metric == "tok"], 1),
       "the cost without cache writes is a fixed share here, so its gamma is near that of tok")
 check(grepl("added 0", models$note[models$analysis == "person's time h = 5"][1]), "the person's time notes its truncations")
+
+# run_secondary.R writes the conditions and the sentence of 4.2 from primary.tsv
+dir <- tempfile(); dir.create(dir)
+write.table(sim, file.path(dir, "cost.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(prim(-0.1, TRUE, -0.05, FALSE), file.path(dir, "primary.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+status <- system2("Rscript", c(file.path(model_dir, "run_secondary.R"), file.path(dir, "cost.tsv"), file.path(dir, "out"), "n=12", "milestones=12", "B_perm=9", "B_boot=9",
+                               "variation=0", paste0("primary=", file.path(dir, "primary.tsv"))), stdout = FALSE, stderr = FALSE)
+rc <- if (status == 0) read.delim(file.path(dir, "out", "design-conditions.tsv"), colClasses = c(condition = "character")) else NULL
+check(!is.null(rc) && identical(rc$condition, c("1", "2", "3 tok", "1", "2", "3 tok")) && file.exists(file.path(dir, "out", "design.txt")) &&
+        near(rc$value[rc$direction == "better" & rc$condition == "3 tok"], payback_ratio(trial_frame(sim, 12), "tok", "better")),
+      "run_secondary.R with primary= writes the conditions and the sentence of 4.2")
+status <- system2("Rscript", c(file.path(model_dir, "run_secondary.R"), file.path(dir, "cost.tsv"), file.path(dir, "out2"), "n=12", "milestones=12", "models=0", "variation=0",
+                               paste0("primary=", file.path(dir, "primary.tsv"))), stdout = FALSE, stderr = FALSE)
+check(status != 0, "primary= without the models stops")
 
 # ---- figures ----
 pf <- tempfile(fileext = ".pdf")

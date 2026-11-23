@@ -7,7 +7,8 @@
 #   the primary model on stages 2..n, on the token cost without cache writes
 #     (DR-067) and without cache reads (4.2, condition 2);
 #   the final cumulative cost ratio C_T(n) / C_C(n) (a truncated trial at its
-#     lower bound; 4.2, condition 3);
+#     lower bound; for condition 3 of 4.2, tipped against the direction
+#     judged: DR-110, G72 (b));
 #   completion and the stage reached;
 #   the truncation sensitivity analysis (stages after the truncation at the
 #     cap B^m_k);
@@ -193,6 +194,78 @@ trial_groups <- function(tf, metrics = intersect(names(trial_kinds), names(tf)))
 reached_table <- function(tf) {
   out <- aggregate(list(trials = rep(1L, nrow(tf))), by = list(group = ifelse(tf$group == 1, "T", "C"), reached = tf$reached), FUN = sum)
   out[order(out$group, out$reached), ]
+}
+
+# ---- the sentence of 4.2 ----
+
+# The final cumulative cost ratio C_T(n) / C_C(n) of metric ("tok" or
+# "time") for condition 3 of 4.2: the exponential of the median of the
+# pairs' log ratios, with a truncated trial tipped against the direction
+# judged (DR-110, G72 (b)). For "better" a pair whose T trial was truncated
+# counts as an infinite ratio; for "worse" a pair whose C trial was
+# truncated counts as a ratio of 0. Any other truncated trial stays at its
+# lower bound, which already tips the ratio against the direction. The
+# ratio reported in 2.6 (trial_summary) is not tipped.
+payback_ratio <- function(tf, metric, direction = c("better", "worse")) {
+  direction <- match.arg(direction)
+  col <- paste0("final_", metric)
+  d <- numeric()
+  for (p in unique(tf$pair)) {
+    t <- tf[tf$pair == p & tf$group == 1, ]; c <- tf[tf$pair == p & tf$group == 0, ]
+    if (nrow(t) != 1 || nrow(c) != 1) next
+    d <- c(d, if (direction == "better" && isTRUE(t$truncated)) Inf
+              else if (direction == "worse" && isTRUE(c$truncated)) -Inf
+              else log(t[[col]] / c[[col]]))
+  }
+  d <- d[!is.na(d)]
+  if (length(d) == 0) return(NA_real_)
+  exp(median(d))
+}
+
+# The conditions of 4.2 in both directions: a row per direction and
+# condition with whether it is met and the value it looks at. primary is the
+# table of primary_table (or primary.tsv), models that of secondary_models
+# (its "tok_nocr" rows), tf that of trial_frame. Condition 3 has a row per
+# rejected metric of condition 1 ("3 tok", "3 time").
+design_conditions <- function(primary, models, tf) {
+  d <- primary[primary$param == "delta", ]
+  nocr <- models$estimate[models$analysis == "tok_nocr" & models$param == "delta"]
+  nocr <- if (length(nocr) == 1) nocr else NA_real_
+  rej <- d$rejected %in% TRUE
+  out <- list()
+  for (direction in c("better", "worse")) {
+    sgn <- if (direction == "better") -1 else 1
+    ok <- function(x, strict) !is.na(x) && (if (strict) sgn * x > 0 else sgn * x >= 0)
+    c1 <- any(rej) && all(vapply(d$estimate[rej], ok, logical(1), strict = TRUE)) && all(vapply(d$estimate[!rej], ok, logical(1), strict = FALSE))
+    out[[length(out) + 1]] <- data.frame(direction = direction, condition = "1", met = c1, value = NA_real_, stringsAsFactors = FALSE)
+    out[[length(out) + 1]] <- data.frame(direction = direction, condition = "2", met = ok(nocr, TRUE), value = nocr, stringsAsFactors = FALSE)
+    for (m in d$metric[rej]) {
+      r <- payback_ratio(tf, m, direction)
+      out[[length(out) + 1]] <- data.frame(direction = direction, condition = paste("3", m), met = ok(log(r), TRUE), value = r, stringsAsFactors = FALSE)
+    }
+  }
+  res <- do.call(rbind, out)
+  rownames(res) <- NULL
+  res
+}
+
+# The sentence of 4.2 (three sentences written as one), or one line saying
+# it is not written and which conditions failed.
+design_statement <- function(primary, models, tf, n = last_stage) {
+  conds <- design_conditions(primary, models, tf)
+  holds <- function(direction) all(conds$met[conds$direction == direction])
+  definition <- "ここで設計とは、トップレベル仕様をコンポーネント仕様に分割するプロセスとその成果物（テストを含む）を指し、より良いとは、未来にわたって開発コストを低く抑えられること（1.1 節の P1）を指す。"
+  observed <- function(what) sprintf("本実験では、JSDoc 型式パーサを %d 段階にわたって仕様を追加し続け、ハーネスが毎ターン反例を返して品質を揃えた条件のもとで、%sことを、その観測とした。", n, what)
+  if (holds("better")) {
+    return(c("TDD を指示すると、より良い設計になる。", definition,
+             observed("段階内コストの伸びが小さく、かつ立ち上げの投資を含めた累積コストが観測した範囲の中で回収された")))
+  }
+  if (holds("worse")) {
+    return(c("TDD を指示すると、より悪い設計になる。", definition,
+             observed("段階内コストの伸びが大きく、かつ累積コストが観測した範囲の中で上回った")))
+  }
+  failed <- function(direction) paste0("条件 ", conds$condition[conds$direction == direction & !conds$met], collapse = "、")
+  sprintf("設計について書かない（4.2 節。より良い：%s を満たさない。より悪い：%s を満たさない）。", failed("better"), failed("worse"))
 }
 
 # ---- models ----
