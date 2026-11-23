@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/stageend"
 	"github.com/Kuniwak/tdd-expt/harness/style"
 )
 
@@ -194,5 +197,85 @@ func TestReviewSample_shouldTakeAFifthButAtLeastTheMinimum(t *testing.T) {
 	}
 	if got := style.ReviewSample(ids[:6], rand.New(rand.NewPCG(3, 4))); len(got) != 6 {
 		t.Errorf("want all 6 of 6, got %d", len(got))
+	}
+}
+
+func TestSchemes_shouldNotMentionTheGroupsAndShouldListTheirCategories(t *testing.T) {
+	for _, sc := range []style.Scheme{style.Build, style.Overfit, style.TestForm} {
+		for _, w := range []string{"TDD", "テスト駆動", "群", "CLAUDE.md", "テストファースト", "test-first", "test first"} {
+			if strings.Contains(sc.Template, w) {
+				t.Errorf("%s: the prompt mentions %q", sc.Name, w)
+			}
+		}
+		for _, c := range sc.Categories {
+			if !strings.Contains(sc.Template, "`"+c+"`") {
+				t.Errorf("%s: the prompt lacks category %q", sc.Name, c)
+			}
+		}
+	}
+}
+
+func TestSchemeByName(t *testing.T) {
+	for _, name := range []string{"build", "overfit", "testform"} {
+		sc, err := style.SchemeByName(name)
+		if err != nil || sc.Name != name {
+			t.Errorf("%s: got %+v, %v", name, sc.Name, err)
+		}
+	}
+	if _, err := style.SchemeByName("lalr"); err == nil {
+		t.Error("want an error for an unknown scheme")
+	}
+}
+
+func TestScheme_ParseAnswer_shouldUseTheSchemesCategories(t *testing.T) {
+	if a, err := style.Overfit.ParseAnswer(`{"category": "input-special-case", "confidence": "high", "reason": "x"}`); err != nil || a.Category != "input-special-case" {
+		t.Errorf("want input-special-case, got %+v, %v", a, err)
+	}
+	if _, err := style.Overfit.ParseAnswer(`{"category": "pratt", "confidence": "high", "reason": "x"}`); err == nil {
+		t.Error("want an error for a category of another scheme")
+	}
+	if a, err := style.TestForm.ParseAnswer(`{"category": "aaa", "confidence": "low", "reason": "y"}`); err != nil || a.Category != "aaa" {
+		t.Errorf("want aaa, got %+v, %v", a, err)
+	}
+}
+
+func TestBlind_shouldWriteTheExtraFilesOfAnItem(t *testing.T) {
+	// setup
+	src := t.TempDir()
+	write(t, src, "src/index.ts", "export function parse() {}")
+	items := []style.Item{{Record: "r", Stage: 19, Dir: src, Body: []string{"src/index.ts"}, Extra: map[string]string{"reported-inputs.txt": "受理すべき\t-\t\"a|b\"\n"}}}
+	out := t.TempDir()
+
+	// execute
+	ids, err := style.Blind(items, out, rand.New(rand.NewPCG(1, 2)))
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(out, "items", ids[0], "reported-inputs.txt"))
+	if err != nil || string(b) != "受理すべき\t-\t\"a|b\"\n" {
+		t.Errorf("want the extra file, got %q, %v", b, err)
+	}
+}
+
+func TestReportedInputs_shouldListTheInputsSentUpToTheStage(t *testing.T) {
+	// setup
+	sent := []stageend.Sent{
+		{Stage: 3, Counterexample: protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "a|b"}},
+		{Stage: 3, Counterexample: protocol.Counterexample{Outcome: protocol.Uncallable, Error: "x"}},
+		{Stage: 4, Counterexample: protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "a|b"}}, // sent again
+		{Stage: 19, Counterexample: protocol.Counterexample{Outcome: protocol.RejectAccepted, Input: "(a", Mode: requirement.ModeClosure}},
+		{Stage: 19, Counterexample: protocol.Counterexample{Outcome: protocol.Timeout, Input: "a\tb"}},
+		{Stage: 20, Counterexample: protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "z"}},
+	}
+
+	// execute
+	got := style.ReportedInputs(sent, 19)
+
+	// assert
+	want := "受理すべき\t-\t\"a|b\"\n拒否すべき\tclosure\t\"(a\"\n時間切れ\t-\t\"a\\tb\"\n"
+	if got != want {
+		t.Errorf("want %q, got %q", want, got)
 	}
 }

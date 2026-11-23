@@ -1,10 +1,17 @@
 // Command style runs the qualitative coding of how the parser is written
 // (formal-plan.md 2.6, DR-102, assumption G51).
 //
-//	style blind -seed N -out DIR <record dir>...   body of the milestones and the last stage, under shuffled ids
+//	style blind [-scheme S] -seed N -out DIR <record dir>...   the milestones and the last stage, under shuffled ids
 //	style code -token-file F -out DIR [-dry-run]   the fixed coder on each item without a code (codes.tsv)
 //	style review -seed N -out DIR                  the items the user reviews (review.tsv, category left empty)
 //	style agree -out DIR                           agreement of codes.tsv with the filled review.tsv
+//
+// The scheme (style.SchemeByName) picks the coding and what an item holds:
+// build (default), how the parser is written, the body (G51); overfit,
+// special cases fitted to reported inputs, the body and the inputs reported
+// up to the stage (DR-106 metric 3); testform, the form of the test cases,
+// the test files, for stage ends that have any (DR-106 metric 8). blind
+// writes the scheme to DIR/scheme.txt and code reads it from there.
 //
 // Whoever runs code and review must not open DIR/key.tsv; it maps the ids
 // to the records and so to the groups.
@@ -25,6 +32,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/session"
+	"github.com/Kuniwak/tdd-expt/harness/stageend"
 	"github.com/Kuniwak/tdd-expt/harness/style"
 )
 
@@ -44,6 +52,7 @@ func main() {
 	harness := fs.String("harness", ".", "harness module directory")
 	tokenFile := fs.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	dry := fs.Bool("dry-run", false, "write the prompts to DIR/prompts instead of running the coder")
+	schemeName := fs.String("scheme", "build", "coding scheme of blind: build, overfit or testform")
 	_ = fs.Parse(os.Args[2:])
 	if *out == "" {
 		fail(fmt.Errorf("-out is required"))
@@ -52,7 +61,10 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "blind":
-		err = blind(*harness, *out, fs.Args(), rng)
+		var sc style.Scheme
+		if sc, err = style.SchemeByName(*schemeName); err == nil {
+			err = blind(*harness, *out, sc, fs.Args(), rng)
+		}
 	case "code":
 		err = code(*harness, *out, *tokenFile, *dry)
 	case "review":
@@ -72,12 +84,13 @@ func fail(err error) {
 	os.Exit(2)
 }
 
-func blind(harness, out string, records []string, rng *rand.Rand) error {
+func blind(harness, out string, sc style.Scheme, records []string, rng *rand.Rand) error {
 	script, err := filepath.Abs(filepath.Join(harness, "metrics", "static.mjs"))
 	if err != nil {
 		return err
 	}
 	var items []style.Item
+	without := 0
 	for _, rec := range records {
 		stages, dirs, err := metrics.StageEnds(rec)
 		if err != nil {
@@ -88,21 +101,46 @@ func blind(harness, out string, records []string, rng *rand.Rand) error {
 		for _, k := range targets {
 			tdirs = append(tdirs, dirs[indexOf(stages, k)])
 		}
-		statics, err := metrics.RunStatic(env.AgentImage, script, tdirs)
-		if err != nil {
-			return err
+		var sent []stageend.Sent
+		if sc.Name == style.Overfit.Name {
+			if sent, err = stageend.Counterexamples(rec); err != nil {
+				return err
+			}
+		}
+		var statics []metrics.Static
+		if sc.Name != style.TestForm.Name {
+			if statics, err = metrics.RunStatic(env.AgentImage, script, tdirs); err != nil {
+				return err
+			}
 		}
 		for i, k := range targets {
 			it := style.Item{Record: rec, Stage: k, Dir: tdirs[i]}
-			for _, f := range statics[i].Files {
-				it.Body = append(it.Body, f.Path)
+			switch sc.Name {
+			case style.TestForm.Name:
+				if it.Body, err = metrics.TestFiles(tdirs[i]); err != nil {
+					return err
+				}
+				if len(it.Body) == 0 {
+					without++ // no tests to code
+					continue
+				}
+			default:
+				for _, f := range statics[i].Files {
+					it.Body = append(it.Body, f.Path)
+				}
+			}
+			if sc.Name == style.Overfit.Name {
+				it.Extra = map[string]string{style.ReportedFile: style.ReportedInputs(sent, k)}
 			}
 			items = append(items, it)
 		}
 	}
 	ids, err := style.Blind(items, out, rng)
-	fmt.Fprintf(os.Stderr, "%d items\n", len(ids))
-	return err
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "%d items, %d stage ends without test files\n", len(ids), without)
+	return os.WriteFile(filepath.Join(out, "scheme.txt"), []byte(sc.Name+"\n"), 0o644)
 }
 
 func indexOf(xs []int, x int) int {
@@ -149,7 +187,24 @@ func readTSV(path string) (map[string]string, error) {
 	return m, sc.Err()
 }
 
+// scheme returns the scheme blind wrote to the coding directory; a
+// directory without scheme.txt is of build (G51).
+func scheme(out string) (style.Scheme, error) {
+	b, err := os.ReadFile(filepath.Join(out, "scheme.txt"))
+	if os.IsNotExist(err) {
+		return style.Build, nil
+	}
+	if err != nil {
+		return style.Scheme{}, err
+	}
+	return style.SchemeByName(strings.TrimSpace(string(b)))
+}
+
 func code(harness, out, tokenFile string, dry bool) error {
+	sc, err := scheme(out)
+	if err != nil {
+		return err
+	}
 	ids, err := itemIDs(out)
 	if err != nil {
 		return err
@@ -174,7 +229,7 @@ func code(harness, out, tokenFile string, dry bool) error {
 		if _, ok := done[id]; ok {
 			continue
 		}
-		prompt, err := style.Prompt(filepath.Join(out, "items", id))
+		prompt, err := sc.Prompt(filepath.Join(out, "items", id))
 		if err != nil {
 			return err
 		}
@@ -191,7 +246,7 @@ func code(harness, out, tokenFile string, dry bool) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", id, err) // the coder did not run: run code again
 		}
-		a, err := style.ParseAnswer(text)
+		a, err := sc.ParseAnswer(text)
 		if err != nil {
 			// The coder answered outside the categories: recorded, not asked
 			// again (assumption G51).

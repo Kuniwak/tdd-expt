@@ -7,6 +7,7 @@ package style
 
 import (
 	"bufio"
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
+	"github.com/Kuniwak/tdd-expt/harness/stageend"
 )
 
 // Template is the fixed prompt, registered before the pilot; the body
@@ -44,6 +48,66 @@ type Scheme struct {
 // Build is the coding of how the parser is written (DR-102, G51).
 var Build = Scheme{Name: "build", Template: Template, Categories: Categories}
 
+//go:embed overfit-prompt.md
+var overfitTemplate string
+
+//go:embed testform-prompt.md
+var testFormTemplate string
+
+// Overfit is the coding of special cases fitted to reported inputs or to
+// the environment (DR-106 metric 3, assumption G63): the body of an item
+// and the inputs reported up to its stage (ReportedInputs).
+var Overfit = Scheme{Name: "overfit", Template: overfitTemplate,
+	Categories: []string{"general", "input-special-case", "environment-detection", "other-gaming"}}
+
+// TestForm is the coding of whether the subject's test cases have the
+// arrange-act-assert form (DR-106 metric 8, assumption G63): the test files
+// of an item.
+var TestForm = Scheme{Name: "testform", Template: testFormTemplate,
+	Categories: []string{"aaa", "mixed", "non-aaa", "other"}}
+
+// SchemeByName returns the scheme of a name.
+func SchemeByName(name string) (Scheme, error) {
+	for _, sc := range []Scheme{Build, Overfit, TestForm} {
+		if sc.Name == name {
+			return sc, nil
+		}
+	}
+	return Scheme{}, fmt.Errorf("style: unknown scheme %q", name)
+}
+
+// ReportedFile is the name of the list of reported inputs in an item of
+// Overfit.
+const ReportedFile = "reported-inputs.txt"
+
+// ReportedInputs lists the inputs sent as counterexamples at stages up to k
+// for an item of Overfit, one per line: the right answer, the mode ("-"
+// without one) and the input as a JSON string, each distinct line once in
+// the order first sent. Counterexamples without an input are left out.
+func ReportedInputs(sent []stageend.Sent, k int) string {
+	answer := map[protocol.Outcome]string{protocol.AcceptRejected: "受理すべき", protocol.RejectAccepted: "拒否すべき", protocol.Timeout: "時間切れ"}
+	var lines []string
+	for _, s := range sent {
+		ce := s.Counterexample
+		if s.Stage > k || ce.Outcome == protocol.Uncallable {
+			continue
+		}
+		mode := "-"
+		if ce.Mode != requirement.ModeNone {
+			mode = ce.Mode.Argument()
+		}
+		var q bytes.Buffer
+		enc := json.NewEncoder(&q)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(ce.Input)
+		line := answer[ce.Outcome] + "\t" + mode + "\t" + strings.TrimSuffix(q.String(), "\n") + "\n"
+		if !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "")
+}
+
 // Targets are the stages to code among the completed ones: the milestones
 // and the last completed stage.
 func Targets(completed []int) []int {
@@ -59,13 +123,15 @@ func Targets(completed []int) []int {
 	return out
 }
 
-// Item is one stage end to code: the subject copy and its body files
-// (assumption G1).
+// Item is one stage end to code: the subject copy and the files of it to
+// code (the body of assumption G1 for Build and Overfit, the test files for
+// TestForm), and files made for the coding (name and content).
 type Item struct {
 	Record string
 	Stage  int
 	Dir    string
 	Body   []string
+	Extra  map[string]string
 }
 
 // Blind copies the body of each item to out/items/<id> and writes the key
@@ -88,6 +154,14 @@ func Blind(items []Item, out string, rng *rand.Rand) ([]string, error) {
 				return nil, err
 			}
 			if err := os.WriteFile(dst, b, 0o644); err != nil {
+				return nil, err
+			}
+		}
+		for name, content := range it.Extra {
+			if err := os.MkdirAll(filepath.Join(out, "items", ids[i]), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(out, "items", ids[i], name), []byte(content), 0o644); err != nil {
 				return nil, err
 			}
 		}
