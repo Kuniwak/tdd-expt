@@ -52,8 +52,9 @@ type TimeLeft func(k int, spent cost.Cost, run time.Duration) time.Duration
 // per-stage cost so far, the trial's run time, and the send-backs at k
 // (formal-plan.md 1.11: cost caps for the main experiment, run time and
 // send-backs for the pilot). run includes the time of the turns that ended
-// with an error and of the pauses before resending them, which the time
-// cost leaves out, so that a trial resending them stops at the run time on
+// with an error, of the pauses before resending them, and of Claude Code's
+// retries in the other turns, which the time cost leaves out (DR-117,
+// decision 2), so that a trial resending them stops at the run time on
 // the wall clock (DR-114, addendum; DR-115). Without a wait budget, the
 // time of spent also includes the time of the stage's turns that ended
 // with an error; in the main experiment, Config.WaitBudget bounds them, the
@@ -150,13 +151,12 @@ type Summary struct {
 	Resends    int
 	ErrorTime  time.Duration
 	ResendWait time.Duration
-	// RetryTime is, with a wait budget (the main experiment), the time of
-	// Claude Code's retries of failed API calls (session.Turn.RetryWait)
-	// in the turns that did not end with an error, whose time is lost
-	// anyway. It stays in the time cost but counts toward the wait budget
-	// instead of the stage's time cap (G115, G116). Without a budget it is
-	// zero, and the retries count toward the limits with the rest of the
-	// turn; each turn's RetryWait is in its entry.
+	// RetryTime is the time of Claude Code's retries of failed API calls
+	// (session.Turn.RetryWait) in the turns that did not end with an
+	// error, whose time is lost anyway. It is excluded from the time cost
+	// (DR-117, decision 2) and counts toward the run time, and in the main
+	// experiment toward the wait budget instead of the stage's time cap
+	// (G115).
 	RetryTime time.Duration
 	// TruncatedAtError is true when the trial was truncated at a turn that
 	// ended with an error, while it was being sent again (DR-114), or when
@@ -188,26 +188,24 @@ func (c Config) Run() (Summary, error) {
 	k, msg, sid := c.FirstStage, c.FirstMessage, ""
 	scorings := map[int]int{}
 	var run time.Duration
-	// lost is the time of the turns that ended with an error at each stage,
-	// and retried the time of Claude Code's retries in the other turns.
-	lost, retried := map[int]time.Duration{}, map[int]time.Duration{}
+	// lost is the time of the turns that ended with an error at each stage.
+	lost := map[int]time.Duration{}
 	// used returns what the limits are checked against at stage k: the
 	// per-stage cost, and the trial's run time with the time of the turns
 	// that ended with an error and of the pauses before resending them,
 	// which the time cost leaves out (DR-114, addendum; G92, DR-115).
 	// Without a wait budget, the per-stage cost also has the time of the
 	// stage's turns that ended with an error; with one, that time counts
-	// toward the budget instead (DR-116, decision 1), and so does the time
-	// of Claude Code's retries in the other turns, which the per-stage cost
-	// keeps (G115, G116). The usage-limit waits are in neither.
+	// toward the budget instead (DR-116, decision 1). The time of Claude
+	// Code's retries in the other turns is out of the per-stage cost (DR-117,
+	// decision 2) and in the run time, and with a budget counts toward it
+	// (G115). The usage-limit waits are in neither.
 	used := func() (cost.Cost, time.Duration) {
 		spent := sum.PerStage[k]
 		if c.WaitBudget <= 0 {
 			spent.Time += lost[k]
-		} else {
-			spent.Time -= retried[k]
 		}
-		return spent, run + sum.ErrorTime + sum.ResendWait
+		return spent, run + sum.ErrorTime + sum.ResendWait + sum.RetryTime
 	}
 	// waited is what the wait budget has been spent on.
 	waited := func() time.Duration { return sum.ErrorTime + sum.ResendWait + sum.RetryTime }
@@ -225,14 +223,14 @@ func (c Config) Run() (Summary, error) {
 		// Claude Code ended the turn with an error: send the same message
 		// again, whatever the error, as a user would. The turn's time is
 		// lost to the environment and excluded from the time cost; its
-		// tokens are counted (DR-093).
-		tt := cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime(), EndedWithError: incomplete}
+		// tokens are counted (DR-093). The time of Claude Code's retries in
+		// any other turn is lost too (DR-117, decision 2).
+		tt := cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime(), EndedWithError: incomplete, Retry: turn.RetryWait}
 		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: tt.Cost()}
 		sum.ErrorTime += tt.Lost()
 		lost[k] += tt.Lost()
-		if !incomplete && c.WaitBudget > 0 {
+		if !incomplete {
 			sum.RetryTime += turn.RetryWait
-			retried[k] += turn.RetryWait
 		}
 		sum.PerStage[k] = sum.PerStage[k].Add(e.Cost)
 		run += e.Cost.Time

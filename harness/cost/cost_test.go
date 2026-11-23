@@ -74,6 +74,33 @@ func TestTurnTime_Lost_shouldBeZeroForATurnWithoutAnError(t *testing.T) {
 	}
 }
 
+func TestTurnTime_Cost_shouldLeaveOutTheAPIRetries(t *testing.T) {
+	// setup: Claude Code retried API calls for 2 minutes of the turn,
+	// which is lost to the environment (DR-117, decision 2)
+	turn := cost.TurnTime{Wall: 10 * time.Minute, Hooks: 30 * time.Second, Retry: 2 * time.Minute}
+
+	// execute
+	got := turn.Cost()
+
+	// assert
+	if want := 7*time.Minute + 30*time.Second; got != want {
+		t.Errorf("want %v, got %v", want, got)
+	}
+}
+
+func TestTurnTime_Lost_shouldKeepTheRetriesOfATurnThatEndedWithAnError(t *testing.T) {
+	// setup: the whole turn is lost, its retries included (DR-114)
+	turn := cost.TurnTime{Wall: 10 * time.Minute, Hooks: 30 * time.Second, Retry: 2 * time.Minute, EndedWithError: true}
+
+	// execute
+	got, lost := turn.Cost(), turn.Lost()
+
+	// assert
+	if got != 0 || lost != 9*time.Minute+30*time.Second {
+		t.Errorf("want no time cost and 9m30s lost, got %v and %v", got, lost)
+	}
+}
+
 func TestPerStage_shouldSumTurnsOfEachStage(t *testing.T) {
 	// setup
 	turns := []cost.Turn{

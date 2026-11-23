@@ -758,24 +758,27 @@ func TestRun_shouldLeaveTheRetriesOutOfTheStagesTimeWithAWaitBudget(t *testing.T
 	sum, err := cfg.Run()
 
 	// assert: the stage is checked with 10 seconds and is not truncated;
-	// the time cost keeps the whole minute (G116)
+	// the time cost leaves the retries out too (DR-117, decision 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sum.Outcome != trial.Completed || checked[0] != 10*time.Second {
 		t.Errorf("want stage 1 checked with 10 seconds and the trial completed, got %v and %+v", checked, sum)
 	}
-	if sum.PerStage[1].Time != time.Minute {
-		t.Errorf("want the time cost of the whole turn, got %v", sum.PerStage[1].Time)
+	if sum.PerStage[1].Time != 10*time.Second || sum.RetryTime != 50*time.Second {
+		t.Errorf("want a time cost of 10 seconds and 50 seconds of retries, got %v and %v", sum.PerStage[1].Time, sum.RetryTime)
 	}
 }
 
-func TestRun_shouldCountTheRetriesTowardTheStageWithoutAWaitBudget(t *testing.T) {
-	// setup: as above, in the pilot, where the run time bounds the retries
+func TestRun_shouldCountTheRetriesTowardTheRunTimeButNotTheTimeCostWithoutAWaitBudget(t *testing.T) {
+	// setup: as above, in the pilot: the retries are left out of the time
+	// cost, which the caps are computed from (DR-117, decision 2), and the
+	// run time bounds them
 	f := &fake{turns: map[int]session.Turn{0: {Completed: true, Wall: time.Minute, RetryWait: 50 * time.Second}}}
-	var checked []time.Duration
-	cfg := f.config(func(_ int, spent cost.Cost, _ time.Duration, _ int) bool {
+	var checked, ran []time.Duration
+	cfg := f.config(func(_ int, spent cost.Cost, run time.Duration, _ int) bool {
 		checked = append(checked, spent.Time)
+		ran = append(ran, run)
 		return false
 	})
 	cfg.LastStage = 1
@@ -787,8 +790,11 @@ func TestRun_shouldCountTheRetriesTowardTheStageWithoutAWaitBudget(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if checked[0] != time.Minute || sum.RetryTime != 0 {
-		t.Errorf("want stage 1 checked with the whole minute and no retry time apart, got %v and %v", checked, sum.RetryTime)
+	if checked[0] != 10*time.Second || ran[0] != time.Minute {
+		t.Errorf("want stage 1 checked with 10 seconds and a run time of a minute, got %v and %v", checked, ran)
+	}
+	if sum.PerStage[1].Time != 10*time.Second || sum.RetryTime != 50*time.Second {
+		t.Errorf("want a time cost of 10 seconds and 50 seconds of retries, got %v and %v", sum.PerStage[1].Time, sum.RetryTime)
 	}
 }
 

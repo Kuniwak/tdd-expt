@@ -54,15 +54,20 @@ type TurnTime struct {
 	// error and the harness sends again: its time is lost to the
 	// environment, like a usage-limit wait (DR-093, DR-114).
 	EndedWithError bool
+	// Retry is the time Claude Code spent retrying API calls in the turn
+	// (session.Turn.RetryWait), lost to the environment like the time of a
+	// turn that ended with an error (DR-117, decision 2).
+	Retry time.Duration
 }
 
 // Cost returns the time cost c^time: wall-clock time minus the usage-limit
-// wait and the harness hooks, or zero for a turn that ended with an error.
+// wait, the harness hooks and Claude Code's API retries, or zero for a turn
+// that ended with an error (formal-plan.md 1.10).
 func (t TurnTime) Cost() time.Duration {
 	if t.EndedWithError {
 		return 0
 	}
-	return t.measured()
+	return t.measured() - t.Retry
 }
 
 // Lost returns the time a turn that ended with an error left out of the
