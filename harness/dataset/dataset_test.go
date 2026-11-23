@@ -1,7 +1,6 @@
 package dataset_test
 
 import (
-	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -312,56 +311,6 @@ func TestLoad_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
 	}
 }
 
-func TestUnrecovered_shouldCountTheTurnsResendingDidNotRecoverPerKindAndGroup(t *testing.T) {
-	// setup: every attempt counts, accepted or redone (DR-093); a fault of
-	// another kind and a completed trial do not
-	runs := t.TempDir()
-	write := func(p, errText string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Join(runs, filepath.Dir(p)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		b, _ := json.Marshal(map[string]any{"summary": map[string]any{}, "error": errText})
-		if err := os.WriteFile(filepath.Join(runs, p), b, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fault := func(reason string) string {
-		return "trial: turn at stage 3 ended without completing 4 times in a row (" + reason + ")"
-	}
-	write("pair1/attempt1/T/summary.json", fault("api_error: overloaded"))
-	write("pair1/attempt1/C/summary.json", "scorer: worker died")
-	write("pair1/attempt2/T/summary.json", fault("api_error: overloaded"))
-	write("pair1/attempt2/C/summary.json", fault(""))
-	write("pair2/attempt1/T/summary.json", "")
-	write("pair2/attempt1/C/summary.json", fault("api_error: overloaded"))
-
-	// execute
-	byGroup, err := dataset.Unrecovered(runs, false)
-	pooled, err2 := dataset.Unrecovered(runs, true)
-
-	// assert
-	if err != nil || err2 != nil {
-		t.Fatal(err, err2)
-	}
-	want := []dataset.UnrecoveredCount{{Kind: "api_error: overloaded", Group: "C", Count: 1}, {Kind: "api_error: overloaded", Group: "T", Count: 2}, {Kind: "unknown", Group: "C", Count: 1}}
-	if !slices.Equal(byGroup, want) {
-		t.Errorf("want %+v, got %+v", want, byGroup)
-	}
-	wantPooled := []dataset.UnrecoveredCount{{Kind: "api_error: overloaded", Group: "both", Count: 3}, {Kind: "unknown", Group: "both", Count: 1}}
-	if !slices.Equal(pooled, wantPooled) {
-		t.Errorf("want %+v, got %+v", wantPooled, pooled)
-	}
-}
-
-func TestWriteUnrecovered_shouldWriteATSVWithOneLinePerKind(t *testing.T) {
-	var b strings.Builder
-	err := dataset.WriteUnrecovered(&b, []dataset.UnrecoveredCount{{Kind: "api_error: a\nb", Group: "T", Count: 2}, {Kind: "unknown", Group: "C", Count: 1}})
-	if err != nil || b.String() != "kind\tgroup\tcount\napi_error: a\\nb\tT\t2\nunknown\tC\t1\n" {
-		t.Errorf("got %q, %v", b.String(), err)
-	}
-}
-
 func TestLoad_shouldTakeTheGroupsOfTheNewLayoutFromTheGroupsFile(t *testing.T) {
 	// setup: records with random names (DR-109); the T trial passed stage 2
 	runs := t.TempDir()
@@ -395,10 +344,11 @@ func TestLoad_shouldTakeTheGroupsOfTheNewLayoutFromTheGroupsFile(t *testing.T) {
 	}
 }
 
-func TestUnrecovered_shouldReadTheGroupsOfTheNewLayout(t *testing.T) {
-	// setup: an attempt of each layout
+// writeRuns returns a function that writes a file under a new runs directory.
+func writeRuns(t *testing.T) (string, func(p, s string)) {
+	t.Helper()
 	runs := t.TempDir()
-	write := func(p, s string) {
+	return runs, func(p, s string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Join(runs, filepath.Dir(p)), 0o755); err != nil {
 			t.Fatal(err)
@@ -407,21 +357,92 @@ func TestUnrecovered_shouldReadTheGroupsOfTheNewLayout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fault := `{"error":"trial: turn at stage 3 ended without completing 4 times in a row (api_error: overloaded)"}`
-	write("pair1/attempt1/T/summary.json", fault)
-	write("pair1/attempt1/C/summary.json", `{"error":""}`)
+}
+
+const (
+	overloadedTurn = `{"Stage":2,"Turn":{"SessionID":"s","Error":"api_error: overloaded"}}` + "\n"
+	unknownTurn    = `{"Stage":2,"Turn":{"SessionID":"s"}}` + "\n"
+	completedTurn  = `{"Stage":2,"Turn":{"SessionID":"s","Completed":true}}` + "\n"
+	completed      = `{"summary":{"Outcome":0},"error":""}`
+	truncated      = `{"summary":{"Outcome":1},"error":""}`
+)
+
+func TestResends_shouldCountTheTurnsThatEndedWithAnErrorPerKindAndGroup(t *testing.T) {
+	// setup: every attempt counts, accepted or redone (DR-114, G76); a trial
+	// truncated while a turn was being sent again counts as truncated under
+	// the kind of its last turn
+	runs, write := writeRuns(t)
+	write("pair1/attempt1/T/turns.jsonl", overloadedTurn+completedTurn)
+	write("pair1/attempt1/T/summary.json", completed)
+	write("pair1/attempt1/C/turns.jsonl", unknownTurn+unknownTurn)
+	write("pair1/attempt1/C/summary.json", truncated)
+	write("pair1/attempt2/T/turns.jsonl", overloadedTurn+overloadedTurn+completedTurn)
+	write("pair1/attempt2/T/summary.json", `{"summary":{"Outcome":0},"error":"scorer: worker died"}`)
+	write("pair2/attempt1/C/turns.jsonl", overloadedTurn+completedTurn)
+	write("pair2/attempt1/C/summary.json", truncated)
+	write("pair2/attempt1/T/summary.json", completed) // no turns: the harness stopped early
+
+	// execute
+	byGroup, err := dataset.Resends(runs, false)
+	pooled, err2 := dataset.Resends(runs, true)
+
+	// assert
+	if err != nil || err2 != nil {
+		t.Fatal(err, err2)
+	}
+	want := []dataset.ResendCount{
+		{Kind: "api_error: overloaded", Group: "C", Turns: 1},
+		{Kind: "api_error: overloaded", Group: "T", Turns: 3},
+		{Kind: "unknown", Group: "C", Turns: 2, Truncated: 1},
+	}
+	if !slices.Equal(byGroup, want) {
+		t.Errorf("want %+v, got %+v", want, byGroup)
+	}
+	wantPooled := []dataset.ResendCount{{Kind: "api_error: overloaded", Group: "both", Turns: 4}, {Kind: "unknown", Group: "both", Turns: 2, Truncated: 1}}
+	if !slices.Equal(pooled, wantPooled) {
+		t.Errorf("want %+v, got %+v", wantPooled, pooled)
+	}
+}
+
+func TestResends_shouldReadTheGroupsOfTheNewLayout(t *testing.T) {
+	// setup: an attempt of each layout, and one stopped before any turn
+	runs, write := writeRuns(t)
+	write("pair1/attempt1/T/turns.jsonl", overloadedTurn)
+	write("pair1/attempt1/T/summary.json", truncated)
+	write("pair1/attempt1/C/turns.jsonl", completedTurn)
 	write("pair2/attempt1/groups.tsv", "0a1b2c3d4e5f\tC\nf0e1d2c3b4a5\tT\n")
-	write("pair2/attempt1/0a1b2c3d4e5f/summary.json", fault)
-	write("pair2/attempt1/f0e1d2c3b4a5/summary.json", fault)
-	// an attempt stopped before either trial wrote its summary
+	write("pair2/attempt1/0a1b2c3d4e5f/turns.jsonl", overloadedTurn)
+	write("pair2/attempt1/f0e1d2c3b4a5/turns.jsonl", overloadedTurn+completedTurn)
 	write("pair3/attempt1/groups.tsv", "0a1b2c3d4e5f\tC\nf0e1d2c3b4a5\tT\n")
 
 	// execute
-	got, err := dataset.Unrecovered(runs, false)
+	got, err := dataset.Resends(runs, false)
 
 	// assert
-	want := []dataset.UnrecoveredCount{{Kind: "api_error: overloaded", Group: "C", Count: 1}, {Kind: "api_error: overloaded", Group: "T", Count: 2}}
+	want := []dataset.ResendCount{{Kind: "api_error: overloaded", Group: "C", Turns: 1}, {Kind: "api_error: overloaded", Group: "T", Turns: 2, Truncated: 1}}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("want %+v, got %+v, %v", want, got, err)
+	}
+}
+
+func TestResends_shouldNameOnlyThePairAndAttemptOfAMalformedRecord(t *testing.T) {
+	// setup
+	runs, write := writeRuns(t)
+	write("pair4/attempt2/T/turns.jsonl", "{\n")
+
+	// execute
+	_, err := dataset.Resends(runs, false)
+
+	// assert
+	if err == nil || strings.Contains(err.Error(), "/T") || !strings.Contains(err.Error(), "pair 4 attempt2") {
+		t.Errorf("want an error naming pair 4 attempt2 only, got %v", err)
+	}
+}
+
+func TestWriteResends_shouldWriteATSVWithOneLinePerKind(t *testing.T) {
+	var b strings.Builder
+	err := dataset.WriteResends(&b, []dataset.ResendCount{{Kind: "api_error: a\nb", Group: "T", Turns: 2, Truncated: 1}, {Kind: "unknown", Group: "C", Turns: 1}})
+	if err != nil || b.String() != "kind\tgroup\tturns\ttruncated\napi_error: a\\nb\tT\t2\t1\nunknown\tC\t1\t0\n" {
+		t.Errorf("got %q, %v", b.String(), err)
 	}
 }

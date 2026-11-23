@@ -7,12 +7,13 @@
 // stops (dataset.Row). Run cmd/stageend first for the rates; without them
 // they are NA. The stages are numbered in the order each record's plan
 // (stage-plan.txt) runs them, 1..n after a cut (formal-plan.md 3.4, G75).
-// With -unrecovered it writes instead, over every attempt, the number of
-// records stopped by a turn that resending did not recover, per kind of
-// error and group (DR-093); -pooled sums the groups for the pilot.
+// With -resends it writes instead, over every attempt, the number of turns
+// that ended with an error and were sent again, and of the records
+// truncated while sending one again, per kind of error and group (DR-093,
+// DR-114, assumption G76); -pooled sums the groups for the pilot.
 // Usage: dataset <runs dir> > cost.tsv
 //
-//	dataset -unrecovered [-pooled] <runs dir> > unrecovered.tsv
+//	dataset -resends [-pooled] <runs dir> > resends.tsv
 package main
 
 import (
@@ -25,26 +26,26 @@ import (
 )
 
 func main() {
-	unrecovered := flag.Bool("unrecovered", false, "instead, count the records stopped by a turn that resending did not recover, per kind of error and group (DR-093), over every attempt")
-	pooled := flag.Bool("pooled", false, "with -unrecovered, sum the groups (the pilot)")
+	resends := flag.Bool("resends", false, "instead, count the turns that ended with an error and were sent again, and the records truncated while sending one again, per kind of error and group (DR-114), over every attempt")
+	pooled := flag.Bool("pooled", false, "with -resends, sum the groups (the pilot)")
 	flag.Parse()
 	if flag.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: dataset [-unrecovered [-pooled]] <runs dir>")
+		fmt.Fprintln(os.Stderr, "usage: dataset [-resends [-pooled]] <runs dir>")
 		os.Exit(2)
 	}
-	if err := run(os.Stdout, flag.Arg(0), *unrecovered, *pooled); err != nil {
+	if err := run(os.Stdout, flag.Arg(0), *resends, *pooled); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 }
 
-func run(w io.Writer, runs string, unrecovered, pooled bool) error {
-	if unrecovered {
-		counts, err := dataset.Unrecovered(runs, pooled)
+func run(w io.Writer, runs string, resends, pooled bool) error {
+	if resends {
+		counts, err := dataset.Resends(runs, pooled)
 		if err != nil {
 			return err
 		}
-		return dataset.WriteUnrecovered(w, counts)
+		return dataset.WriteResends(w, counts)
 	}
 	rows, err := dataset.Load(runs)
 	if err != nil {

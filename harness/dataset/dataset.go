@@ -20,6 +20,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/layout"
+	"github.com/Kuniwak/tdd-expt/harness/session"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
@@ -350,25 +351,38 @@ func WriteTSV(w io.Writer, rows []Row) error {
 	return nil
 }
 
-// UnrecoveredCount is the number of trial records that stopped with a
-// harness-side fault because resending did not recover a turn (DR-093),
-// for one kind of error and one group ("both" when pooled).
-type UnrecoveredCount struct {
-	Kind, Group string
-	Count       int
+// ResendCount counts, for one kind of error and one group ("both" when
+// pooled), the turns that Claude Code ended with an error and the harness
+// sent again (DR-093, DR-114), and the trial records truncated while such
+// a turn was being sent again, by the kind of the record's last turn.
+type ResendCount struct {
+	Kind, Group      string
+	Turns, Truncated int
 }
 
-// Unrecovered counts, over every attempt of a runs directory (accepted or
-// redone), the records whose summary.json gives a turn that resending did
-// not recover, per kind of error (trial.UnrecoveredKind) and group; pooled
-// sums the groups (the pilot, whose groups are not looked at). Sorted by
-// kind, then group.
-func Unrecovered(runs string, pooled bool) ([]UnrecoveredCount, error) {
+// Resends counts, over every attempt of a runs directory (accepted or
+// redone), the turns of turns.jsonl that ended with an error
+// (session.Turn.EndedWithError) per kind of error and group, with the
+// records truncated at such a turn (assumption G76). The kind is the turn's
+// error as Claude Code gave it, or "unknown" without one. pooled sums the
+// groups (the pilot, whose groups are not looked at). Sorted by kind, then
+// group.
+func Resends(runs string, pooled bool) ([]ResendCount, error) {
 	attempts, err := filepath.Glob(filepath.Join(runs, "pair*", "attempt*"))
 	if err != nil {
 		return nil, err
 	}
-	var trials []layout.Trial
+	counts := map[[2]string]*ResendCount{}
+	at := func(kind, group string) *ResendCount {
+		if pooled {
+			group = "both"
+		}
+		k := [2]string{kind, group}
+		if counts[k] == nil {
+			counts[k] = &ResendCount{Kind: kind, Group: group}
+		}
+		return counts[k]
+	}
 	for _, a := range attempts {
 		if fi, err := os.Stat(a); err != nil || !fi.IsDir() {
 			continue
@@ -377,37 +391,35 @@ func Unrecovered(runs string, pooled bool) ([]UnrecoveredCount, error) {
 		if err != nil {
 			return nil, err
 		}
-		trials = append(trials, ts...)
+		for _, t := range ts {
+			last, err := errorTurns(t.Dir, func(kind string) { at(kind, t.Group).Turns++ })
+			if err != nil {
+				return nil, blind.Error(t.Dir, err)
+			}
+			if last == "" {
+				continue
+			}
+			var s struct {
+				Summary trial.Summary `json:"summary"`
+			}
+			b, err := os.ReadFile(filepath.Join(t.Dir, "summary.json"))
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err == nil {
+				err = json.Unmarshal(b, &s)
+			}
+			if err != nil {
+				return nil, blind.Error(t.Dir, err)
+			}
+			if s.Summary.Outcome == trial.TruncatedAt {
+				at(last, t.Group).Truncated++
+			}
+		}
 	}
-	counts := map[[2]string]int{}
-	for _, t := range trials {
-		rec := t.Dir
-		b, err := os.ReadFile(filepath.Join(rec, "summary.json"))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, blind.Error(rec, err)
-		}
-		var s struct {
-			Error string `json:"error"`
-		}
-		if err := json.Unmarshal(b, &s); err != nil {
-			return nil, blind.Error(rec, err)
-		}
-		kind, ok := trial.UnrecoveredKind(s.Error)
-		if !ok {
-			continue
-		}
-		group := t.Group
-		if pooled {
-			group = "both"
-		}
-		counts[[2]string{kind, group}]++
-	}
-	var out []UnrecoveredCount
-	for k, n := range counts {
-		out = append(out, UnrecoveredCount{Kind: k[0], Group: k[1], Count: n})
+	var out []ResendCount
+	for _, c := range counts {
+		out = append(out, *c)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Kind != out[j].Kind {
@@ -418,15 +430,47 @@ func Unrecovered(runs string, pooled bool) ([]UnrecoveredCount, error) {
 	return out, nil
 }
 
-// WriteUnrecovered writes the counts as TSV with a header; a newline in a
-// kind is written as \n.
-func WriteUnrecovered(w io.Writer, counts []UnrecoveredCount) error {
-	if _, err := fmt.Fprintln(w, "kind\tgroup\tcount"); err != nil {
+// errorTurns calls count with the kind of every turn of a record's
+// turns.jsonl that ended with an error, and returns the kind of the last
+// turn if it ended with an error, or "". A record without turns.jsonl has
+// none.
+func errorTurns(rec string, count func(kind string)) (last string, err error) {
+	f, err := os.Open(filepath.Join(rec, "turns.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<28)
+	for sc.Scan() {
+		var e struct{ Turn session.Turn }
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			return "", err
+		}
+		last = ""
+		if e.Turn.EndedWithError() {
+			last = e.Turn.Error
+			if last == "" {
+				last = "unknown"
+			}
+			count(last)
+		}
+	}
+	return last, sc.Err()
+}
+
+// WriteResends writes the counts as TSV with a header; a newline or a tab in
+// a kind is written as \n or \t.
+func WriteResends(w io.Writer, counts []ResendCount) error {
+	if _, err := fmt.Fprintln(w, "kind\tgroup\tturns\ttruncated"); err != nil {
 		return err
 	}
 	for _, c := range counts {
 		kind := strings.NewReplacer("\n", `\n`, "\t", `\t`).Replace(c.Kind)
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%d\n", kind, c.Group, c.Count); err != nil {
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%d\t%d\n", kind, c.Group, c.Turns, c.Truncated); err != nil {
 			return err
 		}
 	}
