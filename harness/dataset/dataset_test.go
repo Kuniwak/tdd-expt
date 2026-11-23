@@ -252,3 +252,27 @@ func TestLoad_shouldJoinTheRecordFilesOfEveryAcceptedTrial(t *testing.T) {
 		t.Error("want an error without turns.jsonl")
 	}
 }
+
+func TestWriteTSV_shouldWriteEveryRow(t *testing.T) {
+	var b strings.Builder
+	rows := []dataset.Row{{Pair: "1", Metric: "tok", Q: math.NaN(), QOld: math.NaN(), Residual: math.NaN(), Completed: true},
+		{Pair: "2", Metric: "time", Q: math.NaN(), QOld: math.NaN(), Residual: math.NaN()}}
+	if err := dataset.WriteTSV(&b, rows); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[2], "2\t") || strings.Split(lines[1], "\t")[13] != "1" {
+		t.Errorf("want a header and both rows, completion as 1, got %q", lines)
+	}
+}
+
+func TestReadStageEnd_shouldReadAShortRowAsMissing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stage-end.tsv")
+	if err := os.WriteFile(path, []byte("stage\tq\tq_old\n3\t0.5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dataset.ReadStageEnd(path)
+	if err != nil || got[3].Q != 0.5 || !math.IsNaN(got[3].QOld) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}

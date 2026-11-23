@@ -160,3 +160,50 @@ func TestRuns_shouldPoolBothTrialsOfEveryAcceptedPair(t *testing.T) {
 		t.Errorf("want a blinded error, got %v", err)
 	}
 }
+
+func TestCount_shouldCountOnlyTheRestoredMeasurementsAsRestored(t *testing.T) {
+	rec := record(t, t.TempDir(), []int{1, 2, 3}, map[string]string{
+		"stage-end.tsv": "stage\tq\tload_error\trestored\n1\t0\t0\t0\n2\t0\t0\t1\n3\t0\t0\t0\n",
+	})
+	got, err := missing.Count(rec)
+	if err != nil || got.StageEnd != (missing.StageEndCounts{StageEnds: 3, Measured: 3, Restored: 1}) {
+		t.Errorf("got %+v, %v", got.StageEnd, err)
+	}
+}
+
+func TestCount_shouldHandleARecordWithoutPassedStagesAndShortRows(t *testing.T) {
+	// a record whose scorings all failed: no stage end, no residual
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "scoring"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := missing.Count(dir); err != nil || got != (missing.Counts{Records: 1}) {
+		t.Errorf("want nothing counted, got %+v, %v", got, err)
+	}
+	// a row shorter than the header reads its missing fields as empty
+	rec := record(t, t.TempDir(), []int{1}, map[string]string{"stage-end.tsv": "stage\tq\tload_error\n1\t0\n"})
+	if got, err := missing.Count(rec); err != nil || got.StageEnd.Measured != 1 {
+		t.Errorf("got %+v, %v", got.StageEnd, err)
+	}
+}
+
+func TestCounts_Add_shouldSumEveryField(t *testing.T) {
+	a := missing.Counts{Records: 1,
+		StageEnd: missing.StageEndCounts{1, 2, 3, 4, 5},
+		Residual: missing.ResidualCounts{6, 7, 8, 9},
+		Subject:  missing.SubjectCounts{10, 11, 12, 13, 14, 15, 16, 17},
+		Overfit:  missing.OverfitCounts{18, 19, 20}}
+	b := missing.Counts{Records: 100,
+		StageEnd: missing.StageEndCounts{100, 200, 300, 400, 500},
+		Residual: missing.ResidualCounts{600, 700, 800, 900},
+		Subject:  missing.SubjectCounts{1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700},
+		Overfit:  missing.OverfitCounts{1800, 1900, 2000}}
+	want := missing.Counts{Records: 101,
+		StageEnd: missing.StageEndCounts{101, 202, 303, 404, 505},
+		Residual: missing.ResidualCounts{606, 707, 808, 909},
+		Subject:  missing.SubjectCounts{1010, 1111, 1212, 1313, 1414, 1515, 1616, 1717},
+		Overfit:  missing.OverfitCounts{1818, 1919, 2020}}
+	if got := a.Add(b); got != want {
+		t.Errorf("want %+v, got %+v", want, got)
+	}
+}
