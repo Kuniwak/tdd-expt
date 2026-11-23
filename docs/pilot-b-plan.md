@@ -211,7 +211,7 @@ b の記録は、群ごとのファイルの規則（`pilot-runbook.md` の盲�
 - **ハーネス**：`runtrial` の `-start-dir`、`-first-stage`、`-last-stage` は `-phase pilot-b` だけが受け付け、ほかの段階では使えば止まる。ほかの段階の試行は、段階 1 から空の作業ディレクトリで始まる（テストで確かめた）。b は `pairs.sh` を使わず、別のスクリプト `scripts/pilot-b.sh` で動かす。
 - **出発点**：`harness/pilotb/start/` は b だけが使う。b は指標のテストのフィクスチャ（`metrics/testdata/styles/`）を変えない。
 - **依頼文**：b のために `stage/requests.json` を変えない。b の最初の依頼文の説明（`stage.ProjectNote`）は Go の定数で、本実験の依頼文には入らない。
-- **記録と標本**：b の記録は `runs/pilot-b/`、標本は `runs/samples-b/`（組 3001〜3005）に置き、a と本実験の記録、標本、組の番号と重ならない。
+- **記録と標本**：b の記録は `runs/pilot-b/` に置く。標本は前もって作らず、採点のときに組 3001〜3005 の乱数で引く（11 節）。a と本実験の記録、標本、組の番号と重ならない。
 - **probe の基準**：b は C 群の基準 `env/probe-baseline-C.json` と照合するだけで、書き換えない（基準がないときだけ書くが、基準はある）。
 - **手順と判定**：b の結果は、a の判定規則（`cmd/delta`）、上限（`cmd/caps`）、組の数（`cmd/paircount`）の入力にしない。b で差が出なくても題材は変えない（8.4 節）ので、b の結果で a と本実験の手順は変わらない。
 - **凍結との順序**：b は凍結の前に動かす。b のためのハーネスの変更は凍結の前に入る。
@@ -220,11 +220,11 @@ b の記録は、群ごとのファイルの規則（`pilot-runbook.md` の盲�
 
 ```sh
 cd harness
-caffeinate -dims env PILOT_B_SAMPLES=../runs/samples-b scripts/pilot-b.sh ../runs/pilot-b <トークンのファイル> 11 20 5 a
+caffeinate -dims scripts/pilot-b.sh ../runs/pilot-b <トークンのファイル> 11 20 5 a
 ```
 
 出発点を指定しないと、`pilotb/start/R`、`pilotb/start/X`、`pilotb/start/A` を使う。
-標本は前もって作らず、採点のときに引く（採点の時間はターンの外なので、コストに入らない）。
+標本は前もって作らず、採点のときに引く（採点の時間はターンの外なので、コストに入らない）。そのため `PILOT_B_SAMPLES`（前もって作った標本のディレクトリ）は渡さない。
 止まったら同じコマンドをもう一度動かす。終わった試行と欠測の試行は飛ばす。
 記録は `runs/pilot-b/rep<N>/<名前>/attempt<M>/` に、ログは `runs/pilot-b/pilot-b.log` に残る。
 ホストのメモリは `runs/pilot-b/hostmon/` に記録される（`cmd/hostmon-report` は b のログの形に対応していない）。
@@ -235,7 +235,7 @@ caffeinate -dims env PILOT_B_SAMPLES=../runs/samples-b scripts/pilot-b.sh ../run
 
 | 論点 | 決定 |
 |---|---|
-| b2 の飛び方 | b2 は行わない。b1 で差が出なかったときの次の手として残す（3.2 節） |
+| b2 の飛び方 | b2 は行わない。b1 で差が出なかったときも行わず、今の題材のまま予備実験 a に進む（3.2 節、8.4 節、DR-115 の決定 3） |
 | 判定の考え方 | 前もって固定する。主な量は段階 12〜20 のトークンの和、基準は中央値の比 1.2 以上かつ範囲が重ならないこと、比べる組は R 対 X と R 対 A。結果を見てから回数を足さない（8 節） |
 | 繰り返しの数 | 作りごとに 5 回、計 15 試行（4 節） |
 | 依頼文の型 | すべて $\mathsf{a}$（2.1 節） |
