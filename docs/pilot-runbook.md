@@ -14,14 +14,15 @@
    `mv ../runs/samples ../runs/samples-2026-11-22.2`
    `go run ./cmd/pregen -dir ../runs/samples -first-pair 1 -last-pair 14 -last-stage 5 -scorings 10 -phase pilot`
 6. 故障注入テストを動かす（`freeze-procedure.md` 3 章）：`bash scripts/fault-inject.sh ../runs/faults-6 <トークンのファイル> | tee ../runs/faults-6.txt`。すべてのシナリオが PASS であることを確かめる。故障注入テストと次の試運転を予備実験 b より先に置くのは、ハーネスの故障で b の試行を無駄にしないためである。
-7. 連続 10 試行の試運転を動かす：`caffeinate -dims scripts/pairs.sh shakedown 1 5 ../runs/shakedown/batch12 <トークンのファイル>`。5 組のどの attempt にもハーネス側の故障がなく、健全性チェックに合格すること（`pairs.log` が組 1〜5 の `attempt 1` の 5 行だけで、どの行の `faults=[...]` にも `harness` がなく `health=ok` であり、`done.txt` が 5 行で `missing.txt` が空であること）、各 attempt の `groups.tsv` のモードが 600 であること（`stat -f %Lp ../runs/shakedown/batch12/pair*/attempt*/groups.tsv | sort -u` が 600 だけを出す。中身は開かない）を確かめる。その記録で、試行の後のツール（「受け入れた組が 5 組（と 10 組）になった後の判定」と「すべての試行の後の計測」の節のコマンドの `../runs/pilot` を `../runs/shakedown/batch12` に替えたもの。`cmd/testability` は 1 試行の段階 3 だけ）が最後まで動くことを確かめる。出力の値は見ない。
+7. 連続 10 試行の試運転を動かす：`caffeinate -dims scripts/pairs.sh shakedown 1 5 ../runs/shakedown/batch12 <トークンのファイル>`。5 組のどの attempt にもハーネス側の故障がなく、健全性チェックに合格すること（`pairs.log` が組 1〜5 の `attempt 1` の 5 行だけで、どの行の `faults=[...]` にも `harness` がなく `health=ok` であり、`done.txt` が 5 行で `missing.txt` が空であること）、各 attempt の `groups.tsv` のモードが 600 であること（`stat -f %Lp ../runs/shakedown/batch12/pair*/attempt*/groups.tsv | sort -u` が 600 だけを出す。中身は開かない）を確かめる。その記録で、試行の後のツール（「受け入れた組が 5 組（と 10 組）になった後の判定」と「すべての試行の後の計測」の節のコマンドの `../runs/pilot` を `../runs/shakedown/batch12` に替えたもの。`cmd/testability` は 1 試行の段階 3 だけ）が最後まで動くことを確かめる（`cmd/testability` は、標準エラーに `failed with an error` の行が出ないことも確かめる。G118）。出力の値は見ない。
    やり直しの後に受け入れた組は、合格に数えない（G98）。1 つの attempt でもハーネス側の故障か健全性チェックの失敗があれば、「ハーネスの故障を盲検のまま調べる」の節の形で理由を調べ、ハーネスの欠陥なら TDD で直し、新しいディレクトリ（`batch13` など）で試運転を初めからやり直す。
    試行の後のツールは、群ごとの値を見ない形で動かす。`cmd/delta` は群ごとの φ と Δ を出すので、`go run ./cmd/delta ../runs/shakedown/batch12 > /dev/null; echo "delta: $?"` のように標準出力を捨て、終了コードだけを見る。`cmd/delta` が書く `batch12/gate.json` も開かない。ほかの道具の標準出力も、`mkdir -p ../runs/shakedown/batch12-out` の後に `go run ./cmd/observe ../runs/shakedown/batch12 > ../runs/shakedown/batch12-out/observe.txt; echo "observe: $?"` のように道具ごとのファイルに送り、そのファイルは開かず、終了コードだけを見る（`cmd/dataset` は判定の節のとおり `../runs/shakedown/batch12/cost.tsv` に送り、開かない）。両群をまとめた出力の道具も同じ形にそろえるのは、どの道具が群ごとの値を出しうるかを一つずつ確かめなくて済むためである（G99）。標準エラーは、群のラベルのない進み具合とエラーだけなので見てよい。下の「試運転の記録での読んだ割合と TypeScript の印」の節で見てよいとした出力（`read-ranges.jq` の 2 つの数、`run_reading.R` の `rows:` の行、所要時間）は、その節のとおりに見る。
    あわせて、読んだ割合の道具と TypeScript の印の道具を、この記録で確かめる（G85、G86）。下の「試運転の記録での読んだ割合と TypeScript の印」の節の手順で行う。
    試運転の後に、自動要約の出来事の形を確かめ、テストのフィクスチャにする（G86）。下の「自動要約の出来事の形の確認」の節の手順で行う。
 8. 段階を削った列を、本物のエージェントで 1 試行だけ動かす（DR-109 の決定 1、G79、G82）。試運転は段階 3 までで段階 42 に届かず、削った後のモードと削除の段階は、偽の被験者の結合テストでしか通していないためである。下の「段階を削った列の実物の試行」の節の手順で行う。
-   あわせて、本実験の経路（`-phase main`、`caps.json` の上限、ターンの途中のトークンの上限、待ちの予算、`pairs.sh main`）を、本物のエージェントで 1 組だけ通す。この経路も偽の被験者でしか通していないためである。段階 2 で上限に当たる合成の `caps.json` を使い、段階 1 と段階 2 の最初のターンだけを動かす。下の「本実験の経路の実物の組」の節の手順で行う。
-9. 予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする（DR-108 の追記の 1、G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなくても、題材は変えず、今の題材のまま予備実験 a に進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
+   あわせて、本実験の経路（`-phase main`、`caps.json` の上限、ターンの途中のトークンの上限、待ちの予算、`pairs.sh main`）を、本物のエージェントで 1 組だけ通す。この経路も偽の被験者でしか通していないためである。段階 2 の最初のターンの途中でトークンの上限に当たる合成の `caps.json` を使い、段階 1 と段階 2 の最初のターンだけを動かす。下の「本実験の経路の実物の組」の節の手順で行う。
+9. 予備実験 b の前に、計画とハーネスの sha256 を `docs/freeze.md` に記録し、そのコミットに `pre-pilot-b` のタグを付ける（`freeze-procedure.md` 4 章の「予備実験 b の前の固定」）。そのタグから凍結までのハーネス、解析、計画の差分は、ハーネスの故障の修正に限り、そのコミットと理由を `freeze.md` に書く（G121）。
+   そのうえで、予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする（DR-108 の追記の 1、G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなくても、題材は変えず、今の題材のまま予備実験 a に進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
    段階 42 の上限の 3 倍の安全網（計画 1.11 の手順 5）は、本実験に残す（DR-108 の追記の 2）。`cmd/caps` は 3 倍を掛けた上限を出す。
 10. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。
 11. 凍結したコミットで動かす：`git checkout pilot-freeze`（`runs/` は git の外にあるので、標本はそのまま残る）。凍結の後にハーネスの故障を直したら、`docs/freeze.md` の最後に書かれたコミットで動かす。
@@ -96,7 +97,7 @@ JSDuck も削る列（段階 1〜28、42）を確かめるときは、上の 31 
 
 ### 本実験の経路の実物の組（準備の手順 8 の後半）
 
-`cmd/caps -synthetic` の合成の上限（段階 1 は 100 ドルと 10 時間、段階 2 からはどの段階も 1 セントと 1 秒に満たない）で、`-phase main` の組を 1 組だけ動かす。両試行は段階 1 を終え、段階 2 の最初のターンでトークンの上限に当たって打ち切られる見込みである。組の番号は 5001 とし、予備実験 a（1〜14）、較正（201）、本実験（1001 以降）、予備実験 b（3001 以降）、段階 42 の測定（4001）と重ねない。段階の列は全段階で、`runs/main-check/` に置く。
+`cmd/caps -synthetic` の合成の上限（段階 1 は 100 ドルと 10 時間、段階 2 からはどの段階もトークンが 0.001 セント、時間が 1 時間以上）で、`-phase main` の組を 1 組だけ動かす。両試行は段階 1 を終え、段階 2 の最初のターンの途中で、最初の API の呼び出しのトークンで上限に当たって打ち切られる見込みである。時間の上限を大きくするのは、Claude Code が起動して最初の呼び出しをするまでに時間の上限で止まらないためである（止まるとセッションがなく、ハーネスの故障になる。G114）。組の番号は 5001 とし、予備実験 a（1〜14）、較正（201）、本実験（1001 以降）、予備実験 b（3001 以降）、段階 42 の測定（4001）と重ねない。段階の列は全段階で、`runs/main-check/` に置く。
 
 ```sh
 mkdir -p ../runs/main-check
@@ -111,9 +112,9 @@ for r in $(bash scripts/records.sh ../runs/main-check/pair5001/attempt1); do go 
 この組は両群の記録なので、予備実験と同じ盲検の規則に従う（`runs/main-check/pair5001/` の下は開かない。最上位で開いてよいファイルは盲検の規則の一覧にある）。`pairs.sh` の標準出力は捨て、終了コードと、群のラベルのない次のものだけを見る。
 - `pairs: 0` が出ること。
 - `pairs.log` が `pair 5001 attempt 1: faults=[agent agent ] health=ok` の 1 行だけで、`done.txt` が 1 行、`missing.txt` が空であること。
-- `cmd/classify` の行が `2 agent truncated` の 1 行だけであること（両試行が上限で打ち切られ、どちらの行がどちらの群かは並べ替えと `uniq -c` で分からない）。
+- `cmd/classify` の行が `2 agent truncated at a turn stopped at the token cap` の 1 行だけであること（両試行がターンの途中でトークンの上限に当たって打ち切られ、どちらの行がどちらの群かは並べ替えと `uniq -c` で分からない。G123）。
 
-`attempt 2` の行があるか、`harness` か `health=fail` が出たら、ハーネスの欠陥として、「ハーネスの故障を盲検のまま調べる」の節の形で理由を調べ、TDD で直してから新しいディレクトリ（`runs/main-check2` など）でやり直す。`agent truncated` 以外の `agent` の行（送り直しの途中の打ち切り）や `none` の行（打ち切られずに終わった）が出たら、上限が働かなかったおそれがあるので、利用者に伝える。
+`attempt 2` の行があるか、`harness` か `health=fail` が出たら、ハーネスの欠陥として、「ハーネスの故障を盲検のまま調べる」の節の形で理由を調べ、TDD で直してから新しいディレクトリ（`runs/main-check2` など）でやり直す。`agent truncated`（ターンの後の判定での打ち切り）や `agent truncated while resending a turn that ended with an error`（送り直しの途中か、待ちの予算が尽きた打ち切り）の行、`none` の行（打ち切られずに終わった）が出たら、ターンの途中のトークンの上限が働かなかったおそれがあるので、利用者に伝える。
 利用枠は、予備実験の段階 1 の 2 試行分と、段階 2 の 2 つのターンの最初の部分を見込む。
 
 
@@ -126,6 +127,7 @@ for r in $(bash scripts/records.sh ../runs/main-check/pair5001/attempt1); do go 
 - `groups.tsv` を開かない（`cat`、`less`、エディタ、`grep` で中身を出さない）。記録の名前と群の対応が分かるからである。
 - それでも、試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数を表示しない。
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
+- この節の許可リストの規則は、群のある実行（予備実験 a の `runs/pilot`、本実験の `runs/main`、試運転の `runs/shakedown`、本実験の経路の実物の組の `runs/main-check`）に当てる。群のない実行（段階を削った列の実物の試行の `runs/cut-check`、予備実験 b の `runs/pilot-b`、自動要約の出来事の形の確認の `runs/compact-check`、段階 42 の測定の `runs/measure42`）は、その実行の節（とその節が指す計画）の手順に従い、そこで見てよいとしたものだけを見る（G120）。
 - **試行のディレクトリ（`runs/pilot/pair*/attempt*/`）の下は、何も開かない**（許可リストの規則。G82）。記録のディレクトリ（`<記録の名前>/`。DR-109 より前の記録では `T/` と `C/`）とその中のすべて、attempt のディレクトリの `groups.tsv`、`<記録の名前>.out`（前の記録では `T.out` と `C.out`）、`health.txt` が対象である。「開く」には、中身を表示すること（`cat`、`less`、`head`、エディタ、`grep`、`jq`）のほか、中を列挙すること（`ls`、`find`、`tree`）、数えること（`ls ... | wc -l`、`du`）、時刻や大きさを見ること（`ls -l`、`stat`）を含む。許すものを並べる形にするのは、開かないファイルを名前で並べる形では、群が分かるもの（T 群だけ `work/CLAUDE.md` が入る `probe.json` の `files`、`scoring/*/subject/`、`work/`、`claude-home/`）や結果を含むもの（`turns.jsonl`、`scoring/` のディレクトリの数）が一覧から抜けうるうえ、ファイルが足されるたびに抜けうるためである。
 - 試行のディレクトリの下に触れてよいのは、次の 2 つだけである。
   - **決められた道具**：この手順書にコマンドとして書いた道具に、記録のパスか runs のディレクトリを渡して動かすこと。`scripts/pairs.sh`、`scripts/accepted.sh`、`scripts/records.sh`、`scripts/check-snapshots.sh`、`scripts/drop-pair.sh`、`cmd/classify`（下の「ハーネスの故障を盲検のまま調べる」の形で）、`cmd/compliance`、`cmd/delta`、`cmd/observe`、`cmd/hostmon-report`、`cmd/metrics`、`cmd/testability`、`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit`、`cmd/replay`、`cmd/reading`、`cmd/dataset`、`cmd/missing`、`cmd/caps`、`cmd/paircount`、テストフレームワークの数え直しの `framework-survey.mjs` と `grep -rlE ... | wc -l`、Read の範囲の確かめの `scripts/read-ranges.jq`（上の awk で両群をまとめた形で）、`analysis/` の `run_mde.R`、`check_inference.R`、`run_reading.R`（`pooled` の形だけ）。見てよいのは、各節で見てよいとした出力（`cmd/delta` の φ、Δ、判定、両群をまとめた量、ハーネスの健全さに関わる量）だけである。道具が記録に書くファイル（`compliance.json`、`design.tsv` など）は開かない。
@@ -138,7 +140,7 @@ for r in $(bash scripts/records.sh ../runs/main-check/pair5001/attempt1); do go 
   - 凍結の前の確かめの最上位にある同じ名前のファイル（`runs/shakedown/batch12/` と `runs/main-check/` の `pairs.log`、`types.txt`、`done.txt`、`missing.txt`、`hostmon/` の上の 3 つ）、`runs/main-check/caps.json`、`runs/main-check/stage-plan.txt`、`runs/faults-6.txt`。
 
   ほかは開かない。とくに、`cmd/dataset` の出力の `runs/pilot/cost.tsv`（群の列を持つ）と、道具の出力のディレクトリ（`run_reading.R` の `runs/pilot/reading/`、試運転の `runs/shakedown/batch12-out/` と `batch12-reading/`）は開かず、`cost.tsv` は `run_mde.R` に渡すだけにする。新しいファイルが最上位に足されても、この一覧に足すまでは開かない。
-- 記録の仕組みに言及した試行を読むこと（G25）は、予備実験の判定（`cmd/delta`）とパラメータの決定（上限、組の数、MDE）の後に回す。予備実験の間は、`cmd/observe` の件数だけを見る（`cmd/observe` は既定で件数だけを出す。試行の名前は、判定とパラメータの決定の後に `-list-mentions` で出す）。
+- 記録の仕組みに言及した試行を読むこと（G25）は、本実験の最後の組が終わった後（「本実験の後の計測と解析」の節）に回す。それまでは、予備実験でも本実験でも、`cmd/observe` の件数だけを見る（`cmd/observe` は既定で件数だけを出す。試行の名前は、本実験の最後の組が終わった後に `-list-mentions` で出す）。試行を読むと群が分かり、本実験の間も盲検を続けるためである（DR-116 の決定 3、G25 への追記）。
 破れたら `docs/blinding-log.md` に記録する。
 
 ## 実行
@@ -274,7 +276,7 @@ go run ./cmd/dataset -resends -pooled ../runs/pilot                         # �
 並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（G37）。
 読んだ割合は、両群をまとめた形でだけ動かし、最後まで動くことと行の数と所要時間だけを見る（計画 2.9、G85）：
 `cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest Rscript run_reading.R /runs/pilot /runs/pilot/reading pooled && cd harness`
-`cmd/testability` は段階 5 だけで測り、最後まで動くことと所要時間だけを確かめる。1 回あたりの費用は、組の数の見積もりに使わない（DR-115 の決定 1。下の「本実験の組の数」）ので、段階 1〜5 のすべてで測る理由がない。
+`cmd/testability` は段階 5 だけで測り、最後まで動くことと所要時間だけを確かめる。「最後まで動く」は、標準エラーに `failed with an error` の行が出ないことを含む（エラーで失敗した記録があっても次の記録へ進むため。G118）。1 回あたりの費用は、組の数の見積もりに使わない（DR-115 の決定 1。下の「本実験の組の数」）ので、段階 1〜5 のすべてで測る理由がない。
 上の出力のうち、見てよいのは両群をまとめた量と、費用と時間だけである。`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit` は、両群をまとめて欠測の多さ（`cmd/missing` の出力）と所要時間だけを確かめる（計画 2.6、G56、G64、G72）。計画 2.6 の副次的な結果（`analysis/run_secondary.R`）は群ごとの値を出すので、予備実験では動かさない。
 
 ## 上限（計画 1.11、G13、G22、G34）
@@ -333,10 +335,12 @@ cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e AN
 
 ## 本実験の開始
 
-本実験の組の番号は 1001 から付ける（G35）。標本を作ってから始める。最後の組が終わるまでは、予備実験と同じ盲検の規則（「盲検の規則」の節）に従う（DR-116 の決定 3）。
+本実験の組の番号は 1001 から付ける（G35）。標本を作り、予備実験の後に決まった値のファイルの sha256 を `docs/freeze.md` に追記してコミットしてから始める（`freeze-procedure.md` 4 章、G122）。最後の組が終わるまでは、予備実験と同じ盲検の規則（「盲検の規則」の節）に従う（DR-116 の決定 3）。
 
 ```sh
 go run ./cmd/pregen -dir ../runs/samples-main -first-pair 1001 -last-pair <1000 + |P|> -last-stage 43 -scorings 10 -phase main -stage-plan ../runs/main/stage-plan.txt
+shasum -a 256 ../runs/caps.json ../runs/main/mde.tsv ../runs/main/mde-10.tsv ../runs/main/stage-plan.txt   # freeze.md に追記する（G122）
+find ../runs/samples-main -type f | sort | xargs shasum -a 256 | shasum -a 256                            # 同上（samples-main の一覧）
 caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トークンのファイル> ../runs/samples-main ../runs/caps.json
 ```
 
@@ -344,7 +348,7 @@ caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トーク
 
 新しい組とやり直しの attempt は、期限の 6 日前（2026-12-15）までしか始めない。`pairs.sh` は、その日の後には組も attempt も始めず、`pairs.log` に `not started` の行を書いて終わる。その時点で動いている組は、上限か完了まで続け、受け入れられたら解析に入れる。受け入れた組だけを解析に入れる（計画 3.4、DR-116 の決定 2、G29）。
 
-Claude Code がエラーで終えたターンは、予備実験と同じく回復するまで送り直す。そのターンの時間と送り直しの前の待ち（最大 30 分）は、段階の時間の上限 $B^{\text{time}}_k$ の判定に入らず、試行全体の待ちの予算（`caps.json` の全段階の時間の上限の和）から差し引かれる。そのターンのトークンは、段階のトークンの上限の判定に入る。予算が尽きたら、その時点の段階で打ち切りになる（計画 1.9、1.11、DR-115、DR-116）。短い障害や、Claude Code が内部で数分かけて再試行してから終えたエラーで、早い段階が打ち切られないためである。回復しないエラーが続くと、予算が尽きるまで日単位でかかりうる。`pairs.log` が長く進まないか、`/usage` が長く増えないなど、すべての試行が同時に送り直しを続けている兆しに気づいたら、利用者に報告する（DR-115）。
+Claude Code がエラーで終えたターンは、予備実験と同じく回復するまで送り直す。そのターンの時間と送り直しの前の待ち（最大 30 分）は、段階の時間の上限 $B^{\text{time}}_k$ の判定に入らず、試行全体の待ちの予算（`caps.json` の全段階の時間の上限の和）から差し引かれる。そのターンのトークンは、段階のトークンの上限の判定に入る。予算が尽きたら、その時点の段階で打ち切りになる（計画 1.9、1.11、DR-115、DR-116）。ターンの途中で Claude Code が API の呼び出しを再試行している時間（stream-json の `api_retry` の出来事から次の別の出来事まで）も、完了したターンを含め、段階の時間の上限とターンの時間の上限に入らず、待ちの予算から差し引かれる。時間コストには残る。再試行の途中で予算が尽きたら、そのターンを止め、その時点の段階で打ち切りになる（G115〜G117）。短い障害や、Claude Code が内部で数分かけて再試行してから終えたエラーで、早い段階が打ち切られないためである。回復しないエラーが続くと、予算が尽きるまで日単位でかかりうる。`pairs.log` が長く進まないか、`/usage` が長く増えないなど、すべての試行が同時に送り直しを続けている兆しに気づいたら、利用者に報告する（DR-115）。
 
 段階を削った場合の試行の後の計測と解析（G79）：
 - 試行の後のツール（`cmd/stageend`、`cmd/compliance`、`cmd/testability`、`cmd/subjecttests`、`cmd/missing`、`cmd/dataset`）は、記録の `stage-plan.txt` を読む。引数は変わらない。テストのしやすさを各流派の最後の段階で測るときは、`-stages` に残った流派の最後の段階を元の番号で渡す（TypeScript を削れば `19,28,32`、さらに JSDuck を削れば `19,28`）。
@@ -362,11 +366,11 @@ Claude Code がエラーで終えたターンは、予備実験と同じく回�
 
 ```sh
 recs=$(bash scripts/accepted.sh ../runs/main)
+go run ./cmd/testability -token-file <トークンのファイル> -stop-on 2026-12-18 $recs   # F5（testability.jsonl）。組の番号の順に測り、期限の 3 日前に止める。最初に動かす。各流派の最後の段階だけで測るときは -stages（上の節）
 go run ./cmd/hostmon-report ../runs/main > ../runs/main/hostmon-report.tsv   # ホストのメモリの印（G45）。run_primary.R の hostmon=
 go run ./cmd/compliance -harness . ../runs/main                          # 遵守と遵守の内訳（compliance.json、compliance-secondary.json）
 go run ./cmd/observe ../runs/main                                        # 文脈の長さ、自動要約（注記があれば利用者に伝える。G86）ほか
 go run ./cmd/metrics -harness . $recs                                    # 設計の指標（design.tsv）
-go run ./cmd/testability -token-file <トークンのファイル> -stop-on 2026-12-18 $recs   # F5（testability.jsonl）。組の番号の順に測り、期限の 3 日前に止める。各流派の最後の段階だけで測るときは -stages（上の節）
 go run ./cmd/stageend -harness . -samples ../runs/samples-main-stageend ../runs/main   # stage-end.tsv、counterexamples.tsv、residual.tsv
 go run ./cmd/subjecttests -harness . $recs                               # subject-tests.jsonl
 go run ./cmd/overfit -harness . $recs                                    # overfit.tsv、overfit-matches.tsv
@@ -381,7 +385,9 @@ for h in 0 2 5 15; do                                                    # 人�
 done
 ```
 
-`cmd/testability` は、受け入れた組を組の番号の順に測り、2026-12-18（期限の 3 日前）になったら、新しい記録も、記録の中の新しい時点の測定も始めない。止まったときは、標準エラーに `testability: stopped at 2026-12-18: <記録の数> records of <組の数> pairs not measured (missing)` を出す。この組は $F_5$ の欠測として、その数を報告する（計画 3.4、DR-116 の決定 2）。ほかの試行の後のツールより先に動かすと、測定に使える日を多く残せる。
+`cmd/testability` は、最後の組が終わったら、ほかの試行の後のツールより先に、最初に動かす。測定に使える日を多く残すためである（DR-116 の決定 2）。受け入れた組を組の番号の順に測り、2026-12-18（期限の 3 日前）になったら、新しい記録も、記録の中の新しい時点の測定も始めない。止まったときは、標準エラーに `testability: stopped at 2026-12-18: <記録の数> records of <組の数> pairs not measured (missing)` を出す。この組は $F_5$ の欠測として、その数を報告する（計画 3.4、DR-116 の決定 2）。
+測定がエラーで失敗した記録は、その組の $F_5$ の欠測とし、測定は次の記録へ進む。エラーの文は、群と記録のパスを伏せて、記録の `testability-error.txt` に残る。標準エラーには `testability: <記録の数> records of <組の数> pairs failed with an error (missing)` の件数だけが出る。この組も欠測として、その数を報告する（G118）。
+測定が途中で止まったとき（電源の喪失、プロセスの終了、ホストの再起動など）は、同じコマンドをもう一度動かして再開する。`cmd/testability` は、記録の `testability.jsonl` に行がある時点（測り終えた時点）と、`testability-error.txt` がある記録（エラーで失敗した記録）を飛ばし、残りの時点だけを組の番号の順に測る（G118、G119）。止まったときに測っていた時点は、行が書かれていないので、初めから測り直す。再開しても `-stop-on 2026-12-18` は同じで、その日の後には何も始めない。再開する前に、前の実行の固定のエージェントと計測のコンテナが残っていないかを `docker ps -q | wc -l` の件数で確かめ、残っていれば利用者に伝える。
 
 2 つのコード化（計画 2.6 の指標 3 と 8、G64）は、`cmd/style blind -scheme overfit -seed 1 -out ../runs/main/style-overfit $recs` と `cmd/style blind -scheme testform -seed 1 -out ../runs/main/style-testform $recs` の後に、それぞれ `code`（反例への過剰適合は `review` と `agree` も）を済ませる。`key.tsv` は、コード化と読み直しが済むまで開かない（G51）。
 
