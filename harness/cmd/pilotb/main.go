@@ -1,0 +1,63 @@
+// Command pilotb prints the main quantity of every trial of pilot b and the
+// decision of docs/pilot-b-plan.md 8 (DR-104, G57): R against X and R
+// against A on the token sums of stages 12 to 20, with the same comparison
+// on the time sums next to it (not used for the decision). Pilot b has no
+// groups, so its values may be seen.
+//
+// Usage: pilotb <pilot-b runs dir>
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+
+	"github.com/Kuniwak/tdd-expt/harness/pilotb"
+)
+
+func main() {
+	if len(os.Args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: pilotb <pilot-b runs dir>")
+		os.Exit(2)
+	}
+	by, err := pilotb.ReadRuns(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println("style\ttok_12_20\tminutes_12_20\ttok_11_20\tminutes_11_20\ttruncated_at\tmissing")
+	for _, name := range []string{"R", "X", "A"} {
+		for _, t := range by[name] {
+			fmt.Printf("%s\t%g\t%g\t%g\t%g\t%d\t%v\n", name, t.Tok, t.Time, t.Tok11, t.Time11, t.TruncatedStage, t.Missing)
+		}
+	}
+	d := pilotb.Decide(by)
+	out := map[string]any{
+		"decision": map[bool]string{true: "the subject shows the styles apart in cost: go on to pilot a",
+			false: "no difference seen: more repetitions or a stronger subject (the owner decides)"}[d.Differs],
+		"tokens": map[string]any{"R_vs_X": view(d.RX), "R_vs_A": view(d.RA)},
+		"minutes": map[string]any{"R_vs_X": view(pilotb.Compare(by["R"], by["X"], pilotb.Minutes)),
+			"R_vs_A": view(pilotb.Compare(by["R"], by["A"], pilotb.Minutes))},
+		"note": "a truncated trial ranks above every completed one; its median enters at the lower bound, so the ratio is conservative",
+	}
+	b, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println(string(b))
+}
+
+// view makes a comparison printable as JSON, which has no NaN: an undefined
+// median or ratio is null.
+func view(c pilotb.Comparison) map[string]any {
+	num := func(x float64) any {
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return nil
+		}
+		return x
+	}
+	return map[string]any{"medians": []any{num(c.Medians[0]), num(c.Medians[1])}, "ratio": num(c.Ratio),
+		"apart": c.Apart, "differs": c.Differs, "n": c.N, "missing": c.Missing}
+}
