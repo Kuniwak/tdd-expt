@@ -157,9 +157,15 @@ func (c Config) Run() (Summary, error) {
 	k, msg, sid := c.FirstStage, c.FirstMessage, ""
 	scorings := map[int]int{}
 	var run time.Duration
+	// used returns what the limits are checked against at stage k: the
+	// per-stage cost and the trial's run time.
+	used := func() (cost.Cost, time.Duration) {
+		return sum.PerStage[k], run
+	}
 	failures := 0
 	for {
-		turn, err := c.Turn(sid, msg, c.TimeLeft(k, sum.PerStage[k], run), c.TokLeft(k, sum.PerStage[k]))
+		spent, ran := used()
+		turn, err := c.Turn(sid, msg, c.TimeLeft(k, spent, ran), c.TokLeft(k, spent))
 		if err != nil {
 			return sum, err
 		}
@@ -177,7 +183,7 @@ func (c Config) Run() (Summary, error) {
 		run += e.Cost.Time
 		// A turn stopped at the token cap truncates the trial even if the
 		// final usage came in below the running estimate.
-		if turn.TokenCapped || c.Truncated(k, sum.PerStage[k], run, sum.SendBacks[k]) {
+		if spent, ran := used(); turn.TokenCapped || c.Truncated(k, spent, ran, sum.SendBacks[k]) {
 			sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, incomplete
 			return sum, c.Log(e)
 		}
@@ -238,7 +244,7 @@ func (c Config) Run() (Summary, error) {
 			sum.SendBacks[k]++
 			// The pilot stops when the send-backs at a stage reach the
 			// limit, before sending the next one (formal-plan.md 1.11).
-			if c.Truncated(k, sum.PerStage[k], run, sum.SendBacks[k]) {
+			if spent, ran := used(); c.Truncated(k, spent, ran, sum.SendBacks[k]) {
 				sum.Outcome, sum.Stage = TruncatedAt, k
 				return sum, nil
 			}
