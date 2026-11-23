@@ -252,3 +252,46 @@ func TestPilotBStarts_shouldBeTheAuditSnapshotsWithAPackageAndATsconfig(t *testi
 		})
 	}
 }
+
+func TestPilotBScript_shouldPassThePlanOfStagesOfTheRunsDirectory(t *testing.T) {
+	// setup: a runs directory with a plan of stages, as for the run of a
+	// cut plan with a real agent before the freeze (freeze-procedure.md 1)
+	skipUnlessScripts(t)
+	bin, path := fakeBin(t)
+	runs := filepath.Join(t.TempDir(), "cut-check")
+	if err := os.MkdirAll(runs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan := filepath.Join(runs, "stage-plan.txt")
+	if err := os.WriteFile(plan, []byte("# cut: typescript\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// exercise
+	runPilotB(t, runs, bin, path)
+
+	// verify
+	calls := lines(t, filepath.Join(runs, "..", "calls.log"))
+	if len(calls) != 4 {
+		t.Fatalf("want 4 trials, got %d", len(calls))
+	}
+	for _, c := range calls {
+		if !strings.Contains(c, "-stage-plan "+plan) {
+			t.Errorf("want -stage-plan %s in %q", plan, c)
+		}
+	}
+}
+
+func TestPilotBScript_shouldRunEveryStageWithoutAPlanOfStages(t *testing.T) {
+	skipUnlessScripts(t)
+	bin, path := fakeBin(t)
+	runs := filepath.Join(t.TempDir(), "pilot-b")
+
+	runPilotB(t, runs, bin, path)
+
+	for _, c := range lines(t, filepath.Join(runs, "..", "calls.log")) {
+		if strings.Contains(c, "-stage-plan") {
+			t.Errorf("want no -stage-plan in %q", c)
+		}
+	}
+}

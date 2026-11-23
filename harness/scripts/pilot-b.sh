@@ -14,6 +14,10 @@
 # Usage: pilot-b.sh <runs dir> <token file> <first stage> <last stage> <reps> <type> [<name>=<start dir>...] [samples dir via PILOT_B_SAMPLES]
 # Without starts, the three starts of the pilot b, pilotb/start/{R,X,A}
 # (DR-104), are used.
+# A plan of stages in <runs dir>/stage-plan.txt (stage/stageplan.go), if
+# there is one, goes to every trial as -stage-plan: the run of a cut plan
+# with a real agent before the freeze (docs/freeze-procedure.md 1) uses it;
+# without one, the trials run every stage.
 # Paths are relative to harness/, as for pairs.sh. PILOT_B_BIN, a directory
 # with runtrial, classify and health, exists for the tests.
 set -u
@@ -29,6 +33,8 @@ if [ ${#starts[@]} -eq 0 ]; then
   starts=(R=pilotb/start/R X=pilotb/start/X A=pilotb/start/A)
 fi
 samples=${PILOT_B_SAMPLES:-}
+plan=
+[ -f "$runs/stage-plan.txt" ] && plan="$runs/stage-plan.txt"
 for s in "${starts[@]}"; do
   if [ "${s#*=}" = "$s" ] || [ ! -d "${s#*=}" ]; then echo "pilot-b.sh: $s is not <name>=<start dir>" >&2; exit 2; fi
 done
@@ -67,7 +73,7 @@ run_trial() {
   for attempt in $(seq $((used + 1)) 4); do
     d="$t/attempt$attempt"
     "$bin/runtrial" -type "$type" -pair $((3000 + rep)) -phase pilot-b -start-dir "$(start_of "$name")" \
-      -first-stage "$first" -last-stage "$last" -record "$d" -token-file "$token" -harness . ${samples:+-samples "$samples"} > "$d.out" 2>&1
+      -first-stage "$first" -last-stage "$last" -record "$d" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${plan:+-stage-plan "$plan"} > "$d.out" 2>&1
     # Remove containers a crashed run may have left behind.
     [ -f "$d/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$d/containers.json") > /dev/null 2>&1
     class=$("$bin/classify" "$d")
