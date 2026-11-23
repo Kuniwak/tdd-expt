@@ -131,16 +131,14 @@ func (c Config) Run() (Summary, error) {
 		}
 		sid = turn.SessionID
 		e := Entry{Stage: k, Message: msg, Turn: turn}
-		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime()}.Cost()}
 		incomplete := turn.EndedWithError()
-		if incomplete {
-			// Claude Code ended the turn with an error: send the same message
-			// again, whatever the error, as a user would. The turn's time is
-			// lost to the environment and excluded from the time cost; its
-			// tokens are counted (DR-093).
-			sum.ErrorTime += e.Cost.Time
-			e.Cost.Time = 0
-		}
+		// Claude Code ended the turn with an error: send the same message
+		// again, whatever the error, as a user would. The turn's time is
+		// lost to the environment and excluded from the time cost; its
+		// tokens are counted (DR-093).
+		tt := cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime(), EndedWithError: incomplete}
+		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: tt.Cost()}
+		sum.ErrorTime += tt.Lost()
 		sum.PerStage[k] = sum.PerStage[k].Add(e.Cost)
 		run += e.Cost.Time
 		// A turn stopped at the token cap truncates the trial even if the
