@@ -361,5 +361,5 @@ cd harness
 
 - `run_primary.R`：主要な表と 4.1 節の文（`primary.tsv`、`primary.txt`）。`runs=` と `hostmon=` で、印の付いた組を除いた感度分析（`primary-without-host`、`-typescript`、`-both`）と `marks.tsv` を出し、印の数を標準出力に出す。`mde=` は「MDE の算出」の節の `mde.tsv` である。
 - `run_secondary.R`：2.6 節の副次的な結果、関数形の感度分析（`secondary-form.tsv`、`form-note.txt`。後半だけの比較で除いた試行の数を群ごとに添える。G84-5、G86）、4.2 節の条件と文（`design-conditions.tsv`、`design.txt`、`form-agreement.tsv`）。`run_primary.R` の後に動かす。
-- `run_design.R`、`run_compliance.R`、`run_prior.R`、`run_reading.R` はシードの引数を持たず、1 に固定している。1000 は $B_{	ext{boot}}$ である（G24）。`run_reading.R` は段階の列の引数を持たず、記録の `stage-plan.txt` で段階を振り直す。
+- `run_design.R`、`run_compliance.R`、`run_prior.R`、`run_reading.R` はシードの引数を持たず、1 に固定している。1000 は $B_{\text{boot}}$ である（G24）。`run_reading.R` は段階の列の引数を持たず、記録の `stage-plan.txt` で段階を振り直す。
 - `cmd/style blind` は記録を `../runs/main/...` の形で `key.tsv` に書くので、解析のコンテナの中（`-w /analysis`）でも `/runs/main/...` として読める。記録の一覧を絶対パスで渡さない。
