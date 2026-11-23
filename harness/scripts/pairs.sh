@@ -12,13 +12,19 @@
 # it; the tools after the trials read it only for the analysis and the gate
 # (harness/layout).
 # Usage: pairs.sh <phase> <first pair> <last pair> <runs dir> <token file> [samples dir] [caps file]
-# The main phase needs the caps file of cmd/caps.
+# The main phase needs the caps file of cmd/caps and <runs dir>/stage-plan.txt,
+# the plan of stages cmd/paircount -write-stage-plan decided (formal-plan.md
+# 3.4, assumptions-goal2.md G79); the other phases run every stage unless
+# the runs directory has one. Every trial gets it as -stage-plan.
 # PAIRS_BIN, a directory with runtrial, classify and health, exists for the
 # tests.
 set -u
 cd "$(dirname "$0")/.."
 phase=$1 first=$2 last=$3 runs=$4 token=$5 samples=${6:-} caps=${7:-}
 if [ "$phase" = main ] && [ -z "$caps" ]; then echo "pairs.sh: the main phase needs a caps file" >&2; exit 2; fi
+plan=
+if [ -f "$runs/stage-plan.txt" ]; then plan="$runs/stage-plan.txt"
+elif [ "$phase" = main ]; then echo "pairs.sh: the main phase needs $runs/stage-plan.txt from cmd/paircount -write-stage-plan" >&2; exit 2; fi
 export PATH="$HOME/.docker/bin:$PATH"
 bin=${PAIRS_BIN:-}
 if [ -z "$bin" ]; then
@@ -62,7 +68,7 @@ for pair in $(seq "$first" "$last"); do
     names=($(printf '%s\n%s\n' "$t" "$c" | sort))
     trials=
     for n in "${names[@]}"; do
-      "$bin/runtrial" -groups "$dir/groups.tsv" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$n" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} > "$dir/$n.out" 2>&1 &
+      "$bin/runtrial" -groups "$dir/groups.tsv" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$n" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} ${plan:+-stage-plan "$plan"} > "$dir/$n.out" 2>&1 &
       trials="$trials $!"
     done
     # Wait for the two trials only, not for other background jobs of the script.
