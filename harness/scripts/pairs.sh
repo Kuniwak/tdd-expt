@@ -19,7 +19,11 @@
 # the plan of stages cmd/paircount -write-stage-plan decided (formal-plan.md
 # 3.4, assumptions-goal2.md G79); the other phases run every stage unless
 # the runs directory has one. Every trial gets it as -stage-plan.
-# PAIRS_BIN, a directory with runtrial, classify and health, exists for the
+# The main phase starts no pair, and no attempt of a pair, after the last
+# day to start one, six days before the deadline 2026-12-21 (DR-116,
+# decision 2); a pair already running goes on to its caps or completion.
+# PAIRS_BIN, a directory with runtrial, classify and health, and
+# PAIRS_TODAY, the day (YYYY-MM-DD) in place of today's, exist for the
 # tests.
 set -u
 cd "$(dirname "$0")/.."
@@ -44,11 +48,16 @@ trap 'kill "$hostmon" 2> /dev/null' EXIT
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$runs/pairs.log"; }
 # record_name prints a random record name: 12 hexadecimal digits.
 record_name() { od -An -N6 -tx1 /dev/urandom | tr -d ' \n'; }
+last_start=2026-12-15
+# too_late tells whether the main phase may start no more pair or attempt.
+too_late() { [ "$phase" = main ] && [[ "${PAIRS_TODAY:-$(date +%F)}" > "$last_start" ]]; }
+stop_late() { log "pair $pair: not started: the main phase starts no pair or attempt after $last_start (DR-116)"; }
 touch "$runs/types.txt" "$runs/done.txt" "$runs/missing.txt"
 for pair in $(seq "$first" "$last"); do
   # A pair already accepted or recorded as missing is skipped, so that the
   # script can be started again after it stopped (a power loss of the host).
   if grep -q "^$pair " "$runs/done.txt" "$runs/missing.txt"; then continue; fi
+  if too_late; then stop_late; break; fi
   # The request type is drawn once per pair and kept in types.txt before the
   # pair runs, so that a restart does not draw it again.
   type=$(awk -v p="$pair" '$1 == p { print $2 }' "$runs/types.txt")
@@ -61,6 +70,7 @@ for pair in $(seq "$first" "$last"); do
   # harness-side fault (formal-plan.md 3.6: power loss).
   used=$(ls -d "$runs/pair$pair"/attempt* 2>/dev/null | wc -l | tr -d ' ')
   for attempt in $(seq $((used + 1)) 4); do
+    if too_late; then stop_late; break 2; fi
     dir="$runs/pair$pair/attempt$attempt"
     mkdir -p "$dir"
     # T goes to the first name drawn; the trials start in the order of the
