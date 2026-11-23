@@ -622,3 +622,15 @@ DR-114 の反映で変えたパッケージを、これまでと同じ方法（`
 - cost の生き残り 1 件は、前の測定と同じく、傾きが 0 のときの境界（等価）である。足した `Caps.WaitBudget` の変異は、すべて殺した。閾値（A17）の 80% を超えた。
 - cmd/runtrial は `waitBudget` を足した。覆わない 86 件は、前と同じくコンテナと Claude Code の起動である。
 - cmd/paircount は、`main` を子プロセスで動かすテスト（`estimate_test.go`）を足したので、`main` の中の変異も覆われ、覆わない変異は 45 件から 3 件に減った。
+
+## 5 回目の独立した監査の対応の後（2026-11-24、G105〜G109）
+
+`cmd/paircount -deadline-test` の判定の文を DR-115 の決定 3 に合わせ（`deadlineVerdict`）、`cmd/caps` に合成の上限を出す `-synthetic` を足した後に、変えた 2 つのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ動かした。測った版は fd0ec31（`git archive` で書き出した木）である。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| cmd/caps | 11 | 0 | 12 | 100% | 対象外 |
+| cmd/paircount | 94 | 0 | 3 | 100% | 対象外 |
+
+- cmd/caps の覆わない 12 件は、すべて `main` の中（引数の扱い、`-synthetic` とほかの引数の組み合わせの検査、表と JSON の分かれ道）である。`-synthetic` の出力は `syntheticCaps` と `writeSynthetic` のテストで覆い、`main` の分かれ道は `go run ./cmd/caps -synthetic`（JSON が出る）と `-synthetic -n 3`（止まる）を動かし、出した `caps.json` と全段階の `stage-plan.txt` を `runtrial -phase main` が読めること（記録のディレクトリがあるという後のエラーで止まること）で確かめた。
+- cmd/paircount は、足した `deadlineVerdict` の変異をすべて殺した。覆わない 3 件は、前の測定と同じく `-deadline-test` と `-caps`、`-pilot`、`-write-stage-plan` の組み合わせの検査である。
