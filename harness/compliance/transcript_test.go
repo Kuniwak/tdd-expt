@@ -56,7 +56,7 @@ func TestReadTranscript_shouldKeepTheFileAndContentOfAWrite(t *testing.T) {
 	got, err := compliance.ReadTranscript(p)
 
 	// assert
-	if err != nil || len(got) != 2 || got[0].FilePath != "/tmp/c.mjs" || got[0].Content != "parse('a')" || got[1].Command != "node /tmp/c.mjs" {
+	if err != nil || len(got) != 2 || got[0].FilePath != "/tmp/c.mjs" || got[0].Content != "parse('a')" || got[0].Result != "ok" || got[1].Command != "node /tmp/c.mjs" {
 		t.Errorf("got %+v (%v)", got, err)
 	}
 }
