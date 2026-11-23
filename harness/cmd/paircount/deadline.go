@@ -62,3 +62,11 @@ func fitsTenPairs(cuts []map[string]any) bool {
 	}
 	return false
 }
+
+// deadlineVerdict is the deadline_test line of the output of -deadline-test.
+func deadlineVerdict(fits bool) string {
+	if fits {
+		return "the remaking, the pilot a and at least 10 pairs fit before the deadline: try the stronger subject (pilot-b-plan.md 8.4)"
+	}
+	return "the remaking, the pilot a and at least 10 pairs do not fit before the deadline: go on to the pilot a with the current subject and report it as a limitation (pilot-b-plan.md 8.4)"
+}

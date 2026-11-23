@@ -143,10 +143,7 @@ func main() {
 	}
 	if *deadlineTest {
 		fits := fitsTenPairs(cuts)
-		verdict := "the remaking, the pilot a and at least 10 pairs do not fit before the deadline: go on to the pilot a with the current subject and report it as a limitation (pilot-b-plan.md 8.4)"
-		if fits {
-			verdict = "the remaking, the pilot a and at least 10 pairs fit before the deadline: try the stronger subject (pilot-b-plan.md 8.4)"
-		}
+		verdict := deadlineVerdict(fits)
 		out := map[string]any{
 			"command": strings.Join(os.Args[1:], " "), "deviations": devs, "decided": *start, "remake_and_pilot_a_days": remakeDays, "main_start": mainStart,
 			"days_D": days, "resets": *resets, "window_scale": *windowScale, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
