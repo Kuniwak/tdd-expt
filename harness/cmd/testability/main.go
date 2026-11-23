@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -164,11 +163,10 @@ func (t tool) record(rec string, only []int) error {
 	}
 	defer out.Close()
 	for i, k := range stages {
-		if len(only) > 0 && !slices.Contains(only, k) {
+		switch stepAt(k, only, time.Now(), t.stopAt) {
+		case skipStage:
 			continue
-		}
-		// No stage starts at or after the stop time (DR-116, decision 2).
-		if stopped(time.Now(), t.stopAt) {
+		case stopRecord:
 			return errStopped
 		}
 		row := map[string]any{"stage": k, "time": time.Now().UTC()}

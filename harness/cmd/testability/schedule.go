@@ -34,6 +34,29 @@ func stopped(now, stopAt time.Time) bool {
 	return !stopAt.IsZero() && !now.Before(stopAt)
 }
 
+// stageStep is what the measurement of a record does at one of its stage
+// ends.
+type stageStep int
+
+const (
+	measureStage stageStep = iota
+	skipStage
+	stopRecord
+)
+
+// stepAt returns the step at stage end k at now: a stage outside only, when
+// only is given, is skipped, and no stage starts at or after stopAt (DR-116,
+// decision 2), which stops the record.
+func stepAt(k int, only []int, now, stopAt time.Time) stageStep {
+	if len(only) > 0 && !slices.Contains(only, k) {
+		return skipStage
+	}
+	if stopped(now, stopAt) {
+		return stopRecord
+	}
+	return measureStage
+}
+
 // schedule measures the records in the order of their pair numbers, the
 // two records of a pair in the order given, and starts none at or after
 // stopAt (DR-116, decision 2: the measurement stops three days before the
