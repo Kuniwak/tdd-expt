@@ -183,6 +183,58 @@ status <- system2("Rscript", c(file.path(model_dir, "run_secondary.R"), file.pat
                                paste0("primary=", file.path(dir, "primary.tsv"))), stdout = FALSE, stderr = FALSE)
 check(status != 0, "primary= without the models stops")
 
+# ---- the functional form (DR-111, G84) ----
+as_tsv <- function(d, metric = "tok") data.frame(pair = as.character(d$pair), trial = d$trial, group = d$group, type = d$type, stage = d$stage,
+                                                 metric = metric, cost = exp(d$y), cens = d$cens, stringsAsFactors = FALSE)
+p43 <- stage_plan(43)
+check(near(mean(stage_plan(43)$stages), 23.5) && near(mean(stage_plan(34)$stages), 19) && near(mean(stage_plan(29)$stages), 16.5),
+      "the centre of k is the mean of k over 4..n: 23.5, 19, 16.5 for the cuts of 3.4")
+# 1. The true form is linear in k: the T/C ratio falls by exp(-0.03) per
+# stage, from exp(0.585) = 1.79 at stage 4 to exp(-0.585) = 0.56 at stage 43.
+lin_beta <- c(intercept = 0, l = 0.03, group = 0, group_l = -0.03, type_b = 0.1, type_c = 0.2, milestone = 0.5)
+lin <- simulate_data(10, lin_beta, sv = 0.3, su0 = 0.4, su1 = 0.005, rho = 0.3, se = 0.5, phi = 0.4, stages = 1:43, center = 23.5,
+                     milestones = p43$milestones, seed = 41, form = "linear")
+t0 <- proc.time()[["elapsed"]]
+fs <- form_sensitivity(as_tsv(lin), p43, metrics = "tok", B_boot = 30)
+cat(sprintf("functional form, 10 pairs, B_boot = 30: %.0f seconds\n", proc.time()[["elapsed"]] - t0))
+print(fs)
+fl <- fs[fs$analysis == "linear k", ]
+check(identical(fl$param, c("gamma", "delta", "ratio at 4", "ratio at 43")) && all(fl$center == 23.5), "the linear model's rows and its centre")
+dl <- fl[fl$param == "delta", ]
+check(dl$hi < 0 && abs(dl$estimate + 0.03) < 0.012 && dl$lo < -0.03 && -0.03 < dl$hi, "a true slope difference linear in k: the model with k finds delta < 0 and its interval holds -0.03")
+r4 <- fl[fl$param == "ratio at 4", ]; rn <- fl[fl$param == "ratio at 43", ]
+check(near(r4$estimate, fl$estimate[1] + dl$estimate * (4 - 23.5)) && near(rn$estimate, fl$estimate[1] + dl$estimate * (43 - 23.5)) &&
+        near(rn$ratio, exp(rn$estimate)) && r4$ratio_lo > 1 && rn$ratio_hi < 1,
+      "the ratios T / C at stages 4 and n: exp(gamma + delta (k - centre)), above 1 at 4 and below 1 at 43")
+# 2. A difference only after stage 20: T costs exp(-0.8) of C from stage 20
+# on, the same before.
+late_beta <- c(intercept = 0, l = 0.8, group = 0, group_l = 0, type_b = 0.1, type_c = 0.2, milestone = 0.5)
+lt <- simulate_data(10, late_beta, sv = 0.3, su0 = 0.4, su1 = 0.2, rho = 0.3, se = 0.5, phi = 0.4, stages = 1:43, center = p43$center,
+                    milestones = p43$milestones, seed = 42)
+lt$y <- lt$y - 0.8 * (lt$group == 1 & lt$stage >= 20)
+fs2 <- form_sensitivity(as_tsv(lt), p43, metrics = "tok", B_boot = 30)
+glate <- fs2[fs2$analysis == "late 20..n", ]
+check(nrow(glate) == 1 && near(glate$center, mean(log(20:43))) && glate$hi < 0 && abs(glate$estimate + 0.8) < 0.3 && glate$lo < -0.8 && -0.8 < glate$hi,
+      "a difference only in the late stages: the model on stages 20..n finds it, its interval holds -0.8")
+g_all <- estimate(primary_data(as_tsv(lt), "tok", p43$stages, p43$center, p43$milestones))[["group"]]
+cat(sprintf("  gamma on 4..43: %.3f; on 20..43: %.3f\n", g_all, glate$estimate))
+check(abs(glate$estimate) > abs(g_all), "the late difference is diluted in the primary gamma over 4..43 and not in the late comparison")
+# The late comparison after a cut, and with no late stage at all.
+fs3 <- form_sensitivity(as_tsv(lt[lt$stage <= 34, ]), stage_plan(34), metrics = "tok", B_boot = 5)
+check(near(fs3$center[fs3$analysis == "late 20..n"], mean(log(20:34))) && identical(fs3$param[fs3$analysis == "linear k"][4], "ratio at 34") &&
+        near(fs3$center[1], 19), "after a cut: stages 20..34, the centre of k 19 and the ratio at 34")
+fs4 <- form_sensitivity(sim, stage_plan(12, milestones = 12), metrics = "tok", B_boot = 5)
+check(is.na(fs4$estimate[fs4$analysis == "late 20..n"]) && fs4$pairs[fs4$analysis == "late 20..n"] == 0 && !is.na(fs4$estimate[1]),
+      "with n < 20 the late comparison is empty and the linear model still runs")
+check(file.exists(file.path(dir, "out", "secondary-form.tsv")) && file.exists(file.path(dir, "out", "form-agreement.tsv")),
+      "run_secondary.R writes secondary-form.tsv and, with primary=, form-agreement.tsv")
+pa <- data.frame(metric = "tok", param = c("gamma", "delta"), estimate = c(-0.3, 0.01), rejected = c(TRUE, FALSE))
+fa <- data.frame(analysis = c("linear k", "linear k", "linear k", "late 20..n"), metric = "tok", param = c("gamma", "delta", "ratio at 4", "gamma"),
+                 lo = c(-0.5, 0.001, 0.1, -0.2), hi = c(-0.1, 0.004, 0.4, 0.1))
+ag <- form_agreement(pa, fa)
+check(identical(ag$param, c("gamma", "delta", "gamma")) && identical(ag$primary, c("-", "0", "-")) && identical(ag$sensitivity, c("-", "+", "0")) &&
+        identical(ag$agrees, c(TRUE, FALSE, FALSE)), "agreement: the primary decision against the sign of the interval; the late gamma against the primary gamma")
+
 # ---- figures ----
 pf <- tempfile(fileext = ".pdf")
 sd2 <- stage_diffs(stage_frame(sim), stage_kinds)

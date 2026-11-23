@@ -43,10 +43,16 @@ drop_order <- c("use_ar", "use_slope", "use_pair", "use_int")
 # l_k is centred on the mean of log k over the model's stages: 4..43 by
 # default; data may carry its own centre in a column center (the model on
 # stages 2..43 of formal-plan.md 2.6).
-stage_covariate <- function(stage, center) log(stage) - center
+# Data may carry a column form: "linear" puts the stage number k itself in
+# place of log k (the sensitivity analysis of the functional form in
+# formal-plan.md 2.6, DR-111); its default centre is then the mean of k over
+# 4..43. The covariate of the random slope follows the same form.
+stage_covariate <- function(stage, center, form = "log") (if (form == "linear") stage else log(stage)) - center
 
 design <- function(d) {
-  l <- stage_covariate(d$stage, if ("center" %in% names(d)) d$center[1] else log_stage_mean)
+  form <- if ("form" %in% names(d)) d$form[1] else "log"
+  center <- if ("center" %in% names(d)) d$center[1] else if (form == "linear") mean(first_stage:last_stage) else log_stage_mean
+  l <- stage_covariate(d$stage, center, form)
   X <- cbind(
     intercept = 1, l = l, group = d$group, group_l = d$group * l,
     type_b = as.numeric(d$type == "b"), type_c = as.numeric(d$type == "c"),
@@ -129,7 +135,7 @@ fit_simplified <- function(d) {
 # center and milestones are those of the stage plan (stages.R); by default
 # those of stages 4..43, whatever stages are simulated.
 simulate_data <- function(n_pairs, beta, sv, su0, su1, rho, se, phi, cap = Inf, stages = first_stage:last_stage,
-                          center = log_stage_mean, milestones = get("milestones", envir = globalenv()), seed = 1) {
+                          center = log_stage_mean, milestones = get("milestones", envir = globalenv()), seed = 1, form = "log") {
   set.seed(seed)
   rows <- list()
   types <- sample(c("a", "b", "c"), n_pairs, replace = TRUE, prob = c(0.5, 0.26, 0.24))
@@ -142,7 +148,7 @@ simulate_data <- function(n_pairs, beta, sv, su0, su1, rho, se, phi, cap = Inf, 
       e[1] <- rnorm(1, 0, se)
       for (k in seq_along(stages)[-1]) e[k] <- phi * e[k - 1] + rnorm(1, 0, se * sqrt(1 - phi^2))
       d <- data.frame(pair = p, trial = tr, group = g, type = types[p], stage = stages, center = center,
-                      milestone = as.numeric(stages %in% milestones))
+                      milestone = as.numeric(stages %in% milestones), form = form)
       dm <- design(d)
       y <- drop(dm$X %*% beta) + v + u[1] + u[2] * dm$l + e
       cens <- integer(length(y))

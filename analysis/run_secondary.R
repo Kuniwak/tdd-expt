@@ -14,6 +14,12 @@
 #   secondary-models.tsv        the model on stages 2..n, tok_nocw, tok_nocr,
 #                               truncation at the caps, the person's time
 #   secondary-variation.tsv     the variation ratios and their p values
+#   secondary-form.tsv          the sensitivity analyses of the functional
+#                               form (DR-111): the model with k in place of
+#                               l_k and the model on stages 20..n, with pair
+#                               bootstrap intervals and no p values
+#   form-agreement.tsv          with primary=: whether they agree with the
+#                               primary results (DR-111)
 #   design-conditions.tsv       with primary=: the conditions of 4.2 in both
 #                               directions (condition 3 on the final ratio
 #                               tipped against the direction; DR-110, G72)
@@ -26,13 +32,13 @@
 #   stage_plan=<stage-plan.txt>   n and the milestones of the plan the trials ran
 #   caps=<TSV of cmd/caps -caps caps.json -table>        truncation sensitivity
 #   human=<h>:<TSV of cmd/caps -human-minutes h -table>,...  the person's time
-#   models=1 variation=1   0 skips the model fits (they take the longest)
+#   models=1 variation=1 form=1   0 skips the model fits (they take the longest)
 #   primary=<primary.tsv of run_primary.R>   the sentence of 4.2 (needs models=1)
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "secondary.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) stop("usage: run_secondary.R <cost.tsv> <out dir> [key=value ...]")
-opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1", models = "1", variation = "1")
+opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1", models = "1", variation = "1", form = "1")
 for (a in args[-(1:2)]) { kv <- strsplit(a, "=", fixed = TRUE)[[1]]; opt[[kv[1]]] <- paste(kv[-1], collapse = "=") }
 out <- args[2]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
@@ -77,5 +83,11 @@ if (opt$models == "1") {
 } else if (!is.null(opt$primary)) stop("primary= needs models=1 (condition 2 of 4.2 uses the model without cache reads)")
 if (opt$variation == "1") {
   write_tsv(do.call(rbind, lapply(c("tok", "time"), function(m) variation_table(tsv, m, n, B_perm = B_perm, seed = seed, plan = plan))), "secondary-variation.tsv")
+}
+if (opt$form == "1") {
+  fs <- form_sensitivity(tsv, plan, B_boot = B_boot, seed = seed)
+  write_tsv(fs, "secondary-form.tsv")
+  if (!is.null(opt$primary)) write_tsv(form_agreement(read.delim(opt$primary, colClasses = c(metric = "character", param = "character")), fs), "form-agreement.tsv")
+  cat("If the functional form analyses disagree with the primary results, report that the conclusion depends on the assumed functional form (formal-plan.md 2.6, DR-111).\n")
 }
 cat("The residual defect rate is compressed by the pass criterion; its difference is understated and is not a claim about quality (formal-plan.md 2.6).\n")

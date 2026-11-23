@@ -21,6 +21,9 @@
 #     the trial;
 #   the residual defect rate (DR-074);
 #   interventions and usage-limit stops;
+#   the sensitivity analyses of the functional form (DR-111): the model
+#     with k in place of l_k and the model on stages 20..n, with pair
+#     bootstrap intervals and no p values;
 #   the pair bootstrap standard errors of the effects (se_boot of
 #     primary_metric).
 #
@@ -364,6 +367,79 @@ secondary_models <- function(tsv, n = last_stage, caps = NULL, human = list(), B
   res <- do.call(rbind, out)
   rownames(res) <- NULL
   res
+}
+
+# ---- the functional form (DR-111) ----
+
+# The first stage of the late comparison (DR-111). The cuts of 3.4 drop
+# stages after the 28th only, so stage 20 is the same stage in every plan.
+late_first_stage <- 20
+
+# The two sensitivity analyses of the functional form of 2.1 (2.6, DR-111,
+# assumption G84), for the stage plan plan (stages.R):
+#   "linear k": the model of 2.1 with k - mean(k over 4..n) in place of l_k
+#     (the random slope too); gamma, delta per stage, and the ratios T / C
+#     at stages 4 and n, exp(gamma + delta (k - centre));
+#   "late 20..n": the model of 2.1 on stages 20..n, l_k centred on the mean
+#     of log k over 20..n; gamma, the ratio exp(gamma).
+# Both keep the censoring, AR(1), random effects, milestones (those of the
+# plan within the stages) and request types, and the simplification rule of
+# 2.1. Intervals are pair bootstrap percentile intervals as in 4.1, with the
+# seed of the primary intervals (seed + 1); no p values. ratio, ratio_lo,
+# ratio_hi are the exponentials (for delta, the factor per stage).
+# boot_failed counts the replicates that did not converge.
+form_sensitivity <- function(tsv, plan, metrics = c("tok", "time"), B_boot = 1000, seed = 1) {
+  one <- function(analysis, d, params, convert) {
+    e <- if (nrow(d) == 0) c(group = NA, group_l = NA) else estimate(d)[c("group", "group_l")]
+    boot <- NULL
+    if (!anyNA(e)) { set.seed(seed + 1); boot <- bootstrap(d, B_boot) }
+    est <- convert(matrix(e, 1))
+    ci <- if (is.null(boot)) matrix(NA_real_, 2, length(params)) else percentile_interval(convert(boot))
+    data.frame(analysis = analysis, param = params, estimate = drop(est), lo = ci[1, ], hi = ci[2, ],
+               ratio = exp(drop(est)), ratio_lo = exp(ci[1, ]), ratio_hi = exp(ci[2, ]),
+               pairs = length(unique(d$pair)), trials = length(unique(d$trial)),
+               boot_failed = if (is.null(boot)) NA_integer_ else sum(!complete.cases(boot)), stringsAsFactors = FALSE)
+  }
+  n <- plan$n
+  out <- list()
+  for (m in metrics) {
+    centre <- mean(plan$stages)
+    d <- primary_data(tsv, m, plan$stages, centre, plan$milestones, form = "linear")
+    lin <- one("linear k", d, c("gamma", "delta", "ratio at 4", sprintf("ratio at %d", n)),
+               function(b) cbind(b[, 1], b[, 2], b[, 1] + b[, 2] * (first_stage - centre), b[, 1] + b[, 2] * (n - centre)))
+    lin$center <- centre
+    late <- if (n >= late_first_stage) late_first_stage:n else integer()
+    d <- primary_data(tsv, m, late, if (length(late)) mean(log(late)) else NA_real_, plan$milestones)
+    lt <- one(sprintf("late %d..n", late_first_stage), d, "gamma", function(b) b[, 1, drop = FALSE])
+    lt$center <- if (length(late)) mean(log(late)) else NA_real_
+    r <- rbind(lin, lt)
+    r$metric <- m
+    out[[length(out) + 1]] <- r
+  }
+  res <- do.call(rbind, out)
+  rownames(res) <- NULL
+  res[, c("analysis", "metric", "param", "estimate", "lo", "hi", "ratio", "ratio_lo", "ratio_hi", "center", "pairs", "trials", "boot_failed")]
+}
+
+# Whether each analysis of form_sensitivity agrees with the primary result
+# (2.6, DR-111, G84). The primary conclusion is the sign of the estimate when
+# Holm rejects (4.1), otherwise "0"; the sensitivity conclusion the sign of
+# an interval without 0, otherwise "0". The linear model's gamma and delta
+# are set against the primary gamma and delta, the late comparison's gamma
+# against the primary gamma. When they differ, 2.6 reports that the
+# conclusion depends on the assumed functional form.
+form_agreement <- function(primary, fs) {
+  conclusion <- function(lo, hi) ifelse(is.na(lo) | is.na(hi), NA_character_, ifelse(lo > 0, "+", ifelse(hi < 0, "-", "0")))
+  rows <- fs[fs$param %in% c("gamma", "delta"), ]
+  out <- lapply(seq_len(nrow(rows)), function(i) {
+    r <- rows[i, ]
+    p <- primary[primary$metric == r$metric & primary$param == r$param, ]
+    pc <- if (nrow(p) != 1 || is.na(p$estimate)) NA_character_ else if (isTRUE(as.logical(p$rejected))) (if (p$estimate > 0) "+" else "-") else "0"
+    sc <- conclusion(r$lo, r$hi)
+    data.frame(analysis = r$analysis, metric = r$metric, param = r$param, primary = pc, sensitivity = sc,
+               agrees = if (is.na(pc) || is.na(sc)) NA else pc == sc, stringsAsFactors = FALSE)
+  })
+  do.call(rbind, out)
 }
 
 # ---- variation ----
