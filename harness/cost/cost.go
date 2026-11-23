@@ -175,9 +175,18 @@ func (c Caps) TimeCap(k int) time.Duration {
 	return time.Duration(stageFactor(k) * float64(c.ordinaryTimeCap(k)))
 }
 
+// ModeCapFactor is how many times the cap of the ordinary rule B^m_k is at
+// the stage of the modes (the owner's decision of 2026-11-23, DR-105): a
+// safety net while stage 42 sends several counterexamples at once, to be
+// reviewed with the stage-42 measurement.
+const ModeCapFactor = 3
+
 // stageFactor returns how many times the cap of the ordinary rule B^m_k is
-// at stage k.
-func stageFactor(int) float64 {
+// at stage k: ModeCapFactor at stage.Mode, 1 elsewhere.
+func stageFactor(k int) float64 {
+	if k == stage.Mode {
+		return ModeCapFactor
+	}
 	return 1
 }
 

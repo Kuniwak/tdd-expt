@@ -70,3 +70,51 @@ func TestCalibrate_shouldDoubleTheScaleUntilAtMostOneFifthIsTruncated(t *testing
 		})
 	}
 }
+
+func TestCaps_shouldTripleTheCapAtTheStageOfTheModes(t *testing.T) {
+	// setup: stages 41, 42 and 43 are milestones: B = 10 by the ordinary
+	// rule, scaled 2 to 20; stage 42 has three times that (DR-105).
+	scaled := flat
+	scaled.Scale = 2
+	testCases := map[string]struct {
+		k        int
+		wantTok  float64
+		wantTime time.Duration
+	}{
+		"stage 41": {k: 41, wantTok: 20, wantTime: 20 * time.Second},
+		"stage 42": {k: 42, wantTok: 60, wantTime: 60 * time.Second},
+		"stage 43": {k: 43, wantTok: 20, wantTime: 20 * time.Second},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			tok, tim := scaled.TokCap(tc.k), scaled.TimeCap(tc.k)
+
+			// assert
+			if tok != tc.wantTok || tim != tc.wantTime {
+				t.Errorf("want %v and %v, got %v and %v", tc.wantTok, tc.wantTime, tok, tim)
+			}
+			if scaled.Reached(tc.k, cost.Cost{Tok: tc.wantTok - 0.1, Time: tc.wantTime - time.Millisecond}) ||
+				!scaled.Reached(tc.k, cost.Cost{Tok: tc.wantTok}) || !scaled.Reached(tc.k, cost.Cost{Time: tc.wantTime}) {
+				t.Errorf("want the trial truncated at %v or %v", tc.wantTok, tc.wantTime)
+			}
+		})
+	}
+}
+
+func TestCalibrate_shouldPredictTruncationsWithTheCapsOfTheOrdinaryRule(t *testing.T) {
+	// setup: two of five calibration trials spent 15 at stage 42, above
+	// the ordinary cap of a milestone (10) and below three times it (30).
+	trials := []map[int]cost.Cost{trialAt(42, 15), trialAt(42, 15), trialAt(42, 1), trialAt(42, 1), trialAt(42, 1)}
+
+	// execute
+	rate := cost.TruncationRate(flat, trials)
+	got := cost.Calibrate(flat, trials)
+
+	// assert: the calibration counts them truncated and doubles the scale
+	// as the ordinary rule does; the tripled cap applies afterwards.
+	if rate != 0.4 || got.Scale != 2 {
+		t.Errorf("want a rate of 0.4 and scale 2, got %v and %v", rate, got.Scale)
+	}
+}
