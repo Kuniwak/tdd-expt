@@ -476,3 +476,22 @@ compliance は初回から 80% を超えた。今回変えた `Decide` と足し
 生き残りは前の記録と同じ行にある（`delta.go:76` の 0.2 − ε の境界 2 件、`delta.go:115` の 0.1 + ε の境界、`record.go:125`、`refactor.go:51`、`verify.go`）。`Undecidable` を除いたので行の番号がずれた。
 cmd/delta は、今回足した `report` の `undefined` の出し分けと注記の変異をすべて殺した。覆わない 4 件は `main` と記録の読み出しである。
 `analysis/secondary.R` と `run_secondary.R` の変更（`payback_ratio`、`design_conditions`、`design_statement`、`primary=`）は gremlins の対象外で、`check_secondary.R`（手で作った打ち切りの組、両方の向きの文と書かない場合、合成データで `run_secondary.R` を `primary=` 付きで動かすこと）とほかの `check_*.R` で確かめた。
+
+## 2 回目の独立した監査の対応の後の測り直し（2026-11-23、G82、G83）
+
+probe のエラーと `cmd/classify` の盲検化、`cmd/paircount` の 7 日間の枠の使用量の読み方、`cmd/delta` の `gate.json`、`cmd/paircount` の開始日の固定と警告と `-deadline-test`、`compliance` の `GateFile` と `GateRecord` の後に、これまでと同じ方法（`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ順に）で測った。測った版は 7fded6a である（その後のコミット cb4db1a はコードのコメントだけを変えた）。強さは殺した ÷（殺した + 生き残った）で、時間切れは殺したに数えず括弧に書く。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| compliance | 261（時間切れ 6） | 15 | 91 | 94.57% | 合格 |
+| cmd/delta | 11 | 0 | 6 | 100% | 対象外 |
+| cmd/paircount | 61 | 0 | 45 | 100% | 対象外 |
+| cmd/runtrial | 91 | 0 | 86 | 100% | 対象外 |
+| cmd/classify | 0 | 0 | 0 | 変異なし | 対象外 |
+
+compliance に足したのは定数と型だけで、変異の対象はない。生き残りは前の記録と同じ行（`delta.go:76`、`:115`、`record.go:125`、`refactor.go:51`、`verify.go`）にある。
+cmd/delta は、足した `recordDecision`（最終の判定だけを書く、最初の日付を残す、壊れた記録で止まる）の変異をすべて殺した。覆わない 6 件は `main` と記録の読み出しである。
+cmd/paircount は、足した `startFromGate`、`deviations`、`sameValue`、`noCaps`、`fitsTenPairs`、`mainStartAfterRemaking` と、`sevenDayUse` の変えた部分の変異をすべて殺した。覆わない変異は、これまでと同じく `main` の中（引数の扱い、出力の組み立て、`-deadline-test` の分かれ道）で、合成の記録と較正の記録で `cmd/paircount` を動かして確かめた。
+cmd/runtrial は、抜き出した `checkBaseline` と `withoutPath` の変異をすべて殺した。覆わないのは、コンテナと Claude Code を使う `probe` の本体である。
+cmd/classify の `report` には、gremlins が変異を作る演算子（比較、算術、否定）がない。記録のパスと基準の名前の置き換えは、`TestReport_*` の 5 つの場合で確かめた。
+`scripts/pilot-b.sh` と `scripts/measure42-starts.py` は gremlins の対象外で、偽の `runtrial` と合成の記録で動かすテスト（`TestPilotBScript_*`、`TestMeasure42Starts_*`）で確かめた。
