@@ -2,17 +2,28 @@ package scorer
 
 import "github.com/Kuniwak/tdd-expt/harness/protocol"
 
-// Recheck calls parse on the counterexample returned after the previous turn
-// at the same stage and returns the result to send again if it is still
-// wrong, or a pass when it is fixed or has no input (DR-096: a person first
-// checks whether what they reported was fixed). A rechecked input that now
-// times out or makes parse uncallable is reported as such.
+// Recheck calls parse on the counterexamples returned after the previous
+// turn at the same stage, in order, and returns those still wrong to send
+// again, or a pass when all are fixed or they have no input (DR-096: a
+// person first checks whether what they reported was fixed). A rechecked
+// input that now times out or makes parse uncallable ends the recheck and is
+// sent alone, as it ends a scoring (formal-plan.md 1.6).
 func Recheck(prev protocol.Result, call Call) (protocol.Result, error) {
-	ce, err := recheckOne(prev.Counterexample, call)
-	if err != nil || ce == nil {
-		return protocol.Result{}, err
+	var again []protocol.Counterexample
+	for _, p := range prev.Counterexamples() {
+		ce, err := recheckOne(&p, call)
+		if err != nil {
+			return protocol.Result{}, err
+		}
+		if ce == nil {
+			continue
+		}
+		if ce.Outcome == protocol.Timeout || ce.Outcome == protocol.Uncallable {
+			return protocol.Result{Counterexample: ce}, nil
+		}
+		again = append(again, *ce)
 	}
-	return protocol.Result{Counterexample: ce}, nil
+	return protocol.Several(again), nil
 }
 
 // recheckOne rechecks one counterexample: it returns the counterexample to

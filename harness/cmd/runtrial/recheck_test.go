@@ -19,7 +19,7 @@ func TestRecheck_shouldSendAnUnfixedCounterexampleAgainAtTheSameStageOnly(t *tes
 	r.remember(7, protocol.Result{Counterexample: ce})
 
 	// execute and assert
-	if got, _ := r.recheck(7, rejectsAll); got.Counterexample != ce {
+	if got, _ := r.recheck(7, rejectsAll); got.Counterexample == nil || *got.Counterexample != *ce {
 		t.Errorf("same stage: want the counterexample again, got %+v", got)
 	}
 	if got, _ := r.recheck(8, rejectsAll); got.Counterexample != nil {
