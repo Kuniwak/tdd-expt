@@ -446,3 +446,24 @@ func TestWriteResends_shouldWriteATSVWithOneLinePerKind(t *testing.T) {
 		t.Errorf("got %q, %v", b.String(), err)
 	}
 }
+
+func TestRows_shouldCensorAStageTruncatedWhileResendingAtItsRecordedCost(t *testing.T) {
+	// setup: stage 2 was truncated when its time cost of a minute and the
+	// lost time of the turns that ended with an error reached the time cap;
+	// the lost time is not a cost (DR-114, addendum)
+	s := trial.Summary{Outcome: trial.TruncatedAt, Stage: 2, TruncatedAtError: true, ErrorTime: 8 * time.Hour,
+		PerStage: map[int]cost.Cost{1: {Tok: 1, Time: time.Second}, 2: {Tok: 2, Time: time.Minute}}}
+
+	// execute
+	rows := dataset.Rows("7", "a", "T", s)
+
+	// assert: the stage's cost is the recorded value, a lower bound
+	for _, r := range rows {
+		if r.Stage == 2 && r.Metric == "time" && (!r.Cens || r.Cost != 60) {
+			t.Errorf("want stage 2 censored at 60 seconds, got %+v", r)
+		}
+		if r.Stage == 1 && r.Cens {
+			t.Errorf("want stage 1 not censored, got %+v", r)
+		}
+	}
+}
