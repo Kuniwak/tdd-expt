@@ -117,3 +117,18 @@ func (g Gate) LimitNote() string {
 	}
 	return fmt.Sprintf("unjudgeable share %.0f%% is over 10%% (DR-091): the decision stands on the judged trials; report the share as a limitation", 100*g.UnjudgeableShare())
 }
+
+// GateFile is the file of a runs directory of the pilot that records the
+// pilot's final decision and its date (GateRecord). cmd/delta writes it
+// once; cmd/paircount takes the main experiment's start, the day after the
+// date, from it (DR-110 addendum 1).
+const GateFile = "gate.json"
+
+// GateRecord is the content of GateFile.
+type GateRecord struct {
+	// Date is the local date of the decision, YYYY-MM-DD.
+	Date     string   `json:"date"`
+	Decision Decision `json:"decision"`
+	// Pairs is the number of pairs the decision was made on: 5 or 10.
+	Pairs int `json:"pairs"`
+}

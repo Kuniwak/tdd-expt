@@ -1,7 +1,9 @@
 // Command delta computes the pilot's TDD rates and deltas from the
 // compliance.json of the first five (or, with -extended, ten) accepted pairs
 // by pair number (formal-plan.md 2.5, DR-097, DR-099, assumption G33)
-// and prints the decision. It reads only compliance, not costs.
+// and prints the decision. It reads only compliance, not costs. A final
+// decision is recorded once, with its date, in the runs directory's gate.json
+// (DR-110 addendum 1).
 // Usage: delta [-extended] <runs dir>
 package main
 
@@ -12,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
@@ -44,7 +47,48 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	report(os.Stdout, compliance.ComputeGate(trials), *extended)
+	gate := compliance.ComputeGate(trials)
+	report(os.Stdout, gate, *extended)
+	note, err := recordDecision(runs, gate.Decide(*extended), *extended, time.Now())
+	if err != nil {
+		fail(err)
+	}
+	if note != "" {
+		fmt.Println("note:", note)
+	}
+}
+
+// recordDecision writes a final decision (to proceed or not) and its date to
+// the runs directory's compliance.GateFile, unless one is there already: the
+// first date is kept, so that running the command again later does not move
+// the start of the main experiment, the day after it (DR-110 addendum 1).
+// An extension to ten pairs is not recorded. It returns a note for the
+// output, empty for an extension.
+func recordDecision(runs string, d compliance.Decision, extended bool, now time.Time) (string, error) {
+	if d == compliance.Extend {
+		return "", nil
+	}
+	path := filepath.Join(runs, compliance.GateFile)
+	if b, err := os.ReadFile(path); err == nil {
+		var r compliance.GateRecord
+		if err := json.Unmarshal(b, &r); err != nil {
+			return "", fmt.Errorf("%s: %w", compliance.GateFile, err)
+		}
+		return fmt.Sprintf("the decision of %s in %s is kept (%s)", r.Date, compliance.GateFile, r.Decision), nil
+	}
+	pairs := 5
+	if extended {
+		pairs = 10
+	}
+	r := compliance.GateRecord{Date: now.Format("2006-01-02"), Decision: d, Pairs: pairs}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("recorded the decision of %s in %s", r.Date, compliance.GateFile), nil
 }
 
 // report prints the rates, the deltas, the unjudgeable share, its notes and

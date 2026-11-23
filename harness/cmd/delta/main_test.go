@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
@@ -90,5 +91,65 @@ func TestReport_shouldShowTheRatesWhenBothPhisAreDefined(t *testing.T) {
 	got := out.String()
 	if !strings.Contains(got, "rho+: phi_T 1.00, phi_C 0.00, Delta 1.00\n") || strings.Contains(got, "undefined") {
 		t.Errorf("got\n%s", got)
+	}
+}
+
+func TestRecordDecision_shouldWriteTheDateOfAFinalDecisionOnce(t *testing.T) {
+	// setup
+	runs := t.TempDir()
+	day1 := time.Date(2026, 12, 1, 23, 0, 0, 0, time.Local)
+	day2 := day1.Add(48 * time.Hour)
+
+	// execute: the decision, then the same command again two days later
+	note1, err1 := recordDecision(runs, compliance.Proceed, true, day1)
+	note2, err2 := recordDecision(runs, compliance.Proceed, true, day2)
+
+	// assert: the first date is kept, so that the start of the main
+	// experiment, the day after it, cannot be chosen (DR-110 addendum 1)
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	b, err := os.ReadFile(filepath.Join(runs, compliance.GateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"date":"2026-12-01","decision":"proceed to the main experiment","pairs":10}` + "\n"
+	if string(b) != want {
+		t.Errorf("want %s, got %s", want, b)
+	}
+	if !strings.Contains(note1, "2026-12-01") || !strings.Contains(note2, "kept") || !strings.Contains(note2, "2026-12-01") {
+		t.Errorf("want notes of the recorded date, got %q and %q", note1, note2)
+	}
+}
+
+func TestRecordDecision_shouldNotRecordAnExtension(t *testing.T) {
+	runs := t.TempDir()
+	note, err := recordDecision(runs, compliance.Extend, false, time.Now())
+	if err != nil || note != "" {
+		t.Errorf("want nothing for an extension, got %q, %v", note, err)
+	}
+	if _, err := os.Stat(filepath.Join(runs, compliance.GateFile)); !os.IsNotExist(err) {
+		t.Errorf("want no %s after an extension, got %v", compliance.GateFile, err)
+	}
+}
+
+func TestRecordDecision_shouldRecordAStopWithFivePairs(t *testing.T) {
+	runs := t.TempDir()
+	if _, err := recordDecision(runs, compliance.Stop, false, time.Date(2026, 12, 2, 1, 0, 0, 0, time.Local)); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(runs, compliance.GateFile))
+	if want := `{"date":"2026-12-02","decision":"do not proceed","pairs":5}` + "\n"; string(b) != want {
+		t.Errorf("want %s, got %s", want, b)
+	}
+}
+
+func TestRecordDecision_shouldFailOnAMalformedRecord(t *testing.T) {
+	runs := t.TempDir()
+	if err := os.WriteFile(filepath.Join(runs, compliance.GateFile), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recordDecision(runs, compliance.Proceed, false, time.Now()); err == nil {
+		t.Error("want an error for a malformed record")
 	}
 }
