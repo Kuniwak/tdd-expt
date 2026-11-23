@@ -472,3 +472,28 @@ func TestRunLimited_shouldNotExtendTheRetryBudgetByTheTimeOfTheHooks(t *testing.
 		t.Errorf("want a turn stopped after half a second of retries, got %+v", got)
 	}
 }
+
+func TestRunLimited_shouldCountTheTimeOfReadingTheHooksTowardTheTimeLimit(t *testing.T) {
+	// setup: reading the hooks' time takes half a second, and the hooks
+	// took 2 seconds
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+	spec.Hooks = func() time.Duration {
+		time.Sleep(500 * time.Millisecond)
+		return 2 * time.Second
+	}
+
+	// execute
+	got, err := spec.RunLimited("", "hang", 500*time.Millisecond, 30, 0)
+
+	// assert: the limit, half a second, is extended by the 2 seconds of
+	// the hooks, and the reads count toward it, so the turn is stopped 3
+	// seconds after the start; it then takes the kill grace of a second to
+	// exit. Without counting the reads, it would be stopped at 4 seconds.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stopped || got.Wall < 3800*time.Millisecond || got.Wall >= 4600*time.Millisecond {
+		t.Errorf("want a turn stopped 3 seconds after the start, got %+v", got)
+	}
+}
