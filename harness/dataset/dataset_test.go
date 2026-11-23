@@ -361,3 +361,67 @@ func TestWriteUnrecovered_shouldWriteATSVWithOneLinePerKind(t *testing.T) {
 		t.Errorf("got %q, %v", b.String(), err)
 	}
 }
+
+func TestLoad_shouldTakeTheGroupsOfTheNewLayoutFromTheGroupsFile(t *testing.T) {
+	// setup: records with random names (DR-109); the T trial passed stage 2
+	runs := t.TempDir()
+	write := func(p, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(runs, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(runs, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("done.txt", "3 b attempt1\n")
+	write("pair3/attempt1/groups.tsv", "0a1b2c3d4e5f\tC\nf0e1d2c3b4a5\tT\n")
+	for id, stage := range map[string]string{"f0e1d2c3b4a5": "2", "0a1b2c3d4e5f": "1"} {
+		write("pair3/attempt1/"+id+"/summary.json", `{"summary":{"Outcome":0,"Stage":`+stage+`,"PerStage":{"1":{"Tok":4,"Time":1000000000}}},"error":""}`)
+		write("pair3/attempt1/"+id+"/turns.jsonl", "")
+	}
+
+	// execute
+	rows, err := dataset.Load(runs)
+
+	// assert
+	if err != nil || len(rows) != 16 {
+		t.Fatalf("want 16 rows, got %d, %v", len(rows), err)
+	}
+	for _, r := range rows {
+		if r.Trial == "3-T" && (r.Group != 1 || r.Reached != 2) || r.Trial == "3-C" && (r.Group != 0 || r.Reached != 1) {
+			t.Errorf("unexpected row %+v", r)
+		}
+	}
+}
+
+func TestUnrecovered_shouldReadTheGroupsOfTheNewLayout(t *testing.T) {
+	// setup: an attempt of each layout
+	runs := t.TempDir()
+	write := func(p, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(runs, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(runs, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fault := `{"error":"trial: turn at stage 3 ended without completing 4 times in a row (api_error: overloaded)"}`
+	write("pair1/attempt1/T/summary.json", fault)
+	write("pair1/attempt1/C/summary.json", `{"error":""}`)
+	write("pair2/attempt1/groups.tsv", "0a1b2c3d4e5f\tC\nf0e1d2c3b4a5\tT\n")
+	write("pair2/attempt1/0a1b2c3d4e5f/summary.json", fault)
+	write("pair2/attempt1/f0e1d2c3b4a5/summary.json", fault)
+	// an attempt stopped before either trial wrote its summary
+	write("pair3/attempt1/groups.tsv", "0a1b2c3d4e5f\tC\nf0e1d2c3b4a5\tT\n")
+
+	// execute
+	got, err := dataset.Unrecovered(runs, false)
+
+	// assert
+	want := []dataset.UnrecoveredCount{{Kind: "api_error: overloaded", Group: "C", Count: 1}, {Kind: "api_error: overloaded", Group: "T", Count: 2}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("want %+v, got %+v, %v", want, got, err)
+	}
+}

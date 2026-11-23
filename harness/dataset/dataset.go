@@ -7,6 +7,7 @@ package dataset
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -351,14 +352,28 @@ type UnrecoveredCount struct {
 // sums the groups (the pilot, whose groups are not looked at). Sorted by
 // kind, then group.
 func Unrecovered(runs string, pooled bool) ([]UnrecoveredCount, error) {
-	paths, err := filepath.Glob(filepath.Join(runs, "pair*", "attempt*", "[TC]", "summary.json"))
+	attempts, err := filepath.Glob(filepath.Join(runs, "pair*", "attempt*"))
 	if err != nil {
 		return nil, err
 	}
+	var trials []layout.Trial
+	for _, a := range attempts {
+		if fi, err := os.Stat(a); err != nil || !fi.IsDir() {
+			continue
+		}
+		ts, err := layout.Groups(a)
+		if err != nil {
+			return nil, err
+		}
+		trials = append(trials, ts...)
+	}
 	counts := map[[2]string]int{}
-	for _, p := range paths {
-		rec := filepath.Dir(p)
-		b, err := os.ReadFile(p)
+	for _, t := range trials {
+		rec := t.Dir
+		b, err := os.ReadFile(filepath.Join(rec, "summary.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, blind.Error(rec, err)
 		}
@@ -372,7 +387,7 @@ func Unrecovered(runs string, pooled bool) ([]UnrecoveredCount, error) {
 		if !ok {
 			continue
 		}
-		group := filepath.Base(rec)
+		group := t.Group
 		if pooled {
 			group = "both"
 		}

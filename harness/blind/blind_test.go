@@ -12,11 +12,13 @@ import (
 
 func TestLabel_shouldNameARecordByPairAndAttemptOnly(t *testing.T) {
 	cases := map[string]string{
-		"runs/pilot/pair12/attempt2/T":  "pair 12 attempt2",
-		"runs/pilot/pair12/attempt2/C/": "pair 12 attempt2",
-		"/abs/pair3/attempt1/C":         "pair 3 attempt1",
-		"somewhere/else":                "a record",
-		"runs/pair1/attempt1/X":         "a record",
+		"runs/pilot/pair12/attempt2/T":     "pair 12 attempt2",
+		"runs/pilot/pair12/attempt2/C/":    "pair 12 attempt2",
+		"/abs/pair3/attempt1/C":            "pair 3 attempt1",
+		"somewhere/else":                   "a record",
+		"runs/pair1/attempt1/X":            "a record",
+		"runs/pair4/attempt1/0a1b2c3d4e5f": "pair 4 attempt1",
+		"runs/pair4/attempt1/0a1b2c3d4e5":  "a record",
 	}
 	for rec, want := range cases {
 		if got := blind.Label(rec); got != want {
