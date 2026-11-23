@@ -118,3 +118,23 @@ func TestCalibrate_shouldPredictTruncationsWithTheCapsOfTheOrdinaryRule(t *testi
 		t.Errorf("want a rate of 0.4 and scale 2, got %v and %v", rate, got.Scale)
 	}
 }
+
+func TestTruncationRate_shouldCountACostAtTheOrdinaryCapAsTruncated(t *testing.T) {
+	// setup: at stage 42 the ordinary cap of a milestone is 10 dollars and
+	// 10 seconds; one trial reaches it in dollars, one in seconds, one in
+	// neither.
+	trials := []map[int]cost.Cost{
+		{42: {Tok: 10, Time: time.Second}},
+		{42: {Tok: 1, Time: 10 * time.Second}},
+		{42: {Tok: 9.9, Time: 9 * time.Second}},
+		{42: {Tok: 1, Time: time.Second}},
+	}
+
+	// execute
+	got := cost.TruncationRate(flat, trials)
+
+	// assert: reaching the cap truncates, as in Caps.Reached.
+	if got != 0.5 {
+		t.Errorf("want 0.5, got %v", got)
+	}
+}
