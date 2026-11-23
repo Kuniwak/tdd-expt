@@ -20,8 +20,10 @@ import (
 // (see reading), and drops no reading, so every use set of a tree in the
 // language that prints to x is found (unions are built from two operands,
 // see kind). The search has no bound on the trees it keeps; their number per
-// span is bounded by the readings, and the time grows about as the cube of
-// the number of separators in the longest list or union.
+// span is bounded by the readings. It skips the spans that cannot hold a
+// tree by their brackets, commas, and separators (see topLevel), so that the
+// largest unions of appendix C (thousands of operands) take well under a
+// second.
 func Recognize(x string) ([]requirement.Element, bool) {
 	var uses [][]requirement.Element
 	for _, s := range []Style{Compact, Spaced} {
@@ -98,6 +100,12 @@ type recognizer struct {
 	spans map[*Node]span
 	known map[nodeRole]bool
 	check checker
+	// next holds, for each position, the next comma, separator of a union,
+	// arrow, and "<" at the same bracket depth (see topLevel).
+	next []topLevel
+	// depth is the bracket depth before each position, and fall the first
+	// position after it where the depth is lower.
+	depth, fall []int
 }
 
 type nodeRole struct {
@@ -109,7 +117,110 @@ func newRecognizer(x string, s Style) *recognizer {
 	p := &recognizer{x: x, style: s, memo: map[span][]*Node{}, lists: map[listKey][]*listEntry{},
 		uses: map[*Node]uint64{}, spans: map[*Node]span{}, known: map[nodeRole]bool{}}
 	p.check = checker{in: p.inRole, modulePathEnd: p.modulePathEnd}
+	p.depth, p.next = scanTopLevel(x)
+	p.fall = make([]int, len(x)+1)
+	var stack []int // positions whose fall is not found yet
+	for q := 0; q <= len(x); q++ {
+		for len(stack) > 0 && p.depth[stack[len(stack)-1]] > p.depth[q] {
+			p.fall[stack[len(stack)-1]] = q
+			stack = stack[:len(stack)-1]
+		}
+		stack = append(stack, q)
+	}
+	for _, q := range stack {
+		p.fall[q] = len(x) + 1
+	}
 	return p
+}
+
+// balanced reports whether the brackets of x[i:j] are balanced, as in the
+// string of every tree.
+func (p *recognizer) balanced(i, j int) bool {
+	return p.depth[i] == p.depth[j] && p.fall[i] > j
+}
+
+// topLevel holds the positions, from some position i on, of the first
+// comma, separator, arrow, and "<" at the bracket depth of i before the
+// depth falls below it; -1 if there is none. The depth counts "(", "{", and
+// "[" only: a ">" may close an application or end the arrow "=>", and "a=>"
+// is also the optional "a=" before a closing ">". A separator is a "|", or a
+// "/" that does not continue a module path; an arrow is a "=>" or a ":" after
+// a ")" (of a function with a return type).
+//
+// They let the search skip spans that hold no tree without parsing them, as
+// long as no "<" comes first (which may open an application that holds
+// them). A tree prints its commas inside brackets, so no tree of x[i:j] has a
+// comma at the depth of i. A tree of a kind other than a union with a
+// separator at the depth of i must have it in the return type of an arrow
+// function or a function (through prefix modifiers: a postfix modifier, an
+// array, a member access, or a name cannot hold a union without brackets,
+// see modifierOperandOK), so an arrow comes first. Brackets, separators, and
+// arrows inside quoted texts do not occur in the language.
+type topLevel struct{ comma, sep, arrow, angle int }
+
+// before reports whether the position a (-1 for none) comes before b.
+func before(a, b int) bool { return a >= 0 && a < b }
+
+// commaFree reports whether x[i:j] may hold a tree as far as commas tell.
+func (p *recognizer) commaFree(i, j int) bool {
+	n := p.next[i]
+	return !before(n.comma, j) || before(n.angle, n.comma)
+}
+
+// sepFree reports whether x[i:j] may hold a tree with no separator at its
+// depth, or with one in a return type when arrows count.
+func (p *recognizer) sepFree(i, j int, arrows bool) bool {
+	n := p.next[i]
+	return !before(n.sep, j) || before(n.angle, n.sep) || arrows && before(n.arrow, n.sep)
+}
+
+func scanTopLevel(x string) ([]int, []topLevel) {
+	depth := make([]int, len(x)+1)
+	for q := 0; q < len(x); q++ {
+		depth[q+1] = depth[q]
+		switch x[q] {
+		case '(', '{', '[':
+			depth[q+1]++
+		case ')', '}', ']':
+			depth[q+1]--
+		}
+	}
+	// runStart[q] is where the run of path characters ending at q starts.
+	runStart := make([]int, len(x)+1)
+	for q := 1; q <= len(x); q++ {
+		runStart[q] = q
+		if isPathChar(x[q-1]) {
+			runStart[q] = runStart[q-1]
+		}
+	}
+	next := make([]topLevel, len(x)+1)
+	type entry struct {
+		depth int
+		at    topLevel
+	}
+	stack := []entry{{depth[len(x)], topLevel{-1, -1, -1, -1}}}
+	next[len(x)] = stack[0].at
+	for q := len(x) - 1; q >= 0; q-- {
+		for len(stack) > 0 && stack[len(stack)-1].depth > depth[q] {
+			stack = stack[:len(stack)-1]
+		}
+		if len(stack) == 0 || stack[len(stack)-1].depth != depth[q] {
+			stack = append(stack, entry{depth[q], topLevel{-1, -1, -1, -1}})
+		}
+		top := &stack[len(stack)-1].at
+		switch {
+		case x[q] == ',':
+			top.comma = q
+		case x[q] == '<':
+			top.angle = q
+		case x[q] == '|' || x[q] == '/' && !strings.HasSuffix(x[:runStart[q]], "module:"):
+			top.sep = q
+		case x[q] == '=' && q+1 < len(x) && x[q+1] == '>' || x[q] == ':' && q > 0 && x[q-1] == ')':
+			top.arrow = q
+		}
+		next[q] = *top
+	}
+	return depth, next
 }
 
 func (p *recognizer) inRole(n *Node, r role) bool {
@@ -168,10 +279,16 @@ func (p *recognizer) parse(r role, i, j int) []*Node {
 // atoms returns one well-formed tree of a kind other than a union for x[i:j]
 // per reading: the first operands of a union (see kind).
 func (p *recognizer) atoms(i, j int) []*Node {
+	if !p.sepFree(i, j, true) {
+		return nil
+	}
 	return p.trees(span{typeRole, i, j, true})
 }
 
 func (p *recognizer) trees(key span) []*Node {
+	if !p.commaFree(key.i, key.j) || !p.balanced(key.i, key.j) {
+		return nil
+	}
 	if v, ok := p.memo[key]; ok {
 		return v
 	}
@@ -208,16 +325,37 @@ func (p *recognizer) trees(key span) []*Node {
 // occurrences returns the positions in [i, j) where tok starts.
 func (p *recognizer) occurrences(tok string, i, j int) []int {
 	var at []int
-	for m := i; m+len(tok) <= j; m++ {
-		if p.x[m:m+len(tok)] == tok {
-			at = append(at, m)
+	for m := i; m < j; {
+		k := strings.Index(p.x[m:j], tok)
+		if k < 0 {
+			break
 		}
+		at = append(at, m+k)
+		m += k + 1
 	}
 	return at
 }
 
 func (p *recognizer) has(i int, tok string) bool {
 	return i >= 0 && i+len(tok) <= len(p.x) && p.x[i:i+len(tok)] == tok
+}
+
+// separators returns where the first operand of a union in x[i:j] may end:
+// at sep, with no separator at the depth of i before it (see kind). Unless
+// a "<" comes first, that is only the first separator at that depth.
+func (p *recognizer) separators(i, j int, sep string) []int {
+	n := p.next[i]
+	if n.sep < 0 {
+		return nil
+	}
+	if before(n.angle, n.sep) {
+		return p.occurrences(sep, i+1, j)
+	}
+	m := n.sep - strings.Index(sep, strings.TrimSpace(sep)) // " | " starts before its "|"
+	if m <= i || m+len(sep) > j || !p.has(m, sep) {
+		return nil
+	}
+	return []int{m}
 }
 
 // list parses x[i:j] as at least least (0 or 1) elements of role r
@@ -375,13 +513,24 @@ func (p *recognizer) kind(k Kind, r role, i, j int) []*Node {
 		// Its reading may differ only in the kind of union, which no parent
 		// tells apart. So the search builds unions of two operands, the
 		// first of which is not a union; the second may be any tree.
+		//
+		// Nor does the first operand hold a separator at its depth. Such an
+		// operand is an arrow function or a function with a return type
+		// (behind prefix modifiers, see topLevel) whose return type holds
+		// the separator; the union of the same function returning only the
+		// first operand of that return type, and of the union of the rest,
+		// prints alike, uses the same elements, and is in the language with
+		// a reading that differs only in the kind of union.
 		sep := "/"
 		if k == Union {
 			sep = s.around("|")
 		}
-		for _, m := range p.occurrences(sep, i+1, j) {
+		for _, m := range p.separators(i, j, sep) {
 			if k == SlashUnion && endsWithModulePath(p.text(i, m)) {
 				continue
+			}
+			if !p.sepFree(i, m, false) {
+				continue // see above
 			}
 			for _, a := range p.atoms(i, m) {
 				for _, b := range p.parse(typeRole, m+len(sep), j) {

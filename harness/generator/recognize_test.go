@@ -63,6 +63,17 @@ func TestRecognize(t *testing.T) {
 		"module path then slash operands": {input: "module:a/a/a?/a/a", ok: true, use: []requirement.Element{1, 15, 21, 31}},
 		"generated long slash union 1":    {input: "module:f3FX7pq2/iQZtaS7Q/x0MYP!/event:event/event:y15aeijm", ok: true, use: []requirement.Element{15, 17, 22, 31}},
 		"generated long slash union 2":    {input: "?/module:event/N.event:Gc/external:nNlREi/module:HkC3/kZ8t6k/v8", ok: true, use: []requirement.Element{2, 15, 16, 17, 28, 31}},
+		// The search skips spans by brackets, commas, and separators at
+		// their depth; "<" and the ">" of "=>" are no brackets for it.
+		"union inside an application":  {input: "A<a|b>|c", ok: true, use: []requirement.Element{1, 3, 20}},
+		"arrow inside an application":  {input: "A<()=>a|b>", ok: true, use: []requirement.Element{1, 3, 20, 34}},
+		"optional before a closing >":  {input: "A<(a)=>", ok: true, use: []requirement.Element{1, 4, 12, 20}},
+		"arrow returning a union":      {input: "?()=>a|b", ok: true, use: []requirement.Element{1, 3, 9, 34}},
+		"return type with a slash":     {input: "function():a/b", ok: true, use: []requirement.Element{1, 23, 24, 31}},
+		"slash union inside dot apply": {input: "A.<a/b, c>/d", ok: true, use: []requirement.Element{1, 5, 31}},
+		"parameters before a union":    {input: "(a: b, c: d) => e | f", ok: true, use: []requirement.Element{1, 3, 34}},
+		"comma outside brackets":       {input: "a,b", ok: false},
+		"unbalanced parenthesis":       {input: "(a|b", ok: false},
 	}
 
 	for name, tc := range testCases {
