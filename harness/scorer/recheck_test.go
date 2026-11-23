@@ -29,12 +29,13 @@ func TestRecheck(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			// execute
-			got, err := scorer.Recheck(tc.prev, impl(func(string) scorer.Outcome { return tc.got }))
+			r, err := scorer.Recheck(protocol.Result{Counterexample: tc.prev}, impl(func(string) scorer.Outcome { return tc.got }))
 
 			// assert
 			if err != nil {
 				t.Fatal(err)
 			}
+			got := r.Counterexample
 			if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
 				t.Errorf("want %+v, got %+v", tc.want, got)
 			}
@@ -49,10 +50,10 @@ func TestRecheck_shouldNotRecheckAnUncallableImplementation(t *testing.T) {
 	called := false
 
 	// execute
-	got, err := scorer.Recheck(prev, func(string, requirement.Mode) (scorer.Result, error) { called = true; return scorer.Result{}, nil })
+	got, err := scorer.Recheck(protocol.Result{Counterexample: prev}, func(string, requirement.Mode) (scorer.Result, error) { called = true; return scorer.Result{}, nil })
 
 	// assert
-	if err != nil || got != nil || called {
+	if err != nil || got.Counterexample != nil || called {
 		t.Errorf("want no recheck, got %+v, called %v", got, called)
 	}
 }

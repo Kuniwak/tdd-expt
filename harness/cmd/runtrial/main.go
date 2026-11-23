@@ -413,8 +413,8 @@ func (r *run) score(tr *env.Trial, asks oracle.Asks, k int, scope protocol.Scope
 	if err != nil {
 		return protocol.Result{}, err
 	}
-	if again != nil {
-		result := protocol.Result{Counterexample: again}
+	if again.Counterexample != nil {
+		result := again
 		r.remember(k, result)
 		return result, writeJSONFile(filepath.Join(dir, "score.json"), map[string]any{"recheck": true, "result": result})
 	}
@@ -574,11 +574,11 @@ func (r *run) runLimit() time.Duration {
 
 // recheck returns the counterexample to send again (DR-096): the one sent
 // after the previous turn, if it was at the same stage and is still wrong.
-func (r *run) recheck(k int, call scorer.Call) (*protocol.Counterexample, error) {
+func (r *run) recheck(k int, call scorer.Call) (protocol.Result, error) {
 	if r.prev.Counterexample == nil || r.prevStage != k {
-		return nil, nil
+		return protocol.Result{}, nil
 	}
-	return scorer.Recheck(r.prev.Counterexample, call)
+	return scorer.Recheck(r.prev, call)
 }
 
 // remember keeps the counterexample of a scoring for the next recheck.
