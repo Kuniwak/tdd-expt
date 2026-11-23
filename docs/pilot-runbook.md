@@ -118,6 +118,7 @@ caffeinate -dims scripts/pairs.sh pilot 1 5 ../runs/pilot <トークンのファ
 
 `pairs.sh` は、組ごとに依頼文の型を抽選して `types.txt` に残し、T 群と C 群を同時に始める。
 どちらかの試行でハーネス側の故障が起きた組、または健全性チェックに落ちた組は、組ごとやり直す（3 回まで。4 回目は欠測で `missing.txt` に書く）。
+Claude Code がエラーで終えたターンは、回復するまで同じ発言が送り直され、送り直しの途中で上限に達した試行は打ち切りとして受け入れる（やり直さない。DR-114）。送り直しの前にハーネスのコンテナが落ちていれば、ハーネス側の故障になる（G89）。Anthropic 側の障害が続く間は、試行が終わらずに待ち続ける（送り直しの間隔は最大 30 分）。
 記録は `runs/pilot/pair<N>/attempt<M>/<記録の名前>/` に残る。記録の名前は乱数で、群は `groups.tsv` だけが持つ（DR-109。それより前の記録は `{T,C}/`）。受け入れた組の記録の一覧は `scripts/accepted.sh` で出す。受け入れた組は `done.txt` に書かれる。
 
 組が欠測になったら、次の番号の組を動かし、受け入れた組が 5 組になるまで補う（G33）。たとえば組 3 が欠測なら `scripts/pairs.sh pilot 6 6 ../runs/pilot <トークンのファイル> ../runs/samples`。
@@ -231,7 +232,7 @@ go run ./cmd/replay -harness . $recs                                        # �
 go run ./cmd/reading ../runs/pilot                                         # 読んだ割合（reading.tsv。計画 2.9、G85）
 go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ（内訳、差し戻し、段階の終わりの値の列を含む。G72）
 go run ./cmd/missing ../runs/pilot                                         # 上の 3 つの欠測の数（両群と組をまとめて。G72）
-go run ./cmd/dataset -unrecovered -pooled ../runs/pilot                     # 送り直しても回復しなかったターンの件数（エラーの種類ごと、両群をまとめて。DR-093、計画 2.6）
+go run ./cmd/dataset -resends -pooled ../runs/pilot                         # 完了せずに送り直したターンと、送り直しの途中の打ち切りの件数（エラーの種類ごと、両群をまとめて。DR-114、計画 2.6、G76）
 ```
 
 並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（G37）。
@@ -332,7 +333,7 @@ go run ./cmd/replay -harness . $recs                                     # repla
 go run ./cmd/reading ../runs/main                                        # reading.tsv（計画 2.9）
 go run ./cmd/dataset ../runs/main > ../runs/main/cost.tsv                 # 解析用のデータ
 go run ./cmd/missing ../runs/main                                        # 欠測の数
-go run ./cmd/dataset -unrecovered ../runs/main                           # 送り直しても回復しなかったターン（群ごと。DR-093）
+go run ./cmd/dataset -resends ../runs/main                               # 完了せずに送り直したターンと、送り直しの途中の打ち切り（群ごと。DR-114、G76）
 go run ./cmd/caps -caps ../runs/caps.json -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps.tsv   # 打ち切りの感度分析の上限（run_secondary.R の caps=）
 for h in 0 2 5 15; do                                                    # 人の時間を含めた時間の上限 B^h_k（計画 2.6。run_secondary.R の human=）
   go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration -human-minutes $h -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps-h$h.tsv
