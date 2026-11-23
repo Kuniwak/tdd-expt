@@ -1,0 +1,46 @@
+# Checks of primary.R: the sentences of 4.1 on fixed rows, and the whole
+# chain (data, permutation test, interval, Holm) on simulated data in the
+# format of harness/cmd/dataset.
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "primary.R"))
+failures <- character()
+check <- function(ok, what) { ok <- isTRUE(ok); cat(if (ok) "PASS" else "FAIL", what, "\n"); if (!ok) failures <<- c(failures, what) }
+
+check(abs(practical_band("gamma") - 0.182) < 0.001 && abs(practical_band("delta", 43) - 0.077) < 0.001, "the bands of 4.1: 0.182 and 0.077 for n = 43")
+
+row <- function(param, est, lo, hi, p, rej) data.frame(metric = "tok", param = param, estimate = est, lo = lo, hi = hi, p = p, rejected = rej)
+s <- statement(row("gamma", log(1.5), log(1.2), log(1.9), 0.001, TRUE))
+check(grepl("1.50 倍（区間 [1.20, 1.90]）", s, fixed = TRUE) && grepl("近似的な検定", s), "gamma rejected: the ratio and its interval")
+s <- statement(row("delta", 0.5, 0.2, 0.8, 0.002, TRUE))
+check(grepl(sprintf("%s 倍", fmt(2^0.5)), s, fixed = TRUE) && grepl("段階 4〜43", s), "delta rejected: the factor per doubling and the observed range")
+s <- statement(row("gamma", 0.05, -0.1, 0.15, 0.4, FALSE), mde = 0.3)
+check(grepl("差があるとは言えない", s) && grepl("MDE は 0.300", s) && grepl("否定された", s), "gamma not rejected inside the band: the four elements and the negation")
+s <- statement(row("gamma", 0.05, -0.3, 0.4, 0.4, FALSE))
+check(grepl("判定できない", s) && grepl("未記入", s), "gamma not rejected across the band: undecided; MDE missing")
+s <- statement(row("delta", 0.01, -0.05, 0.06, 0.6, FALSE), mde = 0.1)
+check(grepl("伸び方の差は、この範囲では否定された", s), "delta not rejected inside its band")
+s <- statement(row("gamma", -0.5, -0.8, -0.3, 0.02, FALSE))
+check(grepl("判定できない", s) && grepl("の外にある", s), "an interval wholly outside the band of a result not rejected: undecided, outside")
+s <- statement(row("gamma", NA, NA, NA, 1, FALSE))
+check(grepl("推定できなかった", s), "a fit that did not converge")
+check(!any(grepl("同等|傾向がある", c(statement(row("gamma", 0.05, -0.1, 0.15, 0.4, FALSE)), statement(row("delta", 0.01, -0.3, 0.3, 0.6, FALSE))))),
+      "no equivalence or trend wording for a result that is not rejected")
+
+# The whole chain on simulated data: a large effect on tok, none on time.
+sim_tsv <- function(gamma, delta, metric, seed) {
+  beta <- c(intercept = 0, l = 0.8, group = gamma, group_l = delta, type_b = 0.1, type_c = 0.2, milestone = 0.5)
+  d <- simulate_data(10, beta, sv = 0.3, su0 = 0.4, su1 = 0.2, rho = 0.3, se = 0.5, phi = 0.4, seed = seed)
+  data.frame(pair = d$pair, trial = d$trial, group = d$group, type = d$type, stage = d$stage, metric = metric, cost = exp(d$y), cens = d$cens)
+}
+tsv <- rbind(sim_tsv(-1.0, -0.5, "tok", 11), sim_tsv(0, 0, "time", 12))
+tab <- primary_table(tsv, B_perm = 39, B_boot = 30)
+check(nrow(tab) == 4 && identical(tab$param, c("gamma", "delta", "gamma", "delta")), "four hypotheses")
+g <- tab[tab$metric == "tok" & tab$param == "gamma", ]
+check(g$lo < g$estimate && g$estimate < g$hi && g$estimate < -0.5, "the interval holds the estimate of the large effect")
+check(identical(tab$rejected, unname(holm(setNames(tab$p, paste(tab$metric, tab$param))))), "Holm's decisions over the four p values")
+check(tab$p[tab$metric == "tok" & tab$param == "gamma"] < tab$p[tab$metric == "time" & tab$param == "gamma"], "the large effect has the smaller p value")
+txt <- statements(tab, data.frame(metric = "time", param = "gamma", mde = 0.4))
+check(length(txt) == 4 && grepl("MDE は 0.400", txt[3]), "a sentence per hypothesis, with the MDE where given")
+cat(txt, sep = "\n")
+
+if (length(failures) > 0) quit(status = 1)
+cat("all checks passed\n")
