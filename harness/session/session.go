@@ -70,8 +70,14 @@ type Turn struct {
 	// "success" or "error_max_budget_usd" (a stop at --max-budget-usd), or
 	// empty without a result event.
 	ResultSubtype string
-	// Stopped is true when the harness stopped the turn at its time limit.
+	// Stopped is true when the harness stopped the turn at its time limit,
+	// or at its retry budget (RunLimited).
 	Stopped bool
+	// RetryWait is the time Claude Code spent retrying API calls that
+	// failed with a retryable error: from each system event of subtype
+	// api_retry to the next event of another kind, or to the turn's end
+	// (assumption G115).
+	RetryWait time.Duration
 	// TokenCapped is true when RunLimited stopped the turn at its token limit.
 	TokenCapped bool
 	// TokensFromStream is true when the turn ended without a result event
@@ -109,7 +115,10 @@ func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error
 // the API calls the stream reports so far, reaches maxTok dollars at Prices
 // (formal-plan.md 1.11: the cap applies in the middle of a turn). The usage
 // of the result event, which arrives after the stop, stays the turn's usage.
-// maxRetry is not used yet.
+// With a positive maxRetry, the time Claude Code spends retrying API calls
+// (Turn.RetryWait) does not count toward maxWall, and the turn is stopped
+// once that time reaches maxRetry instead (DR-116, decision 1; G115). With
+// zero, it counts toward maxWall like any other time of the turn.
 func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTok float64, maxRetry time.Duration) (Turn, error) {
 	if s.Env == nil || s.Transcript == nil || s.Stderr == nil || s.Signal == nil || s.ToolLimit <= 0 || s.KillGrace <= 0 || s.Model == "" {
 		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, Signal, ToolLimit, KillGrace, and Model are required")
@@ -141,16 +150,11 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 		s.Signal(pgid, syscall.SIGINT)
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	}}
-	var stopped bool
-	var stoppedMu sync.Mutex
-	deadline := time.AfterFunc(maxWall, func() {
-		stoppedMu.Lock()
-		stopped = true
-		stoppedMu.Unlock()
+	clk := newClock(maxWall, maxRetry, func() {
 		s.Signal(pgid, syscall.SIGINT)
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	})
-	turn, readErr := read(stdout, s.Transcript, &w, b)
+	turn, readErr := read(stdout, s.Transcript, &w, b, clk)
 	turn.TokenCapped = b.capped
 	if turn.Tokens == nil && len(b.seen) > 0 {
 		// Killed before the result event: the usage of the API calls the
@@ -162,11 +166,8 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 		turn.Tokens = map[string]cost.Tokens{s.Model: sum}
 		turn.TokensFromStream = true
 	}
-	deadline.Stop()
+	turn.Stopped, turn.RetryWait = clk.end()
 	stop()
-	stoppedMu.Lock()
-	turn.Stopped = stopped
-	stoppedMu.Unlock()
 	waitErr := cmd.Wait()
 	turn.Wall = time.Since(start)
 	turn.Interrupted = w.fired()
@@ -234,7 +235,7 @@ type event struct {
 	} `json:"model_usage_since_last_result"`
 }
 
-func read(r io.Reader, transcript io.Writer, w *watch, b *budget) (Turn, error) {
+func read(r io.Reader, transcript io.Writer, w *watch, b *budget, clk *clock) (Turn, error) {
 	var t Turn
 	var current string // id of the message being streamed
 	sc := bufio.NewScanner(r)
@@ -254,6 +255,7 @@ func read(r io.Reader, transcript io.Writer, w *watch, b *budget) (Turn, error) 
 		if e.SessionID != "" {
 			t.SessionID = e.SessionID
 		}
+		clk.observe(e.Type == "system" && e.Subtype == "api_retry")
 		switch e.Type {
 		case "assistant":
 			for _, c := range e.Message.Content {
@@ -354,6 +356,89 @@ func (b *budget) add(id string, t cost.Tokens) {
 		b.capped = true
 		b.exceed()
 	}
+}
+
+// clock stops a turn at its time limit. With a retry budget, the time in
+// Claude Code's retries of failed API calls, from an api_retry event to the
+// next event of another kind, is bounded by the budget instead of the time
+// limit (G115).
+type clock struct {
+	mu        sync.Mutex
+	separate  bool // the retries have their own budget
+	wallLeft  time.Duration
+	retryLeft time.Duration
+	retrying  bool
+	since     time.Time // start of the current period, retrying or not
+	retried   time.Duration
+	timer     *time.Timer
+	gen       int // the timer's generation; a stale timer does nothing
+	stopped   bool
+	done      bool
+	fire      func()
+}
+
+func newClock(maxWall, maxRetry time.Duration, fire func()) *clock {
+	c := &clock{separate: maxRetry > 0, wallLeft: maxWall, retryLeft: maxRetry, since: time.Now(), fire: fire}
+	c.arm(maxWall)
+	return c
+}
+
+// arm starts a new timer for the current period; c.mu is held or c is new.
+func (c *clock) arm(d time.Duration) {
+	c.gen++
+	gen := c.gen
+	c.timer = time.AfterFunc(max(d, 0), func() {
+		c.mu.Lock()
+		if c.done || gen != c.gen {
+			c.mu.Unlock()
+			return
+		}
+		c.stopped = true
+		c.mu.Unlock()
+		c.fire()
+	})
+}
+
+// observe notes an event, which is a retry (api_retry) or not.
+func (c *clock) observe(retry bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if retry == c.retrying || c.done {
+		return
+	}
+	now := time.Now()
+	elapsed := now.Sub(c.since)
+	if c.retrying {
+		c.retried += elapsed
+	}
+	if c.separate && !c.stopped {
+		if c.retrying {
+			c.retryLeft -= elapsed
+		} else {
+			c.wallLeft -= elapsed
+		}
+		c.timer.Stop()
+		if retry {
+			c.arm(c.retryLeft)
+		} else {
+			c.arm(c.wallLeft)
+		}
+	}
+	c.retrying, c.since = retry, now
+}
+
+// end stops the clock at the turn's end and returns whether it stopped the
+// turn and the time of the retries.
+func (c *clock) end() (stopped bool, retried time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.done = true
+	c.timer.Stop()
+	if c.retrying {
+		c.retried += time.Since(c.since)
+		c.retrying = false
+	}
+	return c.stopped, c.retried
 }
 
 // subagentTools are the tools that start a subagent.

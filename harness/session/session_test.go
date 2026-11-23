@@ -280,3 +280,86 @@ func TestTurn_EndedWithError(t *testing.T) {
 		})
 	}
 }
+
+func TestRunLimited_shouldNotCountTheRetriesTowardTheTimeLimitWithARetryBudget(t *testing.T) {
+	// setup: Claude Code retries an API call for 2 seconds; the turn's time
+	// limit is 1 second, and the retries have a budget of a minute (G115)
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+
+	// execute
+	got, err := spec.RunLimited("", "retry", time.Second, 30, time.Minute)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Stopped || !got.Completed || got.RetryWait < 1500*time.Millisecond || got.RetryWait > got.Wall {
+		t.Errorf("want a completed turn with about 2 seconds of retries, got %+v", got)
+	}
+}
+
+func TestRunLimited_shouldStopATurnWhoseRetriesUseItsRetryBudget(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+
+	// execute
+	got, err := spec.RunLimited("", "retry", time.Minute, 30, 500*time.Millisecond)
+
+	// assert: the retries reach their budget, and the turn is stopped
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stopped || got.Completed || got.RetryWait < 500*time.Millisecond || got.Wall > 1500*time.Millisecond {
+		t.Errorf("want a turn stopped after half a second of retries, got %+v", got)
+	}
+}
+
+func TestRunLimited_shouldCountTheRetriesTowardTheTimeLimitWithoutARetryBudget(t *testing.T) {
+	// setup: the pilot's turns have no retry budget
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+
+	// execute
+	got, err := spec.RunLimited("", "retry", 500*time.Millisecond, 30, 0)
+
+	// assert: stopped at the time limit, with the retries measured
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stopped || got.Completed || got.RetryWait < 400*time.Millisecond || got.Wall > 1500*time.Millisecond {
+		t.Errorf("want a turn stopped at the time limit in its retries, got %+v", got)
+	}
+}
+
+func TestRunLimited_shouldMeasureNoRetryInATurnWithout(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+
+	// execute
+	got, err := spec.RunLimited("", "hello", time.Minute, 30, time.Minute)
+
+	// assert
+	if err != nil || !got.Completed || got.RetryWait != 0 {
+		t.Errorf("want a completed turn without retries, got %+v, %v", got, err)
+	}
+}
+
+func TestRunLimited_shouldGoOnCountingTheTimeLimitAfterTheRetries(t *testing.T) {
+	// setup: a second of retries, then a tool call that hangs; the turn's
+	// time limit of a second runs only outside the retries
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+
+	// execute
+	got, err := spec.RunLimited("", "retryhang", time.Second, 30, time.Minute)
+
+	// assert: stopped about 2 seconds after the start
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stopped || got.Wall < 1800*time.Millisecond || got.Wall > 3*time.Second || got.RetryWait < 900*time.Millisecond || got.RetryWait > 1500*time.Millisecond {
+		t.Errorf("want a turn stopped a second after its retries, got %+v", got)
+	}
+}

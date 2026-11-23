@@ -54,6 +54,26 @@ case "$msg" in
     echo "{\"type\":\"user\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"a1\"}]}}"
     echo "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"$sid\",\"model_usage_since_last_result\":{}}"
     ;;
+  retry)
+    # Claude Code retries an API call that failed with a retryable error:
+    # it reports the retry (system/api_retry), waits, and calls again,
+    # which succeeds after 2 seconds.
+    echo "{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":1,\"max_retries\":10,\"retry_delay_ms\":2000,\"error_status\":529,\"error\":\"overloaded\",\"session_id\":\"$sid\"}"
+    trap 'exit 0' INT
+    sleep 2 > /dev/null 2>&1 &
+    wait
+    echo "{\"type\":\"stream_event\",\"session_id\":\"$sid\",\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"m1\"}}}"
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"$sid\",\"model_usage_since_last_result\":{}}"
+    ;;
+  retryhang)
+    # A second of retries, then a long tool call.
+    echo "{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":1,\"max_retries\":10,\"retry_delay_ms\":1000,\"error_status\":529,\"error\":\"overloaded\",\"session_id\":\"$sid\"}"
+    sleep 1
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{}}]}}"
+    trap 'exit 0' INT
+    sleep 30 > /dev/null 2>&1 &
+    wait
+    ;;
   apierror)
     echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"terminal_reason\":\"api_error\",\"api_error\":\"connection_failed\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
     ;;
