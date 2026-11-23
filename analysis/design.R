@@ -119,9 +119,10 @@ read_design <- function(runs) {
 }
 
 # The within-pair differences of every metric at every stage both trials of
-# a pair completed: pair, type, stage, metric, T, C, diff.
-stage_diffs <- function(design) {
-  metrics <- intersect(names(all_kinds), names(design))
+# a pair completed: pair, type, stage, metric, T, C, diff. kinds names the
+# metrics and how each difference is taken.
+stage_diffs <- function(design, kinds = all_kinds) {
+  metrics <- intersect(names(kinds), names(design))
   out <- list()
   for (p in unique(design$pair)) {
     t <- design[design$pair == p & design$group == 1, , drop = FALSE]
@@ -131,7 +132,7 @@ stage_diffs <- function(design) {
     t <- t[match(common, t$stage), , drop = FALSE]; c <- c[match(common, c$stage), , drop = FALSE]
     for (m in metrics) out[[length(out) + 1]] <- data.frame(
       pair = p, type = t$type[1], stage = common, metric = m, T = t[[m]], C = c[[m]],
-      diff = pair_diff(t[[m]], c[[m]], all_kinds[[m]]), stringsAsFactors = FALSE)
+      diff = pair_diff(t[[m]], c[[m]], kinds[[m]]), stringsAsFactors = FALSE)
   }
   do.call(rbind, out)
 }
@@ -157,16 +158,16 @@ median_interval <- function(x, B = 1000, level = 0.95) {
 }
 
 # The table of 3.7: one row per metric and time point.
-design_summary <- function(pd, B = 1000, seed = 1) {
+design_summary <- function(pd, B = 1000, seed = 1, kinds = all_kinds) {
   set.seed(seed)
   keys <- unique(pd[, c("metric", "point")])
   out <- do.call(rbind, lapply(seq_len(nrow(keys)), function(i) {
     x <- pd$diff[pd$metric == keys$metric[i] & pd$point == keys$point[i]]
     s <- median_interval(x, B)
-    data.frame(metric = keys$metric[i], kind = all_kinds[[keys$metric[i]]], point = keys$point[i],
+    data.frame(metric = keys$metric[i], kind = kinds[[keys$metric[i]]], point = keys$point[i],
                n = s[["n"]], median = s[["median"]], lo = s[["lo"]], hi = s[["hi"]], stringsAsFactors = FALSE)
   }))
-  out[order(match(out$metric, names(all_kinds)), out$point != "last", out$point), ]
+  out[order(match(out$metric, names(kinds)), out$point != "last", out$point), ]
 }
 
 # The figures of 3.7, one page per metric: every pair's difference at each
