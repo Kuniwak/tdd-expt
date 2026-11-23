@@ -320,3 +320,49 @@ func TestPause_shouldNotEndAtTheWakeFile(t *testing.T) {
 		t.Errorf("want to wait 4 minutes, got %v", waited)
 	}
 }
+
+func TestLimits_shouldStopAShakedownTrialAtTheGivenRunLimit(t *testing.T) {
+	// setup: the accelerated fault injection stops a turn at its time
+	// limit (G125)
+	r := &run{phase: "shakedown", runLimitOverride: 30 * time.Second}
+
+	// assert
+	if r.truncated(1, cost.Cost{}, 29*time.Second, 0) || !r.truncated(1, cost.Cost{}, 30*time.Second, 0) {
+		t.Errorf("want the shakedown trial stopped at 30 seconds")
+	}
+	if got := r.timeLeft(1, cost.Cost{}, 10*time.Second); got != 20*time.Second {
+		t.Errorf("time left: want 20s, got %v", got)
+	}
+}
+
+func TestNewRun_shouldTakeARunLimitInTheShakedownOnly(t *testing.T) {
+	cases := map[string]struct {
+		phase string
+		ok    bool
+	}{
+		"shakedown": {"shakedown", true},
+		"pilot":     {"pilot", false},
+		"main":      {"main", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// setup
+			o := pilotB(t, "")
+			o.firstStage, o.lastStage, o.group, o.phase = 0, 0, "T", tc.phase
+			o.capsFile = filepath.Join(t.TempDir(), "caps.json")
+			_ = os.WriteFile(o.capsFile, []byte(`{"Stage1":{"Tok":1,"Time":1}}`), 0o644)
+			o.runLimit = 30 * time.Second
+
+			// execute
+			r, err := newRun(o)
+
+			// assert
+			if (err == nil) != tc.ok {
+				t.Fatalf("want ok %v, got %v", tc.ok, err)
+			}
+			if tc.ok && r.runLimit() != 30*time.Second {
+				t.Errorf("want a run limit of 30 seconds, got %v", r.runLimit())
+			}
+		})
+	}
+}

@@ -73,6 +73,9 @@ type Turn struct {
 	// Stopped is true when the harness stopped the turn at its time limit,
 	// or at its retry budget (RunLimited).
 	Stopped bool
+	// RetryCapped is true when the harness stopped the turn at its retry
+	// budget, not at its time limit (RunLimited; G117).
+	RetryCapped bool
 	// RetryWait is the time Claude Code spent retrying API calls that
 	// failed with a retryable error: from each system event of subtype
 	// api_retry to the next event of another kind, or to the turn's end
@@ -166,7 +169,7 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 		turn.Tokens = map[string]cost.Tokens{s.Model: sum}
 		turn.TokensFromStream = true
 	}
-	turn.Stopped, turn.RetryWait = clk.end()
+	turn.Stopped, turn.RetryCapped, turn.RetryWait = clk.end()
 	stop()
 	waitErr := cmd.Wait()
 	turn.Wall = time.Since(start)
@@ -373,6 +376,7 @@ type clock struct {
 	timer     *time.Timer
 	gen       int // the timer's generation; a stale timer does nothing
 	stopped   bool
+	atRetry   bool // stopped at the retry budget
 	done      bool
 	fire      func()
 }
@@ -393,7 +397,7 @@ func (c *clock) arm(d time.Duration) {
 			c.mu.Unlock()
 			return
 		}
-		c.stopped = true
+		c.stopped, c.atRetry = true, c.retrying && c.separate
 		c.mu.Unlock()
 		c.fire()
 	})
@@ -428,8 +432,8 @@ func (c *clock) observe(retry bool) {
 }
 
 // end stops the clock at the turn's end and returns whether it stopped the
-// turn and the time of the retries.
-func (c *clock) end() (stopped bool, retried time.Duration) {
+// turn, whether it did so at the retry budget, and the time of the retries.
+func (c *clock) end() (stopped, atRetry bool, retried time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.done = true
@@ -438,7 +442,7 @@ func (c *clock) end() (stopped bool, retried time.Duration) {
 		c.retried += time.Since(c.since)
 		c.retrying = false
 	}
-	return c.stopped, c.retried
+	return c.stopped, c.atRetry, c.retried
 }
 
 // subagentTools are the tools that start a subagent.

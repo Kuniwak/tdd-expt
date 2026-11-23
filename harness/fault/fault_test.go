@@ -81,6 +81,37 @@ func TestClassify_shouldNameATruncationAtATurnStoppedAtTheTokenCap(t *testing.T)
 	}
 }
 
+func TestClassify_shouldNameATruncationAtATurnStoppedAtTheTimeLimit(t *testing.T) {
+	cases := map[string]struct {
+		turn, want string
+	}{
+		"stopped at the time limit": {`{"Stopped":true}`, "truncated at a turn stopped at the time limit"},
+		// the retry budget is the wait budget's (G117)
+		"stopped at the retry budget": {`{"Stopped":true,"RetryCapped":true}`, "truncated"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// setup
+			dir := t.TempDir()
+			summary := `{"summary":{"Outcome":1},"error":""}`
+			turns := `{"Stage":1,"Turn":{"Completed":true}}` + "\n" + `{"Stage":2,"Turn":` + tc.turn + `}` + "\n"
+			for name, body := range map[string]string{"summary.json": summary, "turns.jsonl": turns} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// execute
+			got, reason := fault.Classify(dir)
+
+			// assert
+			if got != fault.AgentSide || reason != tc.want {
+				t.Errorf("want the agent side, %q, got %v, %q", tc.want, got, reason)
+			}
+		})
+	}
+}
+
 func TestClassify_shouldNotNameTheTokenCapForATruncationAfterTheTurn(t *testing.T) {
 	// setup: an earlier turn was stopped at the token cap, but the trial
 	// was truncated after its last turn, which was not

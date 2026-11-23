@@ -59,6 +59,7 @@ func main() {
 	stagePlan := flag.String("stage-plan", "", "the plan of stages (stage-plan.txt of cmd/paircount; default: every stage)")
 	stopFile := flag.String("stop-file", "", "the trial stops at the end of the turn once this file exists (-phase pilot-b only; docs/stage42-measurement-plan.md)")
 	merge := flag.Bool("merge", false, "merge pairs of stages, 11 and 12, 13 and 14, ... (-phase pilot-b only; docs/pilot-b-plan.md 8.4)")
+	runLimit := flag.Duration("run-limit", 0, "run-time limit of the trial in place of 8 hours, for accelerated fault injection only (-phase shakedown only)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
@@ -68,7 +69,7 @@ func main() {
 		os.Exit(1)
 	}
 	r, err := newRun(options{group: group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
-		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile, stagePlan: *stagePlan, merge: *merge})
+		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile, stagePlan: *stagePlan, merge: *merge, runLimit: *runLimit})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -155,6 +156,10 @@ type run struct {
 	// merge runs the pilot b on merged pairs of stages (docs/pilot-b-plan.md
 	// 8.4, pilotb.MergedScorer).
 	merge bool
+	// runLimitOverride, when positive, is the run-time limit of a shakedown
+	// trial in place of the pilot's, so that the accelerated fault injection
+	// stops a turn at its time limit (G125).
+	runLimitOverride time.Duration
 }
 
 // start is the existing project a trial of the pilot b takes over
@@ -230,6 +235,9 @@ type options struct {
 	stagePlan string
 	// merge merges pairs of stages in the pilot b (docs/pilot-b-plan.md 8.4).
 	merge bool
+	// runLimit is the run-time limit of a shakedown trial for accelerated
+	// fault injection; zero for the pilot's.
+	runLimit time.Duration
 }
 
 func newRun(o options) (*run, error) {
@@ -254,6 +262,10 @@ func newRun(o options) (*run, error) {
 	if o.phase != "pilot-b" && o.merge {
 		return nil, fmt.Errorf("-merge is for -phase pilot-b only")
 	}
+	if o.runLimit != 0 && o.phase != "shakedown" {
+		return nil, fmt.Errorf("-run-limit is for -phase shakedown only")
+	}
+	r.runLimitOverride = o.runLimit
 	if o.limitScale < 1 {
 		return nil, fmt.Errorf("-limit-scale must be at least 1")
 	}
@@ -687,6 +699,9 @@ const calibrationRunLimit = 72 * time.Hour
 func (r *run) runLimit() time.Duration {
 	if r.phase == "calibration" {
 		return calibrationRunLimit
+	}
+	if r.runLimitOverride > 0 {
+		return r.runLimitOverride
 	}
 	return cost.PilotRunLimit * time.Duration(r.scale())
 }

@@ -107,8 +107,8 @@ func TestRun_shouldStopATurnAtItsTimeLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Stopped || got.Interrupted || got.Wall > 10*time.Second {
-		t.Errorf("want a stopped turn, got %+v", got)
+	if !got.Stopped || got.RetryCapped || got.Interrupted || got.Wall > 10*time.Second {
+		t.Errorf("want a turn stopped at its time limit, got %+v", got)
 	}
 }
 
@@ -311,7 +311,7 @@ func TestRunLimited_shouldStopATurnWhoseRetriesUseItsRetryBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Stopped || got.Completed || got.RetryWait < 500*time.Millisecond || got.Wall > 1500*time.Millisecond {
+	if !got.Stopped || !got.RetryCapped || got.Completed || got.RetryWait < 500*time.Millisecond || got.Wall > 1500*time.Millisecond {
 		t.Errorf("want a turn stopped after half a second of retries, got %+v", got)
 	}
 }
@@ -328,7 +328,7 @@ func TestRunLimited_shouldCountTheRetriesTowardTheTimeLimitWithoutARetryBudget(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Stopped || got.Completed || got.RetryWait < 400*time.Millisecond || got.Wall > 1500*time.Millisecond {
+	if !got.Stopped || got.RetryCapped || got.Completed || got.RetryWait < 400*time.Millisecond || got.Wall > 1500*time.Millisecond {
 		t.Errorf("want a turn stopped at the time limit in its retries, got %+v", got)
 	}
 }
@@ -359,7 +359,7 @@ func TestRunLimited_shouldGoOnCountingTheTimeLimitAfterTheRetries(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Stopped || got.Wall < 1800*time.Millisecond || got.Wall > 3*time.Second || got.RetryWait < 900*time.Millisecond || got.RetryWait > 1500*time.Millisecond {
+	if !got.Stopped || got.RetryCapped || got.Wall < 1800*time.Millisecond || got.Wall > 3*time.Second || got.RetryWait < 900*time.Millisecond || got.RetryWait > 1500*time.Millisecond {
 		t.Errorf("want a turn stopped a second after its retries, got %+v", got)
 	}
 }

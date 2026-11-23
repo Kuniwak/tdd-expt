@@ -235,9 +235,11 @@ func (c Config) Run() (Summary, error) {
 		sum.PerStage[k] = sum.PerStage[k].Add(e.Cost)
 		run += e.Cost.Time
 		// A turn stopped at the token cap truncates the trial even if the
-		// final usage came in below the running estimate. A turn whose
+		// final usage came in below the running estimate, and a turn
+		// stopped at the time limit even if the time cost, which leaves out
+		// the hooks, came in below it (formal-plan.md 1.11). A turn whose
 		// retries used up the wait budget truncates it too (G117).
-		if spent, ran := used(); turn.TokenCapped || c.Truncated(k, spent, ran, sum.SendBacks[k]) || !incomplete && budgetUsed() {
+		if spent, ran := used(); turn.TokenCapped || turn.Stopped && !turn.RetryCapped || c.Truncated(k, spent, ran, sum.SendBacks[k]) || !incomplete && budgetUsed() {
 			sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, incomplete || budgetUsed()
 			return sum, c.Log(e)
 		}

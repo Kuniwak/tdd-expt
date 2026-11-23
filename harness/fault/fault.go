@@ -52,27 +52,40 @@ func Classify(dir string) (Class, string) {
 		if s.Summary.TruncatedAtError {
 			return AgentSide, "truncated while resending a turn that ended with an error"
 		}
-		if lastTurnTokenCapped(dir) {
+		last := lastTurn(dir)
+		if last.TokenCapped {
 			return AgentSide, "truncated at a turn stopped at the token cap"
+		}
+		if last.Stopped && !last.RetryCapped {
+			return AgentSide, "truncated at a turn stopped at the time limit"
 		}
 		return AgentSide, "truncated"
 	}
 	return None, "completed"
 }
 
-// lastTurnTokenCapped reports whether the last turn of turns.jsonl was
-// stopped in its middle at the token cap (formal-plan.md 1.11), which names
-// the main experiment's path without the group or a value (G123).
-func lastTurnTokenCapped(dir string) bool {
+// stops is how the harness stopped a turn in its middle.
+type stops struct {
+	TokenCapped bool
+	Stopped     bool
+	RetryCapped bool
+}
+
+// lastTurn returns how the last turn of turns.jsonl was stopped in its
+// middle: at the token cap or at the time limit (formal-plan.md 1.11),
+// which names the path without the group or a value (G123, G125). It is the
+// zero value without a readable last turn.
+func lastTurn(dir string) stops {
 	b, err := os.ReadFile(filepath.Join(dir, "turns.jsonl"))
 	if err != nil {
-		return false
+		return stops{}
 	}
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	var e struct {
-		Turn struct{ TokenCapped bool }
+	var e struct{ Turn stops }
+	if json.Unmarshal([]byte(lines[len(lines)-1]), &e) != nil {
+		return stops{}
 	}
-	return json.Unmarshal([]byte(lines[len(lines)-1]), &e) == nil && e.Turn.TokenCapped
+	return e.Turn
 }
 
 // MaxRedos is how many times a pair is redone after harness-side faults;

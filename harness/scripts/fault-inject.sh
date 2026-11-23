@@ -14,7 +14,7 @@ classify() { go run ./cmd/classify "$1"; }
 # Every scenario runs as the C group, which runtrial reads from a groups
 # file, not from its command line (DR-109, decision 2).
 groups=$runs/groups.tsv
-for d in container-kill oracle-crash network-cut log-write disk-full inode power-loss; do printf 'fault-%s\tC\n' "$d"; done > "$groups"
+for d in container-kill oracle-crash network-cut log-write disk-full inode power-loss time-limit; do printf 'fault-%s\tC\n' "$d"; done > "$groups"
 pass=0 fail=0
 
 start() { # start <record dir> [extra runtrial flags]
@@ -62,6 +62,17 @@ cp -R "$d" "$runs/fault-disk-full" 2>/dev/null; hdiutil detach "$mnt" >/dev/null
 d=$runs/fault-inode; TDDEXPT_FAULT_AGENT_TMPFS="/home/dev/.harness:nr_inodes=200,uid=1000,gid=1000,mode=0755" start "$d"
 wait "$pid"
 if go run ./cmd/health "$d" | grep -q "without a snapshot"; then echo "PASS inode: health reports missing snapshots"; pass=$((pass+1)); else echo "FAIL inode: $(go run ./cmd/health "$d" | tail -3 | tr '\n' ' ')"; fail=$((fail+1)); fi
+docker rm -f "$(name "$d" agent)" "$(name "$d" proxy)" "$(name "$d" net)" >/dev/null 2>&1 || true
+
+# A turn stopped at its time limit truncates the trial at its stage, even
+# though the time cost, which leaves out the hooks, stays below the limit
+# (formal-plan.md 1.11, G125). The run-time limit is cut to a minute
+# (accelerated test), so that the first turn of stage 1 is stopped; the
+# reason names the path without the group.
+d=$runs/fault-time-limit; start "$d" -run-limit 1m; wait "$pid"; code=$?
+got=$(classify "$d")
+if [ "$code" = 0 ] && [ "$got" = "agent truncated at a turn stopped at the time limit" ]; then echo "PASS time-limit: exit $code, $got"; pass=$((pass+1));
+else echo "FAIL time-limit: exit $code, $got"; fail=$((fail+1)); fi
 docker rm -f "$(name "$d" agent)" "$(name "$d" proxy)" "$(name "$d" net)" >/dev/null 2>&1 || true
 
 # Power loss of the host: the harness itself is killed; no summary remains.

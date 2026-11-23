@@ -243,6 +243,37 @@ func TestRun_shouldTruncateATurnStoppedAtTheTokenCap(t *testing.T) {
 	}
 }
 
+func TestRun_shouldTruncateATurnStoppedAtTheTimeLimit(t *testing.T) {
+	cases := map[string]time.Duration{
+		// the pilot's run time (formal-plan.md 1.11): no wait budget
+		"without a wait budget": 0,
+		// the main experiment's stage time cap
+		"with a wait budget": time.Hour,
+	}
+	for name, budget := range cases {
+		t.Run(name, func(t *testing.T) {
+			// setup: the harness stopped the first turn at its time limit;
+			// the hooks' time leaves the time cost below the limit, so the
+			// check after the turn does not truncate
+			f := &fake{turns: map[int]session.Turn{0: {Stopped: true}}}
+			cfg := f.config(never)
+			cfg.WaitBudget = budget
+
+			// execute
+			sum, err := cfg.Run()
+
+			// assert: truncated at the stage without scoring the turn,
+			// not while waiting on the API
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sum.Outcome != trial.TruncatedAt || sum.Stage != stage.FirstJSDoc || sum.TruncatedAtError || f.scorings != 0 || len(f.messages) != 1 {
+				t.Errorf("want truncation at the first stage after one turn, got %+v after %d messages and %d scorings", sum, len(f.messages), f.scorings)
+			}
+		})
+	}
+}
+
 func TestRun_shouldStartAtTheGivenStageWithTheGivenMessage(t *testing.T) {
 	// setup: a trial of the pilot b starts at stage 11 of an existing project
 	// and ends at stage 13.
@@ -801,7 +832,7 @@ func TestRun_shouldCountTheRetriesTowardTheRunTimeButNotTheTimeCostWithoutAWaitB
 func TestRun_shouldTruncateWhenTheRetriesUseUpTheWaitBudget(t *testing.T) {
 	// setup: the turn was stopped once its retries reached the retry
 	// budget, all that was left of the wait budget
-	f := &fake{turns: map[int]session.Turn{0: {Stopped: true, Wall: 2 * time.Minute, RetryWait: time.Minute}}}
+	f := &fake{turns: map[int]session.Turn{0: {Stopped: true, RetryCapped: true, Wall: 2 * time.Minute, RetryWait: time.Minute}}}
 	cfg := f.config(never)
 	cfg.WaitBudget = time.Minute
 
