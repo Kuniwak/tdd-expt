@@ -2,7 +2,11 @@
 // at a given stage (formal-plan.md 1.4).
 package requirement
 
-import "github.com/Kuniwak/tdd-expt/harness/stage"
+import (
+	"slices"
+
+	"github.com/Kuniwak/tdd-expt/harness/stage"
+)
 
 // Element identifies a syntax element by the stage that introduces it (1..41).
 type Element int
@@ -38,7 +42,13 @@ func (m Mode) Argument() string {
 // Modes returns the modes of the plan's mode stage: those of the dialects
 // whose stages the plan runs (formal-plan.md 1.2, 3.4).
 func Modes(p stage.Plan) []Mode {
-	return []Mode{ModeJSDoc, ModeClosure, ModeTS}
+	var out []Mode
+	for _, m := range []Mode{ModeJSDoc, ModeClosure, ModeTS} {
+		if slices.Contains(p.Dialects(), m.Dialect()) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // AcceptedBy reports whether the oracle corresponding to the mode accepted
@@ -157,13 +167,16 @@ func Deleted(use []Element, k int) bool {
 
 // Decide returns the requirement for the input.
 // It panics outside the domain of Req_k and Req^mu_k: a stage outside
-// the plan, or a mode before stage.Mode.
+// the plan, a mode before stage.Mode, or a mode the plan does not have.
 func Decide(in Input) Requirement {
 	if !in.Plan.Contains(in.Stage) {
 		panic("requirement: Decide called with a stage out of range")
 	}
 	if in.Mode != ModeNone && in.Stage < stage.Mode {
 		panic("requirement: Decide called with a mode before the mode stage")
+	}
+	if in.Mode != ModeNone && !slices.Contains(Modes(in.Plan), in.Mode) {
+		panic("requirement: Decide called with a mode the plan does not have")
 	}
 	if in.Generated && Deleted(in.Use, in.Stage) {
 		return Reject

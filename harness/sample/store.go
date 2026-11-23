@@ -56,8 +56,12 @@ type Stored struct {
 	// Generator is the generator.Version the sample was drawn with.
 	Generator string
 	Scope     protocol.Scope
-	Cases     []Case
-	Report    Report
+	// Plan names the cut of the plan a sample of the mode or deletion stage
+	// was drawn in, empty for the full plan; the samples of the syntax
+	// stages are the same in every plan and leave it empty.
+	Plan   string `json:",omitempty"`
+	Cases  []Case
+	Report Report
 }
 
 // Store keeps samples drawn in advance in a directory. Drawing is
@@ -74,7 +78,16 @@ func (s Store) path(k Key) string {
 	return filepath.Join(s.Dir, fmt.Sprintf("pair%d", k.Pair), fmt.Sprintf("%02d-%03d.json", k.Stage, k.N))
 }
 
-// Load returns the stored sample of the key, or ok false if none is stored.
+// planLabel is Stored.Plan of a sample of the key drawn in the store's plan.
+func (s Store) planLabel(k Key) string {
+	if k.Stage < stage.Mode || s.Plan == stage.Full {
+		return ""
+	}
+	return s.Plan.Cut().String()
+}
+
+// Load returns the stored sample of the key, or ok false if none is stored,
+// or if the sample of the mode or deletion stage was drawn in another plan.
 func (s Store) Load(k Key) (Stored, bool, error) {
 	b, err := os.ReadFile(s.path(k))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -90,11 +103,15 @@ func (s Store) Load(k Key) (Stored, bool, error) {
 	if st.Generator != generator.Version {
 		return Stored{}, false, fmt.Errorf("sample: %s was drawn with generator %q, not %q; draw the samples again", s.path(k), st.Generator, generator.Version)
 	}
+	if st.Plan != s.planLabel(k) {
+		return Stored{}, false, nil
+	}
 	return st, true, nil
 }
 
-// Save stores a sample.
+// Save stores a sample, drawn in the store's plan.
 func (s Store) Save(k Key, st Stored) error {
+	st.Plan = s.planLabel(k)
 	b, err := json.Marshal(st)
 	if err != nil {
 		return err
@@ -119,5 +136,5 @@ func (s Store) Get(k Key, scope protocol.Scope, asks oracle.Asks) (Stored, error
 	if err != nil {
 		return Stored{}, err
 	}
-	return Stored{Generator: generator.Version, Scope: scope, Cases: cases, Report: rep}, nil
+	return Stored{Generator: generator.Version, Scope: scope, Plan: s.planLabel(k), Cases: cases, Report: rep}, nil
 }
