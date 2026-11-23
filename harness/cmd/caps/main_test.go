@@ -2,6 +2,8 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -70,5 +72,29 @@ func TestWithHumanTime_shouldAddTheSendBacksToTheSelectedStages(t *testing.T) {
 	// assert
 	if len(got) != 1 || got[1].Time != 5*time.Minute {
 		t.Errorf("want stage 1 with 5 minutes, got %v", got)
+	}
+}
+
+func TestPerStage_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
+	// setup: the C trial of pair 2 has no summary.json; the error must not
+	// show the record's path, whose last element is the group (blinding,
+	// G42; independent audit).
+	runs := t.TempDir()
+	if err := os.WriteFile(filepath.Join(runs, "done.txt"), []byte("2 a attempt1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(runs, "pair2", "attempt1", "T"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runs, "pair2", "attempt1", "T", "summary.json"), []byte(`{"summary":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	_, err := perStage(runs, func(s trial.Summary) map[int]cost.Cost { return s.PerStage })
+
+	// assert
+	if err == nil || strings.Contains(err.Error(), "/C") || !strings.Contains(err.Error(), "pair 2 attempt1") {
+		t.Errorf("want an error naming pair 2 attempt1 only, got %v", err)
 	}
 }

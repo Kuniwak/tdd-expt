@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
@@ -266,32 +267,42 @@ func Load(runs string) ([]Row, error) {
 	var rows []Row
 	for _, a := range acc {
 		for _, g := range []string{"T", "C"} {
-			b, err := os.ReadFile(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "summary.json"))
-			if err != nil {
-				return nil, err
-			}
-			var s struct {
-				Summary trial.Summary `json:"summary"`
-				Error   string        `json:"error"`
-			}
-			if err := json.Unmarshal(b, &s); err != nil {
-				return nil, err
-			}
 			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
-			var x Extra
-			if x.Breakdown, err = ReadBreakdown(filepath.Join(rec, "turns.jsonl"), cost.Opus55); err != nil {
-				return nil, err
+			r, err := loadRecord(rec, a, g)
+			if err != nil {
+				// Name the record by pair and attempt only (blinding, G42).
+				return nil, blind.Error(rec, err)
 			}
-			if x.StageEnd, err = ReadStageEnd(filepath.Join(rec, "stage-end.tsv")); err != nil {
-				return nil, err
-			}
-			if x.Residual, err = ReadResidual(filepath.Join(rec, "residual.tsv")); err != nil {
-				return nil, err
-			}
-			rows = append(rows, RowsWith(a.Pair, a.Type, g, s.Summary, x)...)
+			rows = append(rows, r...)
 		}
 	}
 	return rows, nil
+}
+
+// loadRecord reads the rows of one trial record.
+func loadRecord(rec string, a Accepted, g string) ([]Row, error) {
+	b, err := os.ReadFile(filepath.Join(rec, "summary.json"))
+	if err != nil {
+		return nil, err
+	}
+	var s struct {
+		Summary trial.Summary `json:"summary"`
+		Error   string        `json:"error"`
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, err
+	}
+	var x Extra
+	if x.Breakdown, err = ReadBreakdown(filepath.Join(rec, "turns.jsonl"), cost.Opus55); err != nil {
+		return nil, err
+	}
+	if x.StageEnd, err = ReadStageEnd(filepath.Join(rec, "stage-end.tsv")); err != nil {
+		return nil, err
+	}
+	if x.Residual, err = ReadResidual(filepath.Join(rec, "residual.tsv")); err != nil {
+		return nil, err
+	}
+	return RowsWith(a.Pair, a.Type, g, s.Summary, x), nil
 }
 
 // WriteTSV writes the rows with a header.

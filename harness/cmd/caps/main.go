@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 	"github.com/Kuniwak/tdd-expt/harness/stage"
@@ -119,15 +120,16 @@ func perStage(runs string, stages func(trial.Summary) map[int]cost.Cost) ([]map[
 	var out []map[int]cost.Cost
 	for _, a := range acc {
 		for _, g := range []string{"T", "C"} {
-			b, err := os.ReadFile(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "summary.json"))
+			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+			b, err := os.ReadFile(filepath.Join(rec, "summary.json"))
 			if err != nil {
-				return nil, err
+				return nil, blind.Error(rec, err) // blinding, G42
 			}
 			var s struct {
 				Summary trial.Summary `json:"summary"`
 			}
 			if err := json.Unmarshal(b, &s); err != nil {
-				return nil, err
+				return nil, blind.Error(rec, err)
 			}
 			out = append(out, stages(s.Summary))
 		}

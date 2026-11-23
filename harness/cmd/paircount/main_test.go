@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,4 +81,60 @@ func TestUsageWaits_shouldSumTheWaitsOfTheTurns(t *testing.T) {
 	if _, err := usageWaits(filepath.Join(t.TempDir(), "absent")); err == nil {
 		t.Error("want an error without turns.jsonl")
 	}
+}
+
+// assertBlind fails unless err names the record by pair and attempt only
+// (blinding, G42; independent audit).
+func assertBlind(t *testing.T, err error, label string) {
+	t.Helper()
+	if err == nil || strings.Contains(err.Error(), "/T") || strings.Contains(err.Error(), "/C") || !strings.Contains(err.Error(), label) {
+		t.Errorf("want an error naming %s only, got %v", label, err)
+	}
+}
+
+func TestCalibrationTrials_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
+	// setup: the T trial has summary.json but no probe.json, the C trial
+	// nothing at all
+	runs := t.TempDir()
+	if err := os.WriteFile(filepath.Join(runs, "done.txt"), []byte("201 a attempt1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := filepath.Join(runs, "pair201", "attempt1", "T")
+	if err := os.MkdirAll(rec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rec, "summary.json"), []byte(`{"summary":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	_, _, err := calibrationTrials(runs, false)
+
+	// assert
+	assertBlind(t, err, "pair 201 attempt1")
+
+	// and without summary.json
+	if err := os.Rename(filepath.Join(rec, "summary.json"), filepath.Join(rec, "x")); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = calibrationTrials(runs, false)
+	assertBlind(t, err, "pair 201 attempt1")
+}
+
+func TestSevenDayUse_shouldNameAnUnreadableTranscriptWithoutItsGroup(t *testing.T) {
+	// setup: a transcript that cannot be opened
+	runs := t.TempDir()
+	rec := filepath.Join(runs, "pair201", "attempt1", "C")
+	if err := os.MkdirAll(rec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rec, "transcript.jsonl"), nil, 0o000); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	_, err := sevenDayUse(runs)
+
+	// assert
+	assertBlind(t, err, "pair 201 attempt1")
 }

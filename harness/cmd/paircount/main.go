@@ -20,6 +20,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
@@ -194,30 +195,40 @@ func calibrationTrials(runs string, fiveHour bool) ([]map[int]cost.Cost, float64
 	for _, a := range acc {
 		for _, g := range []string{"T", "C"} {
 			dir := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
-			b, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+			perStage, h, err := calibrationTrial(dir, fiveHour)
 			if err != nil {
-				return nil, 0, err
+				return nil, 0, blind.Error(dir, err) // blinding, G42
 			}
-			var s struct {
-				Summary trial.Summary `json:"summary"`
-			}
-			if err := json.Unmarshal(b, &s); err != nil {
-				return nil, 0, err
-			}
-			trials = append(trials, s.Summary.PerStage)
-			p, err1 := os.Stat(filepath.Join(dir, "probe.json"))
-			e, err2 := os.Stat(filepath.Join(dir, "summary.json"))
-			if err1 != nil || err2 != nil {
-				return nil, 0, fmt.Errorf("%s: no probe.json or summary.json", dir)
-			}
-			waits, err := usageWaits(filepath.Join(dir, "turns.jsonl"))
-			if err != nil {
-				return nil, 0, err
-			}
-			hours = math.Max(hours, pairHours(e.ModTime().Sub(p.ModTime()), waits, fiveHour))
+			trials = append(trials, perStage)
+			hours = math.Max(hours, h)
 		}
 	}
 	return trials, hours, nil
+}
+
+// calibrationTrial returns the per-stage costs of one record and its
+// wall-clock hours.
+func calibrationTrial(dir string, fiveHour bool) (map[int]cost.Cost, float64, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+	if err != nil {
+		return nil, 0, err
+	}
+	var s struct {
+		Summary trial.Summary `json:"summary"`
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, 0, err
+	}
+	p, err1 := os.Stat(filepath.Join(dir, "probe.json"))
+	e, err2 := os.Stat(filepath.Join(dir, "summary.json"))
+	if err1 != nil || err2 != nil {
+		return nil, 0, fmt.Errorf("%s: no probe.json or summary.json", dir)
+	}
+	waits, err := usageWaits(filepath.Join(dir, "turns.jsonl"))
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.Summary.PerStage, pairHours(e.ModTime().Sub(p.ModTime()), waits, fiveHour), nil
 }
 
 // stagesUnderCaps counts the stages a trial would finish or stop at under
@@ -243,7 +254,7 @@ func sevenDayUse(runs string) (float64, error) {
 	for _, path := range files {
 		f, err := os.Open(path)
 		if err != nil {
-			return 0, err
+			return 0, blind.Error(filepath.Dir(path), err) // blinding, G42
 		}
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 1<<20), 1<<28)

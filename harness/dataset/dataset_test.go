@@ -276,3 +276,36 @@ func TestReadStageEnd_shouldReadAShortRowAsMissing(t *testing.T) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
+
+func TestLoad_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
+	// setup: one trial lacks turns.jsonl, the other summary.json; the error
+	// must not show the record's path, whose last element is the group
+	// (blinding, G42; independent audit).
+	runs := t.TempDir()
+	write := func(p, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(runs, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(runs, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("done.txt", "3 b attempt1\n")
+	write("pair3/attempt1/T/summary.json", `{"summary":{"Outcome":0,"Stage":1}}`)
+	write("pair3/attempt1/C/turns.jsonl", "")
+
+	for _, missing := range []string{"T", "C"} {
+		if missing == "C" {
+			write("pair3/attempt1/T/turns.jsonl", "")
+		}
+
+		// execute
+		_, err := dataset.Load(runs)
+
+		// assert
+		if err == nil || strings.Contains(err.Error(), "/T") || strings.Contains(err.Error(), "/C") || !strings.Contains(err.Error(), "pair 3 attempt1") {
+			t.Errorf("want an error naming pair 3 attempt1 only, got %v", err)
+		}
+	}
+}
