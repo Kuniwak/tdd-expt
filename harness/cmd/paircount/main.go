@@ -171,28 +171,35 @@ func utilizationPerDollar(used, calCost, windowScale float64) float64 {
 // reaches 8, or else the first cut reaching 8. The deadline is not
 // extended, and there is no plan above Ultra to ask about.
 func decide(cuts []map[string]any) string {
+	msg, _ := decision(cuts)
+	return msg
+}
+
+// decision returns decide's message and the index of the chosen cut in
+// cuts, or -1 for no main experiment.
+func decision(cuts []map[string]any) (string, int) {
 	full := cuts[0]
 	if n := full["pairs"].(int); n >= 10 {
-		return fmt.Sprintf("run every stage with %d pairs (plan 3.4)", n)
+		return fmt.Sprintf("run every stage with %d pairs (plan 3.4)", n), 0
 	}
 	const reset = "fewer than 10 pairs without the reset: use the reset of the seven-day window; "
 	if n := full["pairs_with_reset"].(int); n >= 10 {
-		return reset + fmt.Sprintf("run every stage with %d pairs (plan 3.4, G35)", n)
+		return reset + fmt.Sprintf("run every stage with %d pairs (plan 3.4, G35)", n), 0
 	}
-	for _, c := range cuts[1:] {
+	for i, c := range cuts[1:] {
 		if n := c["pairs_with_reset"].(int); n >= 10 {
-			return reset + fmt.Sprintf("still fewer than 10: take cut %q with %d pairs (plan 3.4, G35)", c["cut"], n)
+			return reset + fmt.Sprintf("still fewer than 10: take cut %q with %d pairs (plan 3.4, G35)", c["cut"], n), i + 1
 		}
 	}
 	if n := full["pairs_with_reset"].(int); n >= 8 {
-		return reset + fmt.Sprintf("no cut reaches 10: run every stage with %d pairs (plan 3.4, G35)", n)
+		return reset + fmt.Sprintf("no cut reaches 10: run every stage with %d pairs (plan 3.4, G35)", n), 0
 	}
-	for _, c := range cuts[1:] {
+	for i, c := range cuts[1:] {
 		if n := c["pairs_with_reset"].(int); n >= 8 {
-			return reset + fmt.Sprintf("fewer than 8 with every stage and no cut reaches 10: take cut %q with %d pairs (plan 3.4, G35)", c["cut"], n)
+			return reset + fmt.Sprintf("fewer than 8 with every stage and no cut reaches 10: take cut %q with %d pairs (plan 3.4, G35)", c["cut"], n), i + 1
 		}
 	}
-	return "fewer than 8 pairs with the reset and any cut: no main experiment (plan 3.4)"
+	return "fewer than 8 pairs with the reset and any cut: no main experiment (plan 3.4)", -1
 }
 
 func check(err error) {
