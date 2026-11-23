@@ -427,3 +427,38 @@ G4（`metrics/static.mjs`）、G2（`metrics/within.go`）、G8（`session`、`t
 閾値（A17）を課すパッケージ（`requirement`、`stage`、`protocol`、`cost`、`compliance`、`fault`、`oracle`）は、今回変えていない。
 スクリプト（`pairs.sh`、`accepted.sh`、`check-snapshots.sh`、`records.sh`）は gremlins の対象外で、偽の `runtrial`、`classify`、`health`、`docker`、`python3` で動かすテスト（`cmd/runtrial` の `TestPairsScript_*`、`TestAcceptedScript_*`、`TestCheckSnapshotsScript_*`）で確かめた。`TestPairsScript_shouldKeepTheGroupsOffEveryCommandLineAndEnvironment` は、変更の前の `pairs.sh` で失敗する（`-group`、`T`、`C` と `.../T` のパスを見つける）ことを確かめてから実装した。
 `analysis/records.R` と、それを使う `design.R`、`prior.R`、`compliance.R`、`exclude.R` の変更は gremlins の対象外で、`check_records.R`（両方の形の合成の記録）とほかの `check_*.R` で確かめた。
+
+## 段階を削る仕組みの後の測り直し（2026-11-23、DR-109 の決定 1、G79）
+
+段階を削る仕組みで変えたパッケージを、これまでと同じ方法（`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ順に）で測った。測った版は 8a1c560 である。強さは殺した ÷（殺した + 生き残った）で、時間切れは殺したに数えず括弧に書く。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| stage | 67 | 0 | 1 | 100% | 合格 |
+| requirement | 14 | 0 | 0 | 100% | 合格 |
+| protocol | 23 | 0 | 0 | 100% | 合格 |
+| cost | 71 | 1 | 12 | 99% | 合格 |
+| trial | 24 | 1 | 0 | 96% | 対象外 |
+| sample | 58（時間切れ 1） | 3 | 0 | 95% | 対象外 |
+| scorer | 33 | 0 | 40 | 100% | 対象外 |
+| missing | 68 | 0 | 2 | 100% | 対象外 |
+| dataset | 63 | 3 | 0 | 95% | 対象外 |
+| testability | 27 | 0 | 62 | 100% | 対象外 |
+| cmd/runtrial | 85 | 0 | 91 | 100% | 対象外 |
+| cmd/pregen | 11 | 0 | 17 | 100% | 対象外 |
+| cmd/caps | 10 | 0 | 10 | 100% | 対象外 |
+| cmd/paircount | 36 | 0 | 50 | 100% | 対象外 |
+| cmd/compliance | 25 | 0 | 65 | 100% | 対象外 |
+| cmd/testability | 8 | 0 | 49 | 100% | 対象外 |
+| cmd/subjecttests | 5 | 0 | 31 | 100% | 対象外 |
+| cmd/stageend | 1 | 0 | 65 | 100% | 対象外 |
+
+閾値を課す stage、requirement、protocol、cost は、初回から 80% を超えた。
+生き残りは、どれもこの変更で触れていないコードにあり、前の記録の分類のとおりである。
+- cost：`cost.go:123`（傾きがちょうど 0 のときの境界。等価）。
+- trial：`trial.go:189`（採点の回数の数え方。記録の番号にだけ使う）。
+- sample：`sample.go:104`（正しい入力と不正な入力を引く順序の条件。標本の大きさと要求の正しさは別のテストで確かめている）。
+- dataset：`dataset.go:117`、`:414`、`:416`（並べ替えの比較の境界。安定な並べ替えか、同じ値が来ないので等価）。
+
+覆わない変異は、これまでと同じく、コンテナ、オラクル、記録とファイルの読み込み、Claude Code の起動を使う部分である。削った段階の列の採点と標本は、本物のオラクルと採点のサーバーを使う結合テスト（`scorer/cut_e2e_test.go`、`sample/cut_oracle_test.go`）で確かめた（`HARNESS_UNIT_ONLY` を付けない `go test ./...` に含まれる）。
+`scripts/pairs.sh` は gremlins の対象外で、偽の `runtrial` で動かすテスト（`cmd/runtrial/pairs_plan_test.go`）で確かめた。`analysis/stages.R` と記録の読み込み（`design.R`、`compliance.R`、`prior.R`）、`run_*.R` の変更は、`check_stages.R` とほかの `check_*.R` で確かめた。
