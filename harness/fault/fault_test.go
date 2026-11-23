@@ -40,3 +40,21 @@ func TestClassify(t *testing.T) {
 		})
 	}
 }
+
+func TestClassify_shouldTakeATruncationWhileResendingForTheAgentSide(t *testing.T) {
+	// setup: the trial was truncated at a cap while a turn that ended with an
+	// error was being sent again; the pair is not redone (DR-114)
+	dir := t.TempDir()
+	summary := `{"summary":{"Outcome":1,"TruncatedAtError":true},"error":""}`
+	if err := os.WriteFile(filepath.Join(dir, "summary.json"), []byte(summary), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	got, reason := fault.Classify(dir)
+
+	// assert
+	if got != fault.AgentSide || reason != "truncated while resending a turn that ended with an error" {
+		t.Errorf("want the agent side, truncated while resending, got %v, %q", got, reason)
+	}
+}

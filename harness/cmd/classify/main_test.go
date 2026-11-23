@@ -66,3 +66,22 @@ func TestReport_shouldGiveTheClassOfATrialWithoutAFault(t *testing.T) {
 		t.Errorf("want none completed, got %q", got)
 	}
 }
+
+func TestReport_shouldNotGiveAHarnessFaultForATruncationWhileResending(t *testing.T) {
+	// setup: pairs.sh redoes a pair only for the class "harness" (DR-114)
+	rec := filepath.Join(t.TempDir(), "runs", "pair3", "attempt1", "0a1b2c3d4e5f")
+	if err := os.MkdirAll(rec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rec, "summary.json"), []byte(`{"summary":{"Outcome":1,"TruncatedAtError":true},"error":""}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	got := report(rec)
+
+	// assert
+	if got != "agent truncated while resending a turn that ended with an error" {
+		t.Errorf("got %q", got)
+	}
+}

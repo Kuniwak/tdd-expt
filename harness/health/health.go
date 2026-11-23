@@ -82,10 +82,13 @@ func Inspect(dir string) (failed, notes []string) {
 			total = e.Turn.SessionTotal
 		}
 		// A turn that ended with an error and was sent again has its time
-		// excluded from the time cost (DR-093).
+		// excluded from the time cost (DR-093, DR-114).
 		resent := e.Turn.EndedWithError()
 		if e.Turn.SessionID == "" || e.Turn.Wall <= 0 || e.Cost.Time <= 0 && !resent || e.Cost.Time < 0 {
 			fail("turn %d: missing session, wall time, or time cost", i)
+		}
+		if resent && e.Cost.Time > 0 {
+			fail("turn %d: ended with an error, but its time is in the time cost", i)
 		}
 	}
 	// Token costs are per turn: their sum equals the session's cumulative

@@ -17,7 +17,8 @@ type Class int
 const (
 	// None: the trial completed.
 	None Class = iota
-	// AgentSide: the trial was truncated (formal-plan.md 1.11).
+	// AgentSide: the trial was truncated (formal-plan.md 1.11), also while
+	// a turn that ended with an error was being sent again (DR-114).
 	AgentSide
 	// HarnessSide: a harness-side fault; both trials of the pair are redone.
 	HarnessSide
@@ -45,6 +46,11 @@ func Classify(dir string) (Class, string) {
 		return HarnessSide, s.Error
 	}
 	if s.Summary.Outcome == trial.TruncatedAt {
+		// A turn that kept ending with an error is sent again until a cap
+		// truncates the trial; the pair is not redone (DR-114).
+		if s.Summary.TruncatedAtError {
+			return AgentSide, "truncated while resending a turn that ended with an error"
+		}
 		return AgentSide, "truncated"
 	}
 	return None, "completed"

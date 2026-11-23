@@ -5,6 +5,9 @@
 # fault in either trial is redone (attempt directories keep every record), at
 # most 3 times; a pair failing a fourth time is recorded as missing. The
 # decision is mechanical and made before any outcome is computed.
+# A turn that Claude Code ends with an error is sent again until it recovers
+# or a cap truncates the trial; such a truncation is not a fault and the
+# pair is not redone (DR-114). A container that stopped is still a fault.
 # No process the script starts has a group on its command line or in its
 # environment (DR-109, decision 2): the two records of an attempt have
 # random names, and groups.tsv in the attempt directory, readable by the

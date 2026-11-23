@@ -73,6 +73,20 @@ func TestCheck_shouldFailACompletedTurnWithoutTimeCost(t *testing.T) {
 	}
 }
 
+func TestCheck_shouldFailAResentTurnWithTimeCost(t *testing.T) {
+	// setup: the time of a turn that ended with an error must be left out of
+	// the time cost (DR-114)
+	counted := strings.Replace(resentTurn, `"Cost":{"Time":0`, `"Cost":{"Time":1000`, 1)
+
+	// execute
+	failed := health.Check(record(t, completedTurn, counted))
+
+	// assert
+	if len(failed) != 1 || !strings.Contains(failed[0], "ended with an error") {
+		t.Errorf("want one failure for the errored turn's time, got %v", failed)
+	}
+}
+
 func TestCheck_shouldFailWhenTheReportedCostsMissTheSessionTotal(t *testing.T) {
 	// setup: per-turn costs 0.5 + 0.25 but the session total says 1.0
 	resent := strings.Replace(resentTurn, `"SessionTotal":0.75`, `"SessionTotal":1.0`, 1)
