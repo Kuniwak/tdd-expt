@@ -356,8 +356,8 @@ func TestUnrecovered_shouldCountTheTurnsResendingDidNotRecoverPerKindAndGroup(t 
 
 func TestWriteUnrecovered_shouldWriteATSVWithOneLinePerKind(t *testing.T) {
 	var b strings.Builder
-	err := dataset.WriteUnrecovered(&b, []dataset.UnrecoveredCount{{Kind: "api_error: a\nb", Group: "T", Count: 2}})
-	if err != nil || b.String() != "kind\tgroup\tcount\napi_error: a\\nb\tT\t2\n" {
+	err := dataset.WriteUnrecovered(&b, []dataset.UnrecoveredCount{{Kind: "api_error: a\nb", Group: "T", Count: 2}, {Kind: "unknown", Group: "C", Count: 1}})
+	if err != nil || b.String() != "kind\tgroup\tcount\napi_error: a\\nb\tT\t2\nunknown\tC\t1\n" {
 		t.Errorf("got %q, %v", b.String(), err)
 	}
 }

@@ -99,7 +99,7 @@ func TestGate_shouldReportAnUnjudgeableShareOver10PercentAsALimitation(t *testin
 	share, note := g.UnjudgeableShare(), g.LimitNote()
 
 	// assert
-	if share != 0.2 || !strings.Contains(note, "limitation") || strings.Contains(note, "owner") {
+	if share != 0.2 || !strings.Contains(note, "20%") || !strings.Contains(note, "limitation") || strings.Contains(note, "owner") {
 		t.Errorf("got %v, %q", share, note)
 	}
 }
