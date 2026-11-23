@@ -134,7 +134,7 @@ A1〜A20 と G1〜G79 の判定の結果は DR-107、DR-108、DR-110 にあり�
 - `runtrial`、`trial`、`session`、`env`、`pairs.sh`、`health`、`fault` を変えたら、故障注入テスト（`scripts/fault-inject.sh`）。DR-114（送り直しの上限をなくすことと、その追記の上限の判定）は `trial`、`session`、`cost`、`env`、`health`、`fault` を変えたので、故障注入テストと連続 10 試行の試運転をやり直す（上の「凍結の前に残るもの」の 3 の 2 と 3。どちらもまだ動かしていない）。DR-114 の決定 3 の Q3 で `runtrial`（`-merge`）と `trial`（`Config.Next`）も変えたが、`-merge` のない試行の経路は変えていないので、同じやり直しに含める。
 - 故障注入テストと試運転は、予備実験 b より先に行う（runbook の準備の手順 6〜9）。
 - 盲検化のテスト：`cmd/classify` の理由と `runtrial` の probe のエラーが記録のパスと群の probe の基準のファイルの名前を出さないこと（`cmd/classify` と `cmd/runtrial` の `TestReport_*`、`TestCheckBaseline_*`）。`pairs.sh` が起こすプロセスの引数と環境変数に群が出ないこと（`cmd/runtrial` の `TestPairsScript_*`、偽の `runtrial` と `docker` で動かす）と、`CLAUDE.md` を両群で同じコマンドで置くこと（`env` の `TestPutFiles_*`）。これらは `go test ./...` に含まれる（`HARNESS_UNIT_ONLY` では飛ばす）。連続 10 試行の試運転では、試行の後に `groups.tsv` が所有者だけが読める（`stat -f %Lp` が 600）ことを、中身を開かずに確かめる（DR-109、G78）。
-- `generator/`、`sample/`、`oracle/`、`requirement/`、`stage/` を変えたら、標本を作り直す（runbook の準備の手順 5。古い `runs/samples` は消してから作る）。
+- `generator/`、`sample/`、`oracle/`、`requirement/`、`stage/` を変えたら、標本を作り直す（runbook の準備の手順 5。前の版の `runs/samples` は、前の版の名前を付けた別名に移してから作る。例：`mv ../runs/samples ../runs/samples-2026-11-22.2`）。
 - `env/` を変えたら、イメージを作り直す（runbook の準備の手順 2）。
 - 段階の列（`stage/stageplan.go`）と、それを受け取るパッケージ（`requirement/`、`sample/`、`scorer/`、`protocol/`、`trial/`、`cost/`、試行の後のツール）を変えたら、削った段階の列の結合テスト（`scorer/cut_e2e_test.go`、`sample/cut_oracle_test.go`、`generator/cut_test.go`）を本物のオラクルで通す（`HARNESS_UNIT_ONLY` を付けずに `go test ./...`）。試運転（段階 1〜3）は段階 42 に届かないので、削った後のモードと削除の段階は、この結合テストで確かめる（DR-109 の決定 1、G79）。
 

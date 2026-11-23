@@ -10,7 +10,8 @@
 2. イメージを作る：`harness/env/build.sh`（エージェント）と `docker build -t tdd-expt-analysis:latest analysis/image`（解析）。
 3. オラクルを用意する：`harness/oracle/setup.sh`
 4. 単体テストと結合テストを通す：`cd harness && go test ./...`
-5. 標本を前もって作る（組 1〜14、段階 1〜5、各段階 10 回分。組 11〜14 は欠測を補う組の分、G33）：
+5. 標本を前もって作る（組 1〜14、段階 1〜5、各段階 10 回分。組 11〜14 は欠測を補う組の分、G33）。前の生成器の版で作った `runs/samples` が残っていれば、先に前の版の名前を付けた別名に移す（`pregen` は前の版の標本を見つけると止まる）。前の版は、標本の `Generator` の値（`python3 -I -c "import json,sys;print(json.load(open(sys.argv[1]))['Generator'])" ../runs/samples/pair1/01-000.json`）である。2026-11-22.2 の版なら次のとおり。
+   `mv ../runs/samples ../runs/samples-2026-11-22.2`
    `go run ./cmd/pregen -dir ../runs/samples -first-pair 1 -last-pair 14 -last-stage 5 -scorings 10 -phase pilot`
 6. 故障注入テストを動かす（`freeze-procedure.md` 3 章）：`bash scripts/fault-inject.sh ../runs/faults-6 <トークンのファイル> | tee ../runs/faults-6.txt`。すべてのシナリオが PASS であることを確かめる。故障注入テストと次の試運転を予備実験 b より先に置くのは、ハーネスの故障で b の試行を無駄にしないためである。
 7. 連続 10 試行の試運転を動かす：`caffeinate -dims scripts/pairs.sh shakedown 1 5 ../runs/shakedown/batch12 <トークンのファイル>`。5 組のどの attempt にもハーネス側の故障がなく、健全性チェックに合格すること（`pairs.log` が組 1〜5 の `attempt 1` の 5 行だけで、どの行の `faults=[...]` にも `harness` がなく `health=ok` であり、`done.txt` が 5 行で `missing.txt` が空であること）、各 attempt の `groups.tsv` のモードが 600 であること（`stat -f %Lp ../runs/shakedown/batch12/pair*/attempt*/groups.tsv | sort -u` が 600 だけを出す。中身は開かない）を確かめる。その記録で、試行の後のツール（「受け入れた組が 5 組（と 10 組）になった後の判定」と「すべての試行の後の計測」の節のコマンドの `../runs/pilot` を `../runs/shakedown/batch12` に替えたもの。`cmd/testability` は 1 試行の段階 3 だけ）が最後まで動くことを確かめる。出力の値は見ない。
@@ -258,7 +259,7 @@ cd harness   # 以降は harness で動かす
 ```sh
 recs=$(bash scripts/accepted.sh ../runs/pilot)
 go run ./cmd/metrics -harness . $recs                                       # 設計の指標 F1〜F4 と F6（design.tsv。DR-102）
-go run ./cmd/testability -token-file <トークンのファイル> $recs              # F5（testability.jsonl）。1 回あたりの費用と時間、上限（20 ドル、8 時間）で止まったか（limit_hit）を測る
+go run ./cmd/testability -token-file <トークンのファイル> -stages 5 $recs    # F5（testability.jsonl）。段階 5 だけで、最後まで動くことだけを確かめる
 go run ./cmd/stageend -harness . -samples ../runs/samples-stageend ../runs/pilot   # 段階の終わりの不一致率と残っている欠陥の率（stage-end.tsv、residual.tsv。A16）
 go run ./cmd/subjecttests -harness . $recs                                  # 被験者のテストのカバレッジと期待値の正しさ（subject-tests.jsonl。DR-106 の指標 2、G64）
 go run ./cmd/overfit -harness . $recs                                       # 反例の決め打ちの検出（overfit.tsv、overfit-matches.tsv。DR-106 の指標 3、G64）
@@ -272,6 +273,7 @@ go run ./cmd/dataset -resends -pooled ../runs/pilot                         # �
 並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（G37）。
 読んだ割合は、両群をまとめた形でだけ動かし、最後まで動くことと行の数と所要時間だけを見る（計画 2.9、G85）：
 `cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest Rscript run_reading.R /runs/pilot /runs/pilot/reading pooled && cd harness`
+`cmd/testability` は段階 5 だけで測り、最後まで動くことと所要時間だけを確かめる。1 回あたりの費用は、組の数の見積もりに使わない（DR-115 の決定 1。下の「本実験の組の数」）ので、段階 1〜5 のすべてで測る理由がない。
 上の出力のうち、見てよいのは両群をまとめた量と、費用と時間だけである。`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit` は、両群をまとめて欠測の多さ（`cmd/missing` の出力）と所要時間だけを確かめる（計画 2.6、G56、G64、G72）。計画 2.6 の副次的な結果（`analysis/run_secondary.R`）は群ごとの値を出すので、予備実験では動かさない。
 
 ## 上限（計画 1.11、G13、G22、G34）
