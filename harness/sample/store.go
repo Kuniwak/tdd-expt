@@ -28,6 +28,13 @@ func (k Key) Rand() *rand.Rand {
 	return rand.New(rand.NewPCG(Seed(k)))
 }
 
+// PickRand returns the random source that chooses which wrong input of the
+// sample to shrink (formal-plan.md 1.6). It is derived from the same key as
+// the sample but labelled apart, so its draws never shift the sample's.
+func (k Key) PickRand() *rand.Rand {
+	return rand.New(rand.NewPCG(fnv1a(fmt.Sprintf("pick/%d/%d/%d", k.Pair, k.Stage, k.N)), k.Pair))
+}
+
 // Seed derives the seed of the sample from its key.
 func Seed(k Key) (uint64, uint64) {
 	return fnv1a(fmt.Sprintf("%d/%d/%d", k.Pair, k.Stage, k.N)), k.Pair

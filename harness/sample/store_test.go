@@ -102,3 +102,29 @@ func TestStore_Get_shouldUseTheStoredSampleOfTheScope(t *testing.T) {
 		})
 	}
 }
+
+func TestKey_PickRand_shouldBeReproducibleAndIndependentOfTheSample(t *testing.T) {
+	// setup
+	key := sample.Key{Pair: 3, Stage: 5, N: 2}
+	draw := func(r interface{ Uint64() uint64 }) [4]uint64 {
+		return [4]uint64{r.Uint64(), r.Uint64(), r.Uint64(), r.Uint64()}
+	}
+
+	// execute
+	pick := draw(key.PickRand())
+	again := draw(key.PickRand())
+	drawing := draw(key.Rand())
+	otherPair := draw(sample.Key{Pair: 4, Stage: 5, N: 2}.PickRand())
+	otherStage := draw(sample.Key{Pair: 3, Stage: 6, N: 2}.PickRand())
+	otherN := draw(sample.Key{Pair: 3, Stage: 5, N: 3}.PickRand())
+
+	// assert
+	if pick != again {
+		t.Errorf("the same key gave %v and %v", pick, again)
+	}
+	for name, other := range map[string][4]uint64{"the sample's source": drawing, "another pair": otherPair, "another stage": otherStage, "another count": otherN} {
+		if pick == other {
+			t.Errorf("the pick source equals %s: %v", name, pick)
+		}
+	}
+}
