@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 )
 
@@ -86,8 +87,9 @@ func collect(runs string, accepted []dataset.Accepted) (pooled, error) {
 	var r pooled
 	for _, a := range accepted {
 		for _, g := range []string{"T", "C"} {
-			if err := r.add(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g), filepath.Join("pair"+a.Pair, a.Attempt)); err != nil {
-				return pooled{}, err
+			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+			if err := r.add(rec, filepath.Join("pair"+a.Pair, a.Attempt)); err != nil {
+				return pooled{}, blind.Error(rec, err) // blinding, G42
 			}
 		}
 	}

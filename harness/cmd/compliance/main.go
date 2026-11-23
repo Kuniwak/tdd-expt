@@ -102,7 +102,7 @@ func main() {
 			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
 			secErr, err := t.record(rec, pair)
 			if err != nil {
-				fail(withoutGroup(err, a.Pair, a.Attempt, rec))
+				fail(withoutGroup(err, rec))
 			}
 			recs, secErrs[rec] = append(recs, rec), secErr
 		}
@@ -122,9 +122,10 @@ func main() {
 }
 
 // withoutGroup names the failed record by its pair and attempt only, so the
-// message does not tell which group failed (blinding, assumption G42).
-func withoutGroup(err error, pair, attempt, rec string) error {
-	return fmt.Errorf("pair %s %s: %s", pair, attempt, strings.ReplaceAll(err.Error(), rec, "<record>"))
+// message does not tell which group failed (blinding, assumption G42); the
+// record's path is taken out as written, cleaned, and absolute (blind).
+func withoutGroup(err error, rec string) error {
+	return blind.Error(rec, err)
 }
 
 func fail(err error) {

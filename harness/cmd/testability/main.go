@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
@@ -79,7 +80,7 @@ func main() {
 func (t tool) run(recs []string, only []int) error {
 	for _, rec := range recs {
 		if err := t.record(rec, only); err != nil {
-			return fmt.Errorf("%s: %w", rec, err)
+			return blind.Error(rec, err) // blinding, G42
 		}
 	}
 	return nil

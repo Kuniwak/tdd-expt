@@ -169,6 +169,21 @@ func TestMergeEvaluations_shouldJoinTheAgreementsOfLoadedChunks(t *testing.T) {
 	}
 }
 
+func TestWithoutGroup_shouldHideTheAbsoluteRecordPath(t *testing.T) {
+	// setup: git names the record by its absolute path
+	rec := "../runs/pilot/pair3/attempt1/C"
+	abs, _ := filepath.Abs(rec)
+	err := errors.New("git --git-dir " + abs + "/harness/snap.git show: exit status 128")
+
+	// execute
+	got := withoutGroup(err, rec)
+
+	// assert
+	if strings.Contains(got.Error(), "/C") {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestWithoutGroup_shouldHideTheRecordPath(t *testing.T) {
 	// setup: the record path names the group (blinding, verification after
 	// the fourth audit, finding C).
@@ -176,7 +191,7 @@ func TestWithoutGroup_shouldHideTheRecordPath(t *testing.T) {
 	err := errors.New("git --git-dir ../runs/pilot/pair3/attempt1/C/harness/snap.git show: exit status 128")
 
 	// execute
-	got := withoutGroup(err, "3", "attempt1", rec)
+	got := withoutGroup(err, rec)
 
 	// assert
 	if strings.Contains(got.Error(), "/C") || !strings.Contains(got.Error(), "pair 3 attempt1") {

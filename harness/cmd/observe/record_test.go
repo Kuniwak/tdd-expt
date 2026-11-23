@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/dataset"
 )
 
 func TestDeniedFetches_shouldCountTheDeniedPackages(t *testing.T) {
@@ -75,5 +77,20 @@ func TestPeakUsage_shouldTakeTheLargestWorkDirectory(t *testing.T) {
 	// assert
 	if err != nil || kb != 300 || inodes != 10 {
 		t.Errorf("got %d, %d, %v; want 300, 10", kb, inodes, err)
+	}
+}
+
+func TestCollect_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
+	// setup: the records of pair 4 are missing; the error must not show the
+	// record's path, whose last element is the group (blinding, G42;
+	// independent audit).
+	runs := t.TempDir()
+
+	// execute
+	_, err := collect(runs, []dataset.Accepted{{Pair: "4", Type: "b", Attempt: "attempt1"}})
+
+	// assert
+	if err == nil || strings.Contains(err.Error(), "/T") || !strings.Contains(err.Error(), "pair 4 attempt1") {
+		t.Errorf("want an error naming pair 4 attempt1 only, got %v", err)
 	}
 }

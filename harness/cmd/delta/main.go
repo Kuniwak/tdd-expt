@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 )
@@ -54,9 +55,10 @@ func readTrials(runs string, accepted []dataset.Accepted) ([]compliance.TrialRes
 	var trials []compliance.TrialResult
 	for _, a := range accepted {
 		for _, g := range []string{"T", "C"} {
-			b, err := os.ReadFile(filepath.Join(runs, "pair"+a.Pair, a.Attempt, g, "compliance.json"))
+			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+			b, err := os.ReadFile(filepath.Join(rec, "compliance.json"))
 			if err != nil {
-				return nil, fmt.Errorf("run cmd/compliance first: %w", err)
+				return nil, fmt.Errorf("run cmd/compliance first: %w", blind.Error(rec, err)) // blinding, G42
 			}
 			var c struct {
 				Unjudgeable bool `json:"unjudgeable"`
@@ -64,7 +66,7 @@ func readTrials(runs string, accepted []dataset.Accepted) ([]compliance.TrialRes
 				Minus       bool `json:"did_tdd_minus"`
 			}
 			if err := json.Unmarshal(b, &c); err != nil {
-				return nil, err
+				return nil, blind.Error(rec, err)
 			}
 			trials = append(trials, compliance.TrialResult{Group: g, Unjudgeable: c.Unjudgeable, DidTDDPlus: c.Plus, DidTDDMinus: c.Minus})
 		}

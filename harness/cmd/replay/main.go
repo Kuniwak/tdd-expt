@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/replay"
@@ -32,7 +33,7 @@ func main() {
 func run(harness string, recs []string) error {
 	for _, rec := range recs {
 		if err := replayRecord(harness, rec); err != nil {
-			return fmt.Errorf("%s: %w", rec, err)
+			return blind.Error(rec, err) // blinding, G42
 		}
 	}
 	return nil

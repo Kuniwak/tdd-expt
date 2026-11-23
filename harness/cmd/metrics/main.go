@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 )
 
@@ -34,7 +35,7 @@ func main() {
 func run(recs []string, image, script string) error {
 	for _, rec := range recs {
 		if err := measure(rec, image, script); err != nil {
-			return fmt.Errorf("%s: %w", rec, err)
+			return blind.Error(rec, err) // blinding, G42
 		}
 	}
 	return nil
