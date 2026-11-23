@@ -2,6 +2,7 @@ package protocol_test
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -108,5 +109,50 @@ func TestFixedMessages_shouldMatchFormalPlan(t *testing.T) {
 				t.Errorf("want %q, got %q", want, tc.got)
 			}
 		})
+	}
+}
+
+func TestSeveralCounterexamples_shouldMatchFormalPlan(t *testing.T) {
+	// setup: the block of several counterexamples, its item repeated for
+	// each counterexample with the sentence of its outcome taken from the
+	// block of one counterexample (appendix A.3).
+	blocks, modeSuffix := planA3(t)
+	block, ok := blocks["段階 42 で反例が 2 件以上ある場合"]
+	if !ok {
+		t.Fatal("block of several counterexamples not found in appendix A.3")
+	}
+	head, item, ok := strings.Cut(block, "\n")
+	if !ok {
+		t.Fatalf("want a head line and an item, got %q", block)
+	}
+	sentence := func(label string) string {
+		first, _, _ := strings.Cut(blocks[label], "\n")
+		return strings.TrimPrefix(first, "お任せします。")
+	}
+	fill := func(n int, s, input, mode string) string {
+		suffix := ""
+		if mode != "" {
+			suffix = strings.Replace(modeSuffix, "<μ>", mode, 1)
+		}
+		return strings.NewReplacer("<番号>", strconv.Itoa(n), "<文>", s, "<入力>", input, "<モード>", suffix).Replace(item)
+	}
+	want := strings.Join([]string{
+		strings.Replace(head, "<N>", "3", 1),
+		fill(1, sentence("要求が accept で、拒否した場合"), "typeof a", "closure"),
+		fill(2, sentence("要求が reject で、受理した場合"), "a[]", "closure"),
+		fill(3, sentence("時間切れの場合"), "(((a", ""),
+	}, "\n")
+	r := protocol.Several([]protocol.Counterexample{
+		{Outcome: protocol.AcceptRejected, Input: "typeof a", Mode: requirement.ModeClosure},
+		{Outcome: protocol.RejectAccepted, Input: "a[]", Mode: requirement.ModeClosure},
+		{Outcome: protocol.Timeout, Input: "(((a"},
+	})
+
+	// execute
+	got := r.Message()
+
+	// assert
+	if got != want {
+		t.Errorf("want %q, got %q", want, got)
 	}
 }
