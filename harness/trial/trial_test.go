@@ -473,3 +473,89 @@ func TestRun_shouldTakeTheNextStepFromNextWhenGiven(t *testing.T) {
 		t.Errorf("got %+v", sum)
 	}
 }
+
+func TestRun_shouldCountTheLostTimeTowardTheTimeCapButNotTheTimeCost(t *testing.T) {
+	// setup: every turn ends with an error, uses no tokens, and runs a
+	// second; the time cap of stage 1 is 3 seconds (DR-114, addendum)
+	f := &fake{turns: failing(nil, 0, 20, "api_error: invalid_request")}
+	cfg := f.config(func(_ int, spent cost.Cost, _ time.Duration, _ int) bool { return spent.Time >= 3*time.Second })
+	cfg.Prices = cost.Prices{}
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: stopped at the cap, the stage's time cost still 0 as its
+	// lower bound
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || !sum.TruncatedAtError || len(f.messages) != 3 ||
+		sum.PerStage[1] != (cost.Cost{}) || sum.ErrorTime != 3*time.Second {
+		t.Errorf("want truncation at the third errored turn with no time cost, got %+v after %d messages", sum, len(f.messages))
+	}
+}
+
+// limitCall is what a trial checked its limits against.
+type limitCall struct {
+	stage int
+	spent time.Duration
+	run   time.Duration
+}
+
+func TestRun_shouldCheckTheLimitsWithTheLostTimeOfTheStageAndOfTheTrial(t *testing.T) {
+	// setup: at stage 1 a turn ends with an error, then one completes; at
+	// stage 2 a turn ends with an error, then one completes; each runs a
+	// second
+	f := &fake{turns: failing(failing(nil, 0, 1, "api_error: overloaded"), 2, 1, "api_error: overloaded")}
+	var truncated, left []limitCall
+	cfg := f.config(func(k int, spent cost.Cost, run time.Duration, _ int) bool {
+		truncated = append(truncated, limitCall{k, spent.Time, run})
+		return false
+	})
+	cfg.LastStage = 2
+	cfg.TimeLeft = func(k int, spent cost.Cost, run time.Duration) time.Duration {
+		left = append(left, limitCall{k, spent.Time, run})
+		return time.Hour
+	}
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: the lost time of stage 1 counts toward the run time at stage
+	// 2, not toward the stage's cost; the recorded costs leave it out
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := time.Second
+	wantTruncated := []limitCall{{1, s, s}, {1, 2 * s, 2 * s}, {2, s, 3 * s}, {2, 2 * s, 4 * s}}
+	wantLeft := []limitCall{{1, 0, 0}, {1, s, s}, {2, 0, 2 * s}, {2, s, 3 * s}}
+	if !slices.Equal(truncated, wantTruncated) || !slices.Equal(left, wantLeft) {
+		t.Errorf("want checks %v and time left asked with %v, got %v and %v", wantTruncated, wantLeft, truncated, left)
+	}
+	if sum.PerStage[1].Time != s || sum.PerStage[2].Time != s || sum.ErrorTime != 2*s {
+		t.Errorf("want a second of time cost at each stage and 2 seconds lost, got %+v", sum)
+	}
+}
+
+func TestRun_shouldCheckTheLimitsAfterASendBackWithTheLostTime(t *testing.T) {
+	// setup: a turn ends with an error, then the scoring of the next fails;
+	// the trial stops when the stage's time with the lost time reaches 2
+	// seconds, which only the check after the send-back sees
+	f := &fake{failAt: map[int]bool{0: true}, turns: failing(nil, 0, 1, "api_error: overloaded")}
+	var calls int
+	cfg := f.config(func(_ int, spent cost.Cost, _ time.Duration, sendBacks int) bool {
+		calls++
+		return sendBacks == 1 && spent.Time >= 2*time.Second
+	})
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || sum.TruncatedAtError || len(f.messages) != 2 || sum.PerStage[1].Time != time.Second {
+		t.Errorf("want truncation after the send-back with a second of time cost, got %+v after %d messages", sum, len(f.messages))
+	}
+}

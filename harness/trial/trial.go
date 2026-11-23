@@ -44,12 +44,16 @@ type TokLeft func(k int, spent cost.Cost) float64
 
 // TimeLeft returns how long the next turn at stage k may run before the trial
 // is truncated, so that cost is also watched during a turn (formal-plan.md 1.11).
+// spent and run include the time of the turns that ended with an error, as
+// in Truncated.
 type TimeLeft func(k int, spent cost.Cost, run time.Duration) time.Duration
 
 // Truncated decides whether the trial is truncated at stage k, given the
 // per-stage cost so far, the trial's run time, and the send-backs at k
 // (formal-plan.md 1.11: cost caps for the main experiment, run time and
-// send-backs for the pilot).
+// send-backs for the pilot). The time of spent and run includes the time of
+// the turns that ended with an error, which the time cost leaves out, so
+// that a trial resending them stops at the limits (DR-114, addendum).
 type Truncated func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool
 
 // Config holds the dependencies of a trial. Every field but Plan is required.
@@ -123,8 +127,8 @@ type Summary struct {
 	UsageLimits   int
 	// Resends counts the turns sent again after ending with an error;
 	// ErrorTime is the time of the turns that ended with an error, excluded
-	// from the time cost, and ResendWait the pauses before sending them
-	// again (DR-093, DR-114).
+	// from the time cost but counted toward the limits, and ResendWait the
+	// pauses before sending them again (DR-093, DR-114).
 	Resends    int
 	ErrorTime  time.Duration
 	ResendWait time.Duration
@@ -157,10 +161,17 @@ func (c Config) Run() (Summary, error) {
 	k, msg, sid := c.FirstStage, c.FirstMessage, ""
 	scorings := map[int]int{}
 	var run time.Duration
+	// lost is the time of the turns that ended with an error at each stage.
+	lost := map[int]time.Duration{}
 	// used returns what the limits are checked against at stage k: the
-	// per-stage cost and the trial's run time.
+	// per-stage cost and the trial's run time, each with the time of the
+	// turns that ended with an error, which the time cost leaves out
+	// (DR-114, addendum). The pauses and the usage-limit waits are not in
+	// it: the agent does not work while the harness waits (G92).
 	used := func() (cost.Cost, time.Duration) {
-		return sum.PerStage[k], run
+		spent := sum.PerStage[k]
+		spent.Time += lost[k]
+		return spent, run + sum.ErrorTime
 	}
 	failures := 0
 	for {
@@ -179,6 +190,7 @@ func (c Config) Run() (Summary, error) {
 		tt := cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime(), EndedWithError: incomplete}
 		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: tt.Cost()}
 		sum.ErrorTime += tt.Lost()
+		lost[k] += tt.Lost()
 		sum.PerStage[k] = sum.PerStage[k].Add(e.Cost)
 		run += e.Cost.Time
 		// A turn stopped at the token cap truncates the trial even if the
