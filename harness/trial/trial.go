@@ -134,12 +134,12 @@ type Summary struct {
 }
 
 // LongestPause is the longest pause before a turn that ended with an error
-// is sent again (assumption G87).
+// is sent again (assumption G88).
 const LongestPause = 30 * time.Minute
 
 // ResendPause is the pause before sending again a turn that ended with an
 // error, the n-th in a row (n >= 1): a minute, doubled each time up to
-// LongestPause (assumption G87).
+// LongestPause (assumption G88).
 func ResendPause(n int) time.Duration {
 	d := time.Minute
 	for i := 1; i < n && d < LongestPause; i++ {

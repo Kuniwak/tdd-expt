@@ -422,7 +422,7 @@ func (r *run) execute() (trial.Summary, error) {
 		Sleep:    func(until time.Time) { r.sleep(until, time.Now, time.Sleep) },
 		Pause:    func(d time.Duration) { r.pause(d, time.Now, time.Sleep) },
 		// A turn that ended with an error is sent again only while the
-		// containers run (formal-plan.md 3.6, DR-114, G87).
+		// containers run (formal-plan.md 3.6, DR-114, G89).
 		Check: tr.Running,
 		Truncated: func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
 			return r.truncated(k, spent, run, sendBacks)

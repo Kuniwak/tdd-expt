@@ -243,7 +243,7 @@ func TestPause_shouldWaitForTheGivenDurationBeforeAResend(t *testing.T) {
 	// execute
 	(&run{phase: "pilot"}).pause(4*time.Minute, clock.now, clock.wait)
 
-	// assert: unlike the usage limit, no minute is added (G87)
+	// assert: unlike the usage limit, no minute is added (G88)
 	if waited := clock.t.Sub(start); waited != 4*time.Minute {
 		t.Errorf("want to wait 4 minutes, got %v", waited)
 	}

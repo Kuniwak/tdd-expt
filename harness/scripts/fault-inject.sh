@@ -43,7 +43,7 @@ d=$runs/fault-oracle-crash; start "$d" && pkill -KILL -P "$pid" -f "closure-clas
 # and timeout so that it gives up soon (accelerated test). The harness path
 # after it gives up is the same as with the default settings: the turn ended
 # with an error, and before sending it again the harness finds the netguard
-# stopped, a harness-side fault (DR-114, G87). Without that check the turn
+# stopped, a harness-side fault (DR-114, G89). Without that check the turn
 # would be sent again without a limit. A killed agent container takes the
 # same path when the turn had started.
 d=$runs/fault-network-cut; start "$d" -agent-env CLAUDE_CODE_MAX_RETRIES=1 -agent-env API_TIMEOUT_MS=10000 && docker kill "$(name "$d" net)" >/dev/null; expect network-cut "$d" harness

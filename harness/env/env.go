@@ -179,7 +179,7 @@ func (t *Trial) CopyOut(src, dst string) error {
 // Running returns an error unless the netguard, the proxy and the agent's
 // containers all run. A turn that ended with an error is sent again only
 // while they run; a stopped container is a harness-side fault
-// (formal-plan.md 3.6, DR-114, assumption G87).
+// (formal-plan.md 3.6, DR-114, assumption G89).
 func (t *Trial) Running() error {
 	out, err := t.Docker("inspect", "-f", "{{.State.Running}}", t.Net, t.Proxy, t.Agent)
 	if err != nil {
