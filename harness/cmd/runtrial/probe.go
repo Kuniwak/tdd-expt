@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,19 +68,34 @@ func (r *run) probe(tr *env.Trial) error {
 }
 
 // checkBaseline compares a probe with the baseline in the file base,
-// writing the baseline when there is none yet.
+// writing the baseline when there is none yet. Its errors do not name the
+// file: the baseline is the group's (probe-baseline-T.json or -C.json), and
+// the error goes to summary.json and the trial's .out file, which the
+// fault classification reads (blinding, G42).
 func checkBaseline(base string, b []byte) error {
 	want, err := os.ReadFile(base)
 	if os.IsNotExist(err) {
-		return os.WriteFile(base, b, 0o644)
+		if err := os.WriteFile(base, b, 0o644); err != nil {
+			return fmt.Errorf("probe: write the baseline: %w", withoutPath(err))
+		}
+		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("probe: read the baseline: %w", withoutPath(err))
 	}
 	if diff := compareProbe(want, b); diff != "" {
-		return fmt.Errorf("probe: differs from %s: %s", base, diff)
+		return fmt.Errorf("probe: differs from the baseline: %s", diff)
 	}
 	return nil
+}
+
+// withoutPath returns the error of a file operation without its path.
+func withoutPath(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return fmt.Errorf("%s: %w", pe.Op, pe.Err)
+	}
+	return err
 }
 
 func compareProbe(want, got []byte) string {
