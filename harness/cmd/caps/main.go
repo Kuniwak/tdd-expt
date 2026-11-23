@@ -4,13 +4,16 @@
 //
 //	caps -pilot <runs dir> -calibration <runs dir> > caps.json
 //	caps -pilot ... -calibration ... -human-minutes h [-table] > caps-h.json
-//	caps -caps caps.json -table [-n 43] > caps.tsv
+//	caps -caps caps.json -table [-n 43 | -stage-plan stage-plan.txt] > caps.tsv
 //
 // -human-minutes computes the caps B^h_k of the time with the person's time,
 // c^h = c^time + h f_r(k), from the pilot and the calibration by the same
 // rule (formal-plan.md 2.6, assumption G72). -table prints the caps of
 // stages 1..n (dollars and seconds) instead of the JSON, for
-// analysis/secondary.R; with -caps it reads caps already computed.
+// analysis/secondary.R; with -caps it reads caps already computed. With
+// -stage-plan (after a cut of formal-plan.md 3.4) the table lists the
+// plan's stages numbered in the order they run, the k of the analysis, with
+// the caps the trials of the plan run under (cost.Caps.Plan).
 package main
 
 import (
@@ -37,6 +40,7 @@ func main() {
 	table := flag.Bool("table", false, "print the caps of stages 1..n as TSV instead of JSON")
 	capsFile := flag.String("caps", "", "with -table: caps.json to print instead of computing the caps")
 	n := flag.Int("n", stage.Count, "with -table: the last stage")
+	planFile := flag.String("stage-plan", "", "with -table: the plan of stages (stage-plan.txt of cmd/paircount) instead of -n")
 	flag.Parse()
 	var caps cost.Caps
 	if *capsFile != "" {
@@ -64,6 +68,17 @@ func main() {
 			fmt.Fprintf(os.Stderr, "scale %g: %.0f%% of %d calibration trials truncated\n", s, 100*cost.TruncationRate(c, ct), len(ct))
 		}
 	}
+	if *table && *planFile != "" {
+		if *n != stage.Count {
+			fail(fmt.Errorf("give -n or -stage-plan, not both"))
+		}
+		plan, err := stage.LoadPlan(*planFile)
+		if err != nil {
+			fail(err)
+		}
+		writeTableIn(os.Stdout, caps, plan)
+		return
+	}
 	if *table {
 		writeTable(os.Stdout, caps, *n)
 		return
@@ -83,6 +98,16 @@ func writeTable(w io.Writer, c cost.Caps, n int) {
 	fmt.Fprintln(w, "stage\ttok\ttime")
 	for k := 1; k <= n; k++ {
 		fmt.Fprintf(w, "%d\t%.17g\t%.17g\n", k, c.TokCap(k), c.TimeCap(k).Seconds())
+	}
+}
+
+// writeTableIn writes B^tok_k (dollars) and B^time_k (seconds) of the
+// plan's stages, each numbered by its position in the plan.
+func writeTableIn(w io.Writer, c cost.Caps, p stage.Plan) {
+	c.Plan = p
+	fmt.Fprintln(w, "stage\ttok\ttime")
+	for _, k := range p.Stages() {
+		fmt.Fprintf(w, "%d\t%.17g\t%.17g\n", p.Position(k), c.TokCap(k), c.TimeCap(k).Seconds())
 	}
 }
 

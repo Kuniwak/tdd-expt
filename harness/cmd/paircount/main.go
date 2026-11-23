@@ -5,7 +5,7 @@
 //
 // Usage: paircount -calibration <runs dir> -caps caps.json -pilot <runs dir>
 //
-//	[-start YYYY-MM-DD] [-deadline 2026-12-21] [-f-days 3] [-resets 1] [-window-scale 2] [-five-hour-window]
+//	[-write-stage-plan runs/main/stage-plan.txt] [-start YYYY-MM-DD] [-deadline 2026-12-21] [-f-days 3] [-resets 1] [-window-scale 2] [-five-hour-window]
 package main
 
 import (
@@ -24,13 +24,17 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 	"github.com/Kuniwak/tdd-expt/harness/layout"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
 // measuredPoints is the number of testability measurements per trial assumed
-// for |P|: the four ends of the schools (formal-plan.md 3.4, DR-023). Whether
-// every stage can be measured is reported separately.
-const measuredPoints = 4
+// for |P|: the ends of the schools the cut leaves, four with every stage
+// (formal-plan.md 3.4, DR-023, G78). Whether every stage can be measured is
+// reported separately.
+func measuredPoints(c stage.Cut) int {
+	return len(stage.PlanOf(c).Dialects())
+}
 
 func main() {
 	calibration := flag.String("calibration", "", "calibration runs directory")
@@ -42,6 +46,7 @@ func main() {
 	resets := flag.Float64("resets", 1, "resets of the seven-day window still available to the main experiment (DR-108: one in the study); used only for pairs_with_reset, the reserve below 10 pairs")
 	fiveHour := flag.Bool("five-hour-window", defaultFiveHourWindow, "the account has a five-hour window: W keeps the calibration pair's usage-limit waits (the old estimate of G29). DR-108 found none, so by default the waits are left out of W")
 	windowScale := flag.Float64("window-scale", defaultWindowScale, "the current plan's seven-day window over the one at calibration (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
+	planOut := flag.String("write-stage-plan", "", "write the plan of stages of the decision to this file (stage-plan.txt) for pregen, pairs.sh, runtrial and the analysis")
 	flag.Parse()
 
 	var caps cost.Caps
@@ -69,22 +74,12 @@ func main() {
 	check(err)
 
 	var cuts []map[string]any
-	for _, cut := range []cost.StageCut{cost.CutNone, cost.CutTypeScript, cost.CutTypeScriptAndJSDuck} {
-		capped, reached, keptTime, allTime := 0.0, 0.0, 0.0, 0.0
-		for _, all := range trials {
-			t := cost.Cut(all, cut)
-			capped += cost.CappedTrialCost(caps, t)
-			reached += float64(stagesUnderCaps(caps, t))
-			for k, c := range all {
-				allTime += c.Time.Seconds()
-				if _, ok := t[k]; ok {
-					keptTime += c.Time.Seconds()
-				}
-			}
-		}
+	for _, cut := range estimatedCuts {
+		est := estimate(caps, trials, cut)
+		capped, reached, keptTime, allTime := est.capped, est.reached, est.keptTime, est.allTime
 		// W shrinks with the time cost of the stages the cut removes.
 		w := hours * keptTime / allTime
-		u := perDollar * (capped + 2*measuredPoints*f5)
+		u := perDollar * (capped + 2*float64(measuredPoints(cut))*f5)
 		// The target |P| leaves the reset out; the count with the reset is
 		// shown beside it, the reserve below 10 pairs (DR-108, the
 		// decisions after the independent audit, 1).
@@ -107,10 +102,14 @@ func main() {
 			"testability_every_stage_with_reset": everyStage(withReset.Pairs, *resets),
 		})
 	}
+	msg, chosen := decision(cuts)
+	if *planOut != "" {
+		check(writeStagePlan(*planOut, chosen))
+	}
 	out := map[string]any{
 		"days_D": days, "resets": *resets, "window_scale": *windowScale, "five_hour_window": *fiveHour, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
 		"testability_cost_per_measurement": f5, "testability_hours_per_measurement": f5Hours,
-		"cuts": cuts, "decision": decide(cuts),
+		"cuts": cuts, "decision": msg,
 	}
 	j, _ := json.MarshalIndent(out, "", "  ")
 	fmt.Println(string(j))
@@ -200,6 +199,47 @@ func decision(cuts []map[string]any) (string, int) {
 		}
 	}
 	return "fewer than 8 pairs with the reset and any cut: no main experiment (plan 3.4)", -1
+}
+
+// estimatedCuts are the cuts in the order of formal-plan.md 3.4, the order
+// of the "cuts" of the output.
+var estimatedCuts = []stage.Cut{stage.NoCut, stage.CutTypeScript, stage.CutTypeScriptAndJSDuck}
+
+// cutEstimate sums, over the calibration trials, what a cut leaves of them.
+type cutEstimate struct {
+	// capped is the token cost under the caps and reached the stages
+	// finished or stopped at; keptTime and allTime are the time cost of the
+	// stages the cut keeps and of every stage, in seconds.
+	capped, reached, keptTime, allTime float64
+}
+
+// estimate applies a cut to the calibration trials (G35): the costs of the
+// stages it keeps are those measured with every stage, and the caps are
+// those the trials of the cut's plan run under (cost.Caps.Plan).
+func estimate(caps cost.Caps, trials []map[int]cost.Cost, cut stage.Cut) cutEstimate {
+	caps.Plan = stage.PlanOf(cut)
+	var e cutEstimate
+	for _, all := range trials {
+		t := cost.Cut(all, cut)
+		e.capped += cost.CappedTrialCost(caps, t)
+		e.reached += float64(stagesUnderCaps(caps, t))
+		for k, c := range all {
+			e.allTime += c.Time.Seconds()
+			if _, ok := t[k]; ok {
+				e.keptTime += c.Time.Seconds()
+			}
+		}
+	}
+	return e
+}
+
+// writeStagePlan writes the plan of the chosen cut (an index of
+// estimatedCuts) to path; there is none to write without a main experiment.
+func writeStagePlan(path string, chosen int) error {
+	if chosen < 0 {
+		return fmt.Errorf("no main experiment: no plan of stages to write")
+	}
+	return os.WriteFile(path, stage.PlanOf(estimatedCuts[chosen]).Format(), 0o644)
 }
 
 func check(err error) {
