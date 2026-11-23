@@ -31,7 +31,7 @@ func (f *fake) config(truncated trial.Truncated) trial.Config {
 	return trial.Config{
 		Type:   stage.TypeA,
 		Prices: cost.Prices{Input: 1e6},
-		Turn: func(sid, msg string, _ time.Duration, maxTok float64) (session.Turn, error) {
+		Turn: func(sid, msg string, _ time.Duration, maxTok float64, _ time.Duration) (session.Turn, error) {
 			i := len(f.messages)
 			f.messages = append(f.messages, msg)
 			f.maxToks = append(f.maxToks, maxTok)

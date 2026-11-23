@@ -17,7 +17,8 @@ import (
 // RunTurn runs one turn: it sends the message, resuming the session if
 // sessionID is not empty, and stops the turn after maxWall.
 // It also stops the turn once the turn's token cost reaches maxTok dollars.
-type RunTurn func(sessionID, message string, maxWall time.Duration, maxTok float64) (session.Turn, error)
+// maxRetry is as in session.Spec.RunLimited.
+type RunTurn func(sessionID, message string, maxWall time.Duration, maxTok float64, maxRetry time.Duration) (session.Turn, error)
 
 // ScoreTurn scores the implementation at the end of a turn at stage k; n
 // counts the scorings at that stage so far (formal-plan.md 1.5, seeds).
@@ -195,7 +196,7 @@ func (c Config) Run() (Summary, error) {
 	failures := 0
 	for {
 		spent, ran := used()
-		turn, err := c.Turn(sid, msg, c.TimeLeft(k, spent, ran), c.TokLeft(k, spent))
+		turn, err := c.Turn(sid, msg, c.TimeLeft(k, spent, ran), c.TokLeft(k, spent), 0)
 		if err != nil {
 			return sum, err
 		}

@@ -102,14 +102,15 @@ type ToolCall struct {
 // Run sends the message, resuming the session if sessionID is not empty, and
 // waits until the turn ends or runs for maxWall, when it is stopped.
 func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error) {
-	return s.RunLimited(sessionID, message, maxWall, math.Inf(1))
+	return s.RunLimited(sessionID, message, maxWall, math.Inf(1), 0)
 }
 
 // RunLimited is Run that also stops the turn once its token cost, summed over
 // the API calls the stream reports so far, reaches maxTok dollars at Prices
 // (formal-plan.md 1.11: the cap applies in the middle of a turn). The usage
 // of the result event, which arrives after the stop, stays the turn's usage.
-func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTok float64) (Turn, error) {
+// maxRetry is not used yet.
+func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTok float64, maxRetry time.Duration) (Turn, error) {
 	if s.Env == nil || s.Transcript == nil || s.Stderr == nil || s.Signal == nil || s.ToolLimit <= 0 || s.KillGrace <= 0 || s.Model == "" {
 		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, Signal, ToolLimit, KillGrace, and Model are required")
 	}

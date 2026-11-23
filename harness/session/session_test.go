@@ -171,7 +171,7 @@ func TestRunLimited_shouldStopATurnWhenItsTokenCostReachesTheLimit(t *testing.T)
 	spec.Prices = cost.Opus55
 
 	// execute
-	got, err := spec.RunLimited("", "spend", time.Minute, 30)
+	got, err := spec.RunLimited("", "spend", time.Minute, 30, 0)
 
 	// assert
 	if err != nil {
@@ -188,7 +188,7 @@ func TestRunLimited_shouldNotStopBelowTheLimit(t *testing.T) {
 	spec.Prices = cost.Opus55
 
 	// execute
-	got, err := spec.RunLimited("", "hello", time.Minute, 30)
+	got, err := spec.RunLimited("", "hello", time.Minute, 30, 0)
 
 	// assert
 	if err != nil || got.TokenCapped || !got.Completed {
@@ -203,7 +203,7 @@ func TestRunLimited_shouldKeepTheStreamUsageWhenNoResultArrives(t *testing.T) {
 	spec.Prices = cost.Opus55
 
 	// execute
-	got, err := spec.RunLimited("", "spend", time.Minute, 30)
+	got, err := spec.RunLimited("", "spend", time.Minute, 30, 0)
 
 	// assert: two distinct messages of 1,000,000 output tokens each
 	if err != nil {
@@ -222,7 +222,7 @@ func TestRunLimited_shouldCountTheFinalOutputOfAMessage(t *testing.T) {
 	spec.Prices = cost.Opus55
 
 	// execute
-	got, err := spec.RunLimited("", "partial", time.Minute, 10)
+	got, err := spec.RunLimited("", "partial", time.Minute, 10, 0)
 
 	// assert
 	if err != nil {
@@ -241,7 +241,7 @@ func TestRunLimited_shouldKeepOnlyTheMessageEventsOfPartialMessages(t *testing.T
 	spec.Prices = cost.Opus55
 
 	// execute
-	if _, err := spec.RunLimited("", "partial", time.Minute, 10); err != nil {
+	if _, err := spec.RunLimited("", "partial", time.Minute, 10, 0); err != nil {
 		t.Fatal(err)
 	}
 

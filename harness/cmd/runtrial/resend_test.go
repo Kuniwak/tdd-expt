@@ -39,7 +39,7 @@ func resendForever(t *testing.T, r *run, first, last int, errorAfter time.Durati
 	var clock time.Duration
 	cfg := trial.Config{
 		Type: stage.TypeA, Prices: cost.Opus55,
-		Turn: func(_, _ string, maxWall time.Duration, _ float64) (session.Turn, error) {
+		Turn: func(_, _ string, maxWall time.Duration, _ float64, _ time.Duration) (session.Turn, error) {
 			turns++
 			if turns > maxErroredTurns {
 				return session.Turn{}, errors.New("the trial did not stop")
@@ -158,7 +158,7 @@ func TestResend_shouldNotTruncateAnEarlyStageOfTheMainExperimentForAnErrorOfSeve
 	turns := 0
 	cfg := trial.Config{
 		Type: stage.TypeA, Prices: cost.Opus55,
-		Turn: func(_, _ string, maxWall time.Duration, _ float64) (session.Turn, error) {
+		Turn: func(_, _ string, maxWall time.Duration, _ float64, _ time.Duration) (session.Turn, error) {
 			turns++
 			if turns == 1 {
 				return session.Turn{SessionID: "s", Error: "api_error: overloaded", Wall: min(4*time.Minute, maxWall)}, nil
@@ -205,7 +205,7 @@ func TestResend_shouldNotTruncateAnEarlyStageOfTheMainExperimentForAShortOutage(
 	outage := 30 * time.Minute
 	cfg := trial.Config{
 		Type: stage.TypeA, Prices: cost.Opus55,
-		Turn: func(_, _ string, maxWall time.Duration, _ float64) (session.Turn, error) {
+		Turn: func(_, _ string, maxWall time.Duration, _ float64, _ time.Duration) (session.Turn, error) {
 			if clock < outage {
 				clock += fastError
 				return session.Turn{SessionID: "s", Error: "api_error: overloaded", Wall: fastError}, nil
