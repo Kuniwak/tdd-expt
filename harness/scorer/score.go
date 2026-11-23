@@ -21,13 +21,19 @@ type Record struct {
 type Judge func(input string) (requirement.Verdicts, error)
 
 // Score calls parse on the cases in order (formal-plan.md 1.6). It stops at
-// the first call that times out or cannot be made, which becomes the
-// counterexample. Otherwise, if some calls were wrong, it chooses one wrong
-// input uniformly at random with pick (derived by sample.Key.PickRand) and
-// shrinks it to a locally minimal counterexample that keeps the requirement and, in
-// the per-turn scope, the stage's element. It returns the protocol result and
-// the records of the sample's calls (not the shrinking calls).
+// the first call that times out or cannot be made, which becomes the only
+// counterexample. Otherwise, if some calls were wrong, it chooses up to limit
+// wrong inputs (protocol.CounterexampleLimit) uniformly at random without
+// replacement with pick (derived by sample.Key.PickRand) and shrinks each to
+// a locally minimal counterexample that keeps the requirement and, in the
+// per-turn scope, the stage's element. Counterexamples shrunk to the same
+// input and mode are sent once, so fewer than limit may be returned. It
+// returns the protocol result and the records of the sample's calls (not the
+// shrinking calls).
 func Score(cases []sample.Case, k int, scope protocol.Scope, limit int, pick *rand.Rand, call Call, judge Judge) (protocol.Result, []Record, error) {
+	if limit < 1 {
+		panic("scorer: Score needs a limit of at least 1")
+	}
 	var records []Record
 	var wrong []sample.Case
 	for _, c := range cases {
@@ -49,11 +55,32 @@ func Score(cases []sample.Case, k int, scope protocol.Scope, limit int, pick *ra
 	if len(wrong) == 0 {
 		return protocol.Result{}, records, nil
 	}
-	ce, err := shrink(wrong[pick.IntN(len(wrong))], k, scope, call, judge)
-	if err != nil {
-		return protocol.Result{}, records, err
+	var ces []protocol.Counterexample
+	for _, c := range choose(wrong, limit, pick) {
+		ce, err := shrink(c, k, scope, call, judge)
+		if err != nil {
+			return protocol.Result{}, records, err
+		}
+		// Inputs that shrink to the same counterexample are sent once.
+		if !slices.Contains(ces, *ce) {
+			ces = append(ces, *ce)
+		}
 	}
-	return protocol.Result{Counterexample: ce}, records, nil
+	return protocol.Several(ces), records, nil
+}
+
+// choose draws up to limit of the wrong cases uniformly at random without
+// replacement, in the order drawn: each draw takes pick.IntN of the cases
+// left, so the first draw is the one a limit of 1 makes (assumption G55).
+func choose(wrong []sample.Case, limit int, pick *rand.Rand) []sample.Case {
+	left := slices.Clone(wrong)
+	var out []sample.Case
+	for len(out) < limit && len(left) > 0 {
+		i := pick.IntN(len(left))
+		out = append(out, left[i])
+		left = slices.Delete(left, i, i+1)
+	}
+	return out
 }
 
 // correct reports whether the outcome meets the requirement; none is always met.

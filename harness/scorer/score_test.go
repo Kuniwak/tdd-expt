@@ -204,3 +204,107 @@ func TestScore_perTurnShrinkingShouldKeepTheStagesElement(t *testing.T) {
 		})
 	}
 }
+
+func TestScore_shouldReturnEveryWrongInputUpToTheLimit(t *testing.T) {
+	cases, wrong, judge, acceptAll := lockedWrongCases()
+	for _, limit := range []int{2, 3, 20} {
+		t.Run(fmt.Sprintf("limit %d", limit), func(t *testing.T) {
+			for seed := uint64(0); seed < 20; seed++ {
+				// execute
+				got, _, err := scorer.Score(cases, 3, protocol.PerTurn, limit, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+
+				// assert: min(limit, 3) different wrong inputs.
+				if err != nil {
+					t.Fatal(err)
+				}
+				ces := got.Counterexamples()
+				seen := map[string]bool{}
+				for _, c := range ces {
+					if c.Outcome != protocol.RejectAccepted || !slices.Contains(wrong, c.Input) || seen[c.Input] {
+						t.Errorf("seed %d: want different wrong inputs, got %+v", seed, ces)
+					}
+					seen[c.Input] = true
+				}
+				if want := min(limit, len(wrong)); len(ces) != want {
+					t.Errorf("seed %d: want %d counterexamples, got %+v", seed, want, ces)
+				}
+			}
+		})
+	}
+}
+
+func TestScore_shouldChooseTheFirstCounterexampleAsWithOne(t *testing.T) {
+	// setup: the counterexamples are drawn one after another without
+	// replacement, so the first is the one a limit of 1 chooses (G55).
+	cases, _, judge, acceptAll := lockedWrongCases()
+	for seed := uint64(0); seed < 20; seed++ {
+		// execute
+		one, _, err := scorer.Score(cases, 3, protocol.PerTurn, 1, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+		many, _, err2 := scorer.Score(cases, 3, protocol.PerTurn, 20, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+
+		// assert
+		if err != nil || err2 != nil {
+			t.Fatal(err, err2)
+		}
+		if *one.Counterexample != *many.Counterexample {
+			t.Errorf("seed %d: want %+v first, got %+v", seed, one.Counterexample, many.Counterexample)
+		}
+	}
+}
+
+func TestScore_shouldSendACounterexampleShrunkFromSeveralInputsOnce(t *testing.T) {
+	// setup: every union shrinks to the smallest union.
+	rejectUnions := impl(func(s string) scorer.Outcome {
+		if strings.Contains(s, "|") || strings.Contains(s, ";") {
+			return scorer.Rejected
+		}
+		return scorer.Accepted
+	})
+
+	// execute
+	got, _, err := scorer.Score(unionCases(), 3, protocol.PerTurn, 20, rand.New(rand.NewPCG(1, 1)), rejectUnions, rejectsSemicolons)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []protocol.Counterexample{{Outcome: protocol.AcceptRejected, Input: "a|a"}}
+	if ces := got.Counterexamples(); !slices.Equal(ces, want) {
+		t.Errorf("want %+v, got %+v", want, ces)
+	}
+}
+
+func TestScore_shouldStopAtTheFirstTimeoutWhateverTheLimit(t *testing.T) {
+	// setup: a wrong input before the slow one.
+	cases := append([]sample.Case{{Input: "q;", Want: requirement.Reject}}, unionCases()...)
+	slow := cases[3].Input
+	decide := func(s string) scorer.Outcome {
+		if s == slow {
+			return scorer.TimedOut
+		}
+		return scorer.Accepted
+	}
+
+	// execute
+	got, _, err := scorer.Score(cases, 3, protocol.PerTurn, 20, rand.New(rand.NewPCG(1, 1)), impl(decide), rejectsSemicolons)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []protocol.Counterexample{{Outcome: protocol.Timeout, Input: slow}}
+	if ces := got.Counterexamples(); !slices.Equal(ces, want) {
+		t.Errorf("want only the timeout %+v, got %+v", want, ces)
+	}
+}
+
+func TestScore_shouldRefuseALimitBelowOne(t *testing.T) {
+	// assert: a limit of 0 would turn a failing sample into a pass.
+	defer func() {
+		if recover() == nil {
+			t.Error("want a panic")
+		}
+	}()
+	cases, _, judge, acceptAll := lockedWrongCases()
+	_, _, _ = scorer.Score(cases, 3, protocol.PerTurn, 0, rand.New(rand.NewPCG(1, 1)), acceptAll, judge)
+}
