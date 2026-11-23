@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
+	"github.com/Kuniwak/tdd-expt/harness/session"
 )
 
 // Check returns the failed checks of a trial record directory.
@@ -53,19 +54,7 @@ func Inspect(dir string) (failed, notes []string) {
 	var reported, computed, compared, total float64
 	for i, line := range turns {
 		var e struct {
-			Turn struct {
-				SessionID        string
-				Tokens           map[string]json.RawMessage
-				Wall             int64
-				ReportedCost     float64
-				SessionTotal     float64
-				Completed        bool
-				Interrupted      bool
-				Stopped          bool
-				TokenCapped      bool
-				LimitedUntil     *string
-				TokensFromStream bool
-			}
+			Turn session.Turn
 			Cost struct {
 				Time int64
 				Tok  float64
@@ -94,7 +83,7 @@ func Inspect(dir string) (failed, notes []string) {
 		}
 		// A turn that ended with an error and was sent again has its time
 		// excluded from the time cost (DR-093).
-		resent := !e.Turn.Completed && !e.Turn.Interrupted && !e.Turn.Stopped && !e.Turn.TokenCapped && e.Turn.LimitedUntil == nil
+		resent := e.Turn.EndedWithError()
 		if e.Turn.SessionID == "" || e.Turn.Wall <= 0 || e.Cost.Time <= 0 && !resent || e.Cost.Time < 0 {
 			fail("turn %d: missing session, wall time, or time cost", i)
 		}

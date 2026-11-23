@@ -132,7 +132,7 @@ func (c Config) Run() (Summary, error) {
 		sid = turn.SessionID
 		e := Entry{Stage: k, Message: msg, Turn: turn}
 		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: cost.TurnTime{Wall: turn.Wall, Hooks: c.HookTime()}.Cost()}
-		incomplete := !turn.Completed && !turn.Interrupted && !turn.Stopped && !turn.TokenCapped && turn.LimitedUntil == nil
+		incomplete := turn.EndedWithError()
 		if incomplete {
 			// Claude Code ended the turn with an error: send the same message
 			// again, whatever the error, as a user would. The turn's time is
