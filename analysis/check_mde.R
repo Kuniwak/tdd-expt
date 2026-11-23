@@ -30,5 +30,21 @@ c29 <- max(d29$stage) == 29 && all(d29$center == p29$center) && identical(d29$mi
 pw29 <- power_at(vc, 10, 1.5, "group", reps = 5, plan = p29)
 cat(sprintf("  cut to n = 29: simulated stages, centre and milestones %s; power at gamma 1.5 %.2f\n", c29, pw29))
 ok <- ok && c29 && pw29 >= 0 && pw29 <= 1
+# run_mde.R writes the MDE as the TSV run_primary.R reads with mde= (metric,
+# param, mde; gamma for group, delta for group_l; the third audit, G86).
+as_cost <- function(d, prefix) do.call(rbind, lapply(c("tok", "time"), function(m)
+  data.frame(pair = paste0(prefix, d$pair), trial = paste0(prefix, d$trial), group = d$group, type = d$type, stage = d$stage,
+             metric = m, cost = exp(d$y), cens = d$cens)))
+beta0 <- c(intercept = 0, l = 0.8, group = 0, group_l = 0, type_b = 0, type_c = 0, milestone = 0.5)
+dir <- tempfile(); dir.create(dir)
+write.table(as_cost(simulate_data(5, beta0, 0.3, 0.4, 0.2, 0.3, 0.5, 0.4, stages = 1:5, seed = 5), "p"), file.path(dir, "pilot.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+write.table(as_cost(simulate_data(2, beta0, 0.3, 0.4, 0.2, 0.3, 0.5, 0.4, stages = 1:12, seed = 6), "c"), file.path(dir, "cal.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+status <- system2("Rscript", c(file.path(Sys.getenv("ANALYSIS_DIR", "."), "run_mde.R"), file.path(dir, "pilot.tsv"), file.path(dir, "cal.tsv"), "6", "2",
+                               "n=12", "milestones=12", paste0("out=", file.path(dir, "mde.tsv"))), stdout = FALSE, stderr = FALSE)
+mt <- if (status == 0 && file.exists(file.path(dir, "mde.tsv"))) read.delim(file.path(dir, "mde.tsv"), colClasses = c(metric = "character", param = "character")) else NULL
+wrote <- !is.null(mt) && identical(mt$metric, c("tok", "tok", "time", "time")) && identical(mt$param, c("gamma", "delta", "gamma", "delta")) &&
+  is.numeric(mt$mde) && identical(mt$pairs, rep(6L, 4))
+cat(sprintf("  run_mde.R out= writes the mde= TSV of run_primary.R: %s\n", wrote))
+ok <- ok && wrote
 if (!ok) { cat("FAIL\n"); quit(status = 1) }
 cat("all checks passed\n")

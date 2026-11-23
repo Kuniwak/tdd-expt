@@ -10,6 +10,9 @@
 #   The variance components come from every stage of the pilot and the
 #   calibration, as without a cut.
 #   seed=1   the simulations use seed + r for replicate r
+#   out=<mde.tsv>   also write the MDE as a TSV (metric, param, mde, pairs;
+#            gamma for the group term, delta for its slope), the mde= of
+#            run_primary.R (G86)
 # It prints no group estimate: the group column is set to 0 before fitting.
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "mde.R"))
 
@@ -33,13 +36,16 @@ pooled_rows <- function(path, metric, source, temporary_milestone) {
              milestone = as.numeric(t$stage %in% milestones | t$stage %in% temporary_milestone))
 }
 
+rows <- list()
 for (metric in c("tok", "time")) {
   d <- rbind(pooled_rows(args[1], metric, "pilot-", 5), pooled_rows(args[2], metric, "calibration-", integer()))
   vc <- variance_components(d)
   cat(sprintf("%s: rows %d, sv %.3f, su0 %.3f, su1 %.3f, rho %.2f, se %.3f, phi %.2f, components %s\n",
               metric, nrow(d), vc$sv, vc$su0, vc$su1, vc$rho, vc$se, vc$phi, paste(names(vc$flags)[vc$flags == 1], collapse = " ")))
   for (which in c("group", "group_l")) {
-    cat(sprintf("  MDE of %s with %d pairs over stages %d..%d: %.2f\n", which, n_pairs, first_stage, plan$n,
-                mde(vc, n_pairs, which, reps = reps, plan = plan, seed = as.integer(opt$seed))))
+    m <- mde(vc, n_pairs, which, reps = reps, plan = plan, seed = as.integer(opt$seed))
+    cat(sprintf("  MDE of %s with %d pairs over stages %d..%d: %.2f\n", which, n_pairs, first_stage, plan$n, m))
+    rows[[length(rows) + 1]] <- data.frame(metric = metric, param = if (which == "group") "gamma" else "delta", mde = m, pairs = n_pairs)
   }
 }
+if (!is.null(opt$out)) write.table(do.call(rbind, rows), opt$out, sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
