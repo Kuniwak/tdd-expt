@@ -476,10 +476,12 @@ func TestRun_shouldTakeTheNextStepFromNextWhenGiven(t *testing.T) {
 
 func TestRun_shouldCountTheLostTimeTowardTheTimeCapButNotTheTimeCost(t *testing.T) {
 	// setup: every turn ends with an error, uses no tokens, and runs a
-	// second; the time cap of stage 1 is 3 seconds (DR-114, addendum)
+	// second; the time cap of stage 1 is 3 seconds, which the third turn
+	// reaches if the pauses before resending take no time (DR-114, addendum)
 	f := &fake{turns: failing(nil, 0, 20, "api_error: invalid_request")}
 	cfg := f.config(func(_ int, spent cost.Cost, _ time.Duration, _ int) bool { return spent.Time >= 3*time.Second })
 	cfg.Prices = cost.Prices{}
+	cfg.TimeLeft = func(int, cost.Cost, time.Duration) time.Duration { return 0 }
 
 	// execute
 	sum, err := cfg.Run()
@@ -526,9 +528,11 @@ func TestRun_shouldCheckTheLimitsWithTheLostTimeOfTheStageAndOfTheTrial(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := time.Second
-	wantTruncated := []limitCall{{1, s, s}, {1, 2 * s, 2 * s}, {2, s, 3 * s}, {2, 2 * s, 4 * s}}
-	wantLeft := []limitCall{{1, 0, 0}, {1, s, s}, {2, 0, 2 * s}, {2, s, 3 * s}}
+	// (each pause, a minute, counts too, G97; the limits are also checked
+	// and the time left asked around it)
+	s, m := time.Second, time.Minute
+	wantTruncated := []limitCall{{1, s, s}, {1, s + m, s + m}, {1, 2*s + m, 2*s + m}, {2, s, 3*s + m}, {2, s + m, 3*s + 2*m}, {2, 2*s + m, 4*s + 2*m}}
+	wantLeft := []limitCall{{1, 0, 0}, {1, s, s}, {1, s + m, s + m}, {2, 0, 2*s + m}, {2, s, 3*s + m}, {2, s + m, 3*s + 2*m}}
 	if !slices.Equal(truncated, wantTruncated) || !slices.Equal(left, wantLeft) {
 		t.Errorf("want checks %v and time left asked with %v, got %v and %v", wantTruncated, wantLeft, truncated, left)
 	}
@@ -557,5 +561,60 @@ func TestRun_shouldCheckTheLimitsAfterASendBackWithTheLostTime(t *testing.T) {
 	}
 	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || sum.TruncatedAtError || len(f.messages) != 2 || sum.PerStage[1].Time != time.Second {
 		t.Errorf("want truncation after the send-back with a second of time cost, got %+v after %d messages", sum, len(f.messages))
+	}
+}
+
+func TestRun_shouldCountThePausesBeforeResendsTowardTheLimits(t *testing.T) {
+	// setup: two turns end with an error, then one completes; each runs a
+	// second, and the pauses are a minute and two (G88, G97)
+	f := &fake{turns: failing(nil, 0, 2, "api_error: invalid_request")}
+	var left []limitCall
+	cfg := f.config(never)
+	cfg.LastStage = 1
+	cfg.TimeLeft = func(k int, spent cost.Cost, run time.Duration) time.Duration {
+		left = append(left, limitCall{k, spent.Time, run})
+		return time.Hour
+	}
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: the pauses count toward the stage and the run time, not
+	// toward the time cost
+	if err != nil {
+		t.Fatal(err)
+	}
+	// (the time left is also asked before each pause)
+	s, m := time.Second, time.Minute
+	want := []limitCall{{1, 0, 0}, {1, s, s}, {1, s + m, s + m}, {1, 2*s + m, 2*s + m}, {1, 2*s + 3*m, 2*s + 3*m}}
+	if !slices.Equal(left, want) {
+		t.Errorf("want time left asked with %v, got %v", want, left)
+	}
+	if sum.PerStage[1].Time != s || sum.ResendWait != 3*m {
+		t.Errorf("want a second of time cost and 3 minutes of pauses, got %+v", sum)
+	}
+}
+
+func TestRun_shouldShortenThePauseToTheTimeLeftAndStopAfterIt(t *testing.T) {
+	// setup: every turn ends with an error after a second; the run-time
+	// limit is 2 minutes, so the second pause (2 minutes) would pass it
+	f := &fake{turns: failing(nil, 0, 20, "api_error: invalid_request")}
+	limit := 2 * time.Minute
+	cfg := f.config(func(_ int, _ cost.Cost, run time.Duration, _ int) bool { return run >= limit })
+	cfg.TimeLeft = func(_ int, _ cost.Cost, run time.Duration) time.Duration { return max(limit-run, time.Second) }
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: a minute, then the 58 seconds left; the trial stops after the
+	// pause as a truncation while resending, without sending the turn again
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{time.Minute, 58 * time.Second}; !slices.Equal(f.paused, want) {
+		t.Errorf("want pauses %v, got %v", want, f.paused)
+	}
+	if sum.Outcome != trial.TruncatedAt || !sum.TruncatedAtError || len(f.messages) != 2 || sum.Resends != 1 || sum.ErrorTime+sum.ResendWait != limit {
+		t.Errorf("want truncation at the limit after the second pause, got %+v after %d messages", sum, len(f.messages))
 	}
 }

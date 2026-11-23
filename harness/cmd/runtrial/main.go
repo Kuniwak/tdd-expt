@@ -755,8 +755,9 @@ func (r *run) remember(k int, result protocol.Result) {
 // directory past its quota in any phase; the caps in the main
 // experiment; otherwise the run-time limit of the phase or 100 send-backs at
 // the stage (DR-079, DR-092); and the stop file of the pilot b. The time
-// of spent and run includes the time lost to the turns that ended with an
-// error (trial.Truncated; DR-114, addendum).
+// of spent and run includes the time of the turns that ended with an error
+// and of the pauses before resending them (trial.Truncated; DR-114,
+// addendum; G97).
 func (r *run) truncated(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
 	if r.exhausted || r.stopped() {
 		return true

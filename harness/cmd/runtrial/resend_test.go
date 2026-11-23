@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"path/filepath"
 	"testing"
@@ -14,21 +15,28 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
-// erroredTurn is how long a turn of the fake Claude Code runs before it
-// ends with an error.
-const erroredTurn = time.Minute
+// slowError and fastError are how long a turn of the fake Claude Code runs
+// before it ends with an error: an error after the API retries, and one the
+// API refuses at once.
+const (
+	slowError = time.Minute
+	fastError = time.Second
+)
 
 // maxErroredTurns is how many turns the fake Claude Code ends with an error
 // before it gives up on the trial ever stopping.
 const maxErroredTurns = 100_000
 
 // resendForever runs a trial of the run from stage first to last against a
-// fake Claude Code whose every turn ends with an error without using any
-// token, as when the API refuses the request, so that only the time of the
-// turns can stop it (DR-114, addendum).
-func resendForever(t *testing.T, r *run, first, last int) trial.Summary {
+// fake Claude Code whose every turn ends with an error after the duration
+// without using any token, so that only the time of the turns and of the
+// pauses before resending them can stop it (DR-114, addendum; G97). The
+// clock is fake: the trial goes on the wall-clock time of the turns and of
+// the pauses, which it returns.
+func resendForever(t *testing.T, r *run, first, last int, errorAfter time.Duration) (trial.Summary, time.Duration) {
 	t.Helper()
 	turns := 0
+	var clock time.Duration
 	cfg := trial.Config{
 		Type: stage.TypeA, Prices: cost.Opus55,
 		Turn: func(_, _ string, maxWall time.Duration, _ float64) (session.Turn, error) {
@@ -36,7 +44,9 @@ func resendForever(t *testing.T, r *run, first, last int) trial.Summary {
 			if turns > maxErroredTurns {
 				return session.Turn{}, errors.New("the trial did not stop")
 			}
-			return session.Turn{SessionID: "s", Error: "api_error: invalid_request", Wall: min(erroredTurn, maxWall)}, nil
+			wall := min(errorAfter, maxWall)
+			clock += wall
+			return session.Turn{SessionID: "s", Error: "api_error: invalid_request", Wall: wall}, nil
 		},
 		Score: func(int, protocol.Scope, int) (protocol.Result, error) {
 			t.Fatal("no turn completes, so none is scored")
@@ -44,7 +54,7 @@ func resendForever(t *testing.T, r *run, first, last int) trial.Summary {
 		},
 		HookTime:     func() time.Duration { return 0 },
 		Sleep:        func(time.Time) {},
-		Pause:        func(time.Duration) {},
+		Pause:        func(d time.Duration) { clock += d },
 		Check:        func() error { return nil },
 		Truncated:    r.truncated,
 		TimeLeft:     r.timeLeft,
@@ -65,34 +75,37 @@ func resendForever(t *testing.T, r *run, first, last int) trial.Summary {
 	if sum.PerStage[first].Time != 0 {
 		t.Errorf("want no time cost at the truncated stage, got %v", sum.PerStage[first].Time)
 	}
-	return sum
+	return sum, clock
 }
 
 func TestResend_shouldStopAtTheRunTimeLimitOfEachPhaseWithoutCostCaps(t *testing.T) {
 	noStop := filepath.Join(t.TempDir(), "stop")
 	for _, c := range []struct {
 		name        string
-		r           *run
+		r           func() *run
 		first, last int
 		limit       time.Duration
 	}{
-		{"pilot", &run{phase: "pilot"}, stage.FirstJSDoc, 5, 8 * time.Hour},
-		{"calibration", &run{phase: "calibration"}, stage.FirstJSDoc, stage.Count, 72 * time.Hour},
-		{"pilot b", &run{phase: "pilot-b"}, 13, 20, 8 * time.Hour},
+		{"pilot", func() *run { return &run{phase: "pilot"} }, stage.FirstJSDoc, 5, 8 * time.Hour},
+		{"calibration", func() *run { return &run{phase: "calibration"} }, stage.FirstJSDoc, stage.Count, 72 * time.Hour},
+		{"pilot b", func() *run { return &run{phase: "pilot-b"} }, 13, 20, 8 * time.Hour},
 		// The stage-42 measurement: the pilot's limits scaled by 3, with a
 		// stop file that never appears (docs/stage42-measurement-plan.md).
-		{"stage 42", &run{phase: "pilot-b", limitScale: 3, stopFile: noStop}, stage.Mode, stage.Mode, 24 * time.Hour},
+		{"stage 42", func() *run { return &run{phase: "pilot-b", limitScale: 3, stopFile: noStop} }, stage.Mode, stage.Mode, 24 * time.Hour},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			// execute
-			sum := resendForever(t, c.r, c.first, c.last)
+		for _, errorAfter := range []time.Duration{slowError, fastError} {
+			t.Run(fmt.Sprintf("%s, errors after %v", c.name, errorAfter), func(t *testing.T) {
+				// execute
+				sum, clock := resendForever(t, c.r(), c.first, c.last, errorAfter)
 
-			// assert: it stops once the lost time reaches the limit, and
-			// the last turn is cut at the limit
-			if sum.ErrorTime != c.limit {
-				t.Errorf("want to stop with %v lost, got %v", c.limit, sum.ErrorTime)
-			}
-		})
+				// assert: it stops once the turns and the pauses reach the
+				// limit on the wall clock, the last turn cut at the limit
+				// or run for the shortest time left after a pause
+				if clock < c.limit || clock > c.limit+time.Second || sum.ErrorTime+sum.ResendWait != clock {
+					t.Errorf("want to stop at %v on the wall clock, got %v (%v lost, %v paused)", c.limit, clock, sum.ErrorTime, sum.ResendWait)
+				}
+			})
+		}
 	}
 }
 
@@ -101,14 +114,16 @@ func TestResend_shouldStopAtTheTimeCapInTheMainExperiment(t *testing.T) {
 	caps := &cost.Caps{Tok: cost.Extrapolation{Intercept: 0}, Time: cost.Extrapolation{Intercept: math.Log(600)},
 		Stage1: cost.Cost{Tok: 1, Time: 10 * time.Minute}}
 	for _, k := range []int{stage.FirstJSDoc, 4, stage.Mode} {
-		r := &run{phase: "main", caps: caps}
+		for _, errorAfter := range []time.Duration{slowError, fastError} {
+			r := &run{phase: "main", caps: caps}
 
-		// execute
-		sum := resendForever(t, r, k, stage.Count)
+			// execute
+			_, clock := resendForever(t, r, k, stage.Count, errorAfter)
 
-		// assert
-		if sum.ErrorTime != caps.TimeCap(k) {
-			t.Errorf("stage %d: want to stop with the time cap %v lost, got %v", k, caps.TimeCap(k), sum.ErrorTime)
+			// assert
+			if limit := caps.TimeCap(k); clock < limit || clock > limit+time.Second {
+				t.Errorf("stage %d, errors after %v: want to stop at the time cap %v on the wall clock, got %v", k, errorAfter, limit, clock)
+			}
 		}
 	}
 }
