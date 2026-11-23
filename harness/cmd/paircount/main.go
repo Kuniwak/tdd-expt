@@ -50,14 +50,24 @@ func main() {
 	fiveHour := flag.Bool("five-hour-window", defaultFiveHourWindow, "the account has a five-hour window: W keeps the calibration pair's usage-limit waits (the old estimate of G29). DR-108 found none, so by default the waits are left out of W")
 	windowScale := flag.Float64("window-scale", defaultWindowScale, "the current plan's seven-day window over the one at calibration (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
 	planOut := flag.String("write-stage-plan", "", "write the plan of stages of the decision to this file (stage-plan.txt) for pregen, pairs.sh, runtrial and the analysis")
+	deadlineTest := flag.Bool("deadline-test", false, "the deadline test of the pilot b (docs/pilot-b-plan.md 8.4): from the calibration alone, uncapped and with the testability measurement at its limits, whether the remaking of the subject, the pilot a and 10 pairs fit; -start is today, the day of the decision of the pilot b, and the main experiment starts remakeDays later. Takes no -caps, -pilot or -write-stage-plan")
 	flag.Parse()
 
 	// The command of plan 3.4 is fixed (DR-110, the addendum after the
 	// second audit, 1): the start is the day after the pilot's decision and
 	// the other values are the defaults. Other values are warned about and
 	// must be recorded with their reason in docs/freeze.md.
-	fixedStart, err := startFromGate(*pilot)
-	check(err)
+	var fixedStart string
+	var err error
+	if *deadlineTest {
+		if *capsFile != "" || *pilot != "" || *planOut != "" {
+			check(fmt.Errorf("-deadline-test takes no -caps, -pilot or -write-stage-plan"))
+		}
+		fixedStart = time.Now().Format("2006-01-02")
+	} else {
+		fixedStart, err = startFromGate(*pilot)
+		check(err)
+	}
 	if *start == "" {
 		*start = fixedStart
 	}
@@ -68,11 +78,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "warning: %s differs from the fixed command of plan 3.4; record this command and the reason in docs/freeze.md (DR-110 addendum 1)\n", d)
 	}
 
-	var caps cost.Caps
-	b, err := os.ReadFile(*capsFile)
-	check(err)
-	check(json.Unmarshal(b, &caps))
-	s, err := time.Parse("2006-01-02", *start)
+	mainStart := *start
+	caps := noCaps()
+	if *deadlineTest {
+		mainStart, err = mainStartAfterRemaking(*start)
+		check(err)
+	} else {
+		caps = cost.Caps{}
+		b, err := os.ReadFile(*capsFile)
+		check(err)
+		check(json.Unmarshal(b, &caps))
+	}
+	s, err := time.Parse("2006-01-02", mainStart)
 	check(err)
 	d, err := time.Parse("2006-01-02", *deadline)
 	check(err)
@@ -89,8 +106,11 @@ func main() {
 		}
 	}
 	perDollar := utilizationPerDollar(used, calCost, *windowScale)
-	f5, f5Hours, err := testabilityMeans(*pilot)
-	check(err)
+	f5, f5Hours := testabilityBound()
+	if !*deadlineTest {
+		f5, f5Hours, err = testabilityMeans(*pilot)
+		check(err)
+	}
 
 	var cuts []map[string]any
 	for _, cut := range estimatedCuts {
@@ -120,6 +140,22 @@ func main() {
 			"window_bound_with_reset": withReset.Window, "pairs_with_reset": withReset.Pairs,
 			"testability_every_stage_with_reset": everyStage(withReset.Pairs, *resets),
 		})
+	}
+	if *deadlineTest {
+		fits := fitsTenPairs(cuts)
+		verdict := "the remaking, the pilot a and at least 10 pairs do not fit before the deadline: go on to the pilot a with the current subject and report it as a limitation (pilot-b-plan.md 8.4)"
+		if fits {
+			verdict = "the remaking, the pilot a and at least 10 pairs fit before the deadline: try the stronger subject (pilot-b-plan.md 8.4)"
+		}
+		out := map[string]any{
+			"command": strings.Join(os.Args[1:], " "), "deviations": devs, "decided": *start, "remake_and_pilot_a_days": remakeDays, "main_start": mainStart,
+			"days_D": days, "resets": *resets, "window_scale": *windowScale, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
+			"testability_cost_per_measurement": f5, "testability_hours_per_measurement": f5Hours,
+			"cuts": cuts, "fits_10_pairs": fits, "deadline_test": verdict,
+		}
+		j, _ := json.MarshalIndent(out, "", "  ")
+		fmt.Println(string(j))
+		return
 	}
 	msg, chosen := decision(cuts)
 	if *planOut != "" {
