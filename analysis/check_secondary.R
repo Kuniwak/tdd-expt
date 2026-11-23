@@ -223,11 +223,28 @@ check(abs(glate$estimate) > abs(g_all), "the late difference is diluted in the p
 fs3 <- form_sensitivity(as_tsv(lt[lt$stage <= 34, ]), stage_plan(34), metrics = "tok", B_boot = 5)
 check(near(fs3$center[fs3$analysis == "late 20..n"], mean(log(20:34))) && identical(fs3$param[fs3$analysis == "linear k"][4], "ratio at 34") &&
         near(fs3$center[1], 19), "after a cut: stages 20..34, the centre of k 19 and the ratio at 34")
+# The trials truncated before stage 20 leave the late comparison; their
+# number per group goes with it (G84-5, the third audit).
+cut_before <- function(d, trial, last) {
+  keep <- d$trial != trial | d$stage <= last
+  d <- d[keep, ]
+  d$cens[d$trial == trial & d$stage == last] <- 1L
+  d
+}
+lt_cut <- cut_before(cut_before(cut_before(lt, "3-1", 15), "6-1", 19), "5-0", 10)
+fs5 <- form_sensitivity(as_tsv(lt_cut), p43, metrics = "tok", B_boot = 3)
+l5 <- fs5[fs5$analysis == "late 20..n", ]
+check(l5$dropped_T == 2 && l5$dropped_C == 1 && l5$trials == 17 && all(is.na(fs5$dropped_T[fs5$analysis == "linear k"])),
+      "the late comparison counts per group the trials it leaves out for ending before stage 20")
+note <- form_note(fs5)
+check(any(grepl("tok: T 2, C 1", note, fixed = TRUE)) && any(grepl("before stage 20", note, fixed = TRUE)) && any(grepl("functional form", note, fixed = TRUE)),
+      "the note of the functional form names the trials left out of the late comparison per group")
 fs4 <- form_sensitivity(sim, stage_plan(12, milestones = 12), metrics = "tok", B_boot = 5)
 check(is.na(fs4$estimate[fs4$analysis == "late 20..n"]) && fs4$pairs[fs4$analysis == "late 20..n"] == 0 && !is.na(fs4$estimate[1]),
       "with n < 20 the late comparison is empty and the linear model still runs")
-check(file.exists(file.path(dir, "out", "secondary-form.tsv")) && file.exists(file.path(dir, "out", "form-agreement.tsv")),
-      "run_secondary.R writes secondary-form.tsv and, with primary=, form-agreement.tsv")
+check(file.exists(file.path(dir, "out", "secondary-form.tsv")) && file.exists(file.path(dir, "out", "form-agreement.tsv")) &&
+        any(grepl("before stage 20", readLines(file.path(dir, "out", "form-note.txt")), fixed = TRUE)),
+      "run_secondary.R writes secondary-form.tsv, form-note.txt and, with primary=, form-agreement.tsv")
 pa <- data.frame(metric = "tok", param = c("gamma", "delta"), estimate = c(-0.3, 0.01), rejected = c(TRUE, FALSE))
 fa <- data.frame(analysis = c("linear k", "linear k", "linear k", "late 20..n"), metric = "tok", param = c("gamma", "delta", "ratio at 4", "gamma"),
                  lo = c(-0.5, 0.001, 0.1, -0.2), hi = c(-0.1, 0.004, 0.4, 0.1))

@@ -387,7 +387,10 @@ late_first_stage <- 20
 # 2.1. Intervals are pair bootstrap percentile intervals as in 4.1, with the
 # seed of the primary intervals (seed + 1); no p values. ratio, ratio_lo,
 # ratio_hi are the exponentials (for delta, the factor per stage).
-# boot_failed counts the replicates that did not converge.
+# boot_failed counts the replicates that did not converge. dropped_T and
+# dropped_C count, on the late rows, the trials of each group in the
+# primary range (stages 4..n) that the late comparison leaves out because
+# they end before stage 20 (truncated there; G84-5); NA on the other rows.
 form_sensitivity <- function(tsv, plan, metrics = c("tok", "time"), B_boot = 1000, seed = 1) {
   one <- function(analysis, d, params, convert) {
     e <- if (nrow(d) == 0) c(group = NA, group_l = NA) else estimate(d)[c("group", "group_l")]
@@ -408,17 +411,35 @@ form_sensitivity <- function(tsv, plan, metrics = c("tok", "time"), B_boot = 100
     lin <- one("linear k", d, c("gamma", "delta", "ratio at 4", sprintf("ratio at %d", n)),
                function(b) cbind(b[, 1], b[, 2], b[, 1] + b[, 2] * (first_stage - centre), b[, 1] + b[, 2] * (n - centre)))
     lin$center <- centre
+    lin$dropped_T <- NA_integer_; lin$dropped_C <- NA_integer_
+    all_trials <- unique(d[, c("trial", "group")])
     late <- if (n >= late_first_stage) late_first_stage:n else integer()
     d <- primary_data(tsv, m, late, if (length(late)) mean(log(late)) else NA_real_, plan$milestones)
     lt <- one(sprintf("late %d..n", late_first_stage), d, "gamma", function(b) b[, 1, drop = FALSE])
     lt$center <- if (length(late)) mean(log(late)) else NA_real_
+    left <- all_trials[!all_trials$trial %in% d$trial, ]
+    lt$dropped_T <- sum(left$group == 1); lt$dropped_C <- sum(left$group == 0)
     r <- rbind(lin, lt)
     r$metric <- m
     out[[length(out) + 1]] <- r
   }
   res <- do.call(rbind, out)
   rownames(res) <- NULL
-  res[, c("analysis", "metric", "param", "estimate", "lo", "hi", "ratio", "ratio_lo", "ratio_hi", "center", "pairs", "trials", "boot_failed")]
+  res[, c("analysis", "metric", "param", "estimate", "lo", "hi", "ratio", "ratio_lo", "ratio_hi", "center", "pairs", "trials", "boot_failed",
+          "dropped_T", "dropped_C")]
+}
+
+# The note to read the functional form analyses with (2.6, DR-111, G84-5):
+# a disagreement with the primary results means the conclusion depends on
+# the assumed form, and the late comparison leaves out the trials that
+# ended before stage 20, counted per group, so that a group truncated more
+# often early is seen to lose more trials there.
+form_note <- function(fs) {
+  late <- fs[grepl("^late", fs$analysis), ]
+  counts <- paste(sprintf("%s: T %d, C %d", late$metric, late$dropped_T, late$dropped_C), collapse = "; ")
+  c("If the functional form analyses disagree with the primary results, report that the conclusion depends on the assumed functional form (formal-plan.md 2.6, DR-111).",
+    sprintf("The late comparison (stages %d..n) leaves out the trials that ended before stage %d (truncated there): %s. Report these counts with it (G84-5); a group that loses more trials there is compared on its trials that went further.",
+            late_first_stage, late_first_stage, counts))
 }
 
 # Whether each analysis of form_sensitivity agrees with the primary result

@@ -18,6 +18,9 @@
 #                               form (DR-111): the model with k in place of
 #                               l_k and the model on stages 20..n, with pair
 #                               bootstrap intervals and no p values
+#   form-note.txt               the note to read them with: a disagreement
+#                               and, per group, the trials the late comparison
+#                               leaves out for ending before stage 20 (G84-5)
 #   form-agreement.tsv          with primary=: whether they agree with the
 #                               primary results (DR-111)
 #   design-conditions.tsv       with primary=: the conditions of 4.2 in both
@@ -88,6 +91,8 @@ if (opt$form == "1") {
   fs <- form_sensitivity(tsv, plan, B_boot = B_boot, seed = seed)
   write_tsv(fs, "secondary-form.tsv")
   if (!is.null(opt$primary)) write_tsv(form_agreement(read.delim(opt$primary, colClasses = c(metric = "character", param = "character")), fs), "form-agreement.tsv")
-  cat("If the functional form analyses disagree with the primary results, report that the conclusion depends on the assumed functional form (formal-plan.md 2.6, DR-111).\n")
+  note <- form_note(fs)
+  writeLines(note, file.path(out, "form-note.txt"))
+  cat(note, sep = "\n")
 }
 cat("The residual defect rate is compressed by the pass criterion; its difference is understated and is not a claim about quality (formal-plan.md 2.6).\n")
