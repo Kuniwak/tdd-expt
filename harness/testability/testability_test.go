@@ -29,6 +29,20 @@ func TestBranches_shouldMergeRunsOntoTheBaseline(t *testing.T) {
 	}
 }
 
+func TestStatements_shouldMergeRunsOntoTheBaseline(t *testing.T) {
+	// setup: a.ts has 3 statements, b.ts (never loaded) 2
+	base := map[string]testability.FileCoverage{"a.ts": {S: map[string]int{"0": 0, "1": 0, "2": 0}}, "b.ts": {S: map[string]int{"0": 0, "1": 0}}}
+	runs := []map[string]testability.FileCoverage{{"a.ts": {S: map[string]int{"0": 1, "1": 0}}}, {"a.ts": {S: map[string]int{"1": 0, "2": 4}}}}
+
+	// execute
+	covered, total := testability.Statements(base, runs)
+
+	// assert
+	if covered != 2 || total != 5 {
+		t.Errorf("want 2 of 5, got %d of %d", covered, total)
+	}
+}
+
 func TestQuality_shouldCountOnlyDecidedCalls(t *testing.T) {
 	// setup: every oracle accepts; "abc" is generated (use {1}), "" is not.
 	asks := oracle.Fixed(requirement.Verdicts{true, true, true, true})
@@ -78,6 +92,26 @@ func TestMeasurer_shouldMeasureKnownFixtures(t *testing.T) {
 			covered, total, ok, err := m.Coverage(tree, body, f)
 			if err != nil || !ok || covered != 5 || total != 6 {
 				t.Errorf("coverage: want 5 of 6, got %d of %d (%v)", covered, total, err)
+			}
+			// 7 statements; the throw of the long input never runs.
+			all, err := m.CoverageAll(tree, body, f)
+			if err != nil || !all.Observed || all.StatementsCovered != 6 || all.StatementsTotal != 7 || all.BranchesCovered != 5 {
+				t.Errorf("statements: want 6 of 7, got %+v (%v)", all, err)
+			}
+
+			// The whole suite at once: every call, and the third test fails.
+			suite, events, err := m.SuiteCalls(tree, f)
+			if err != nil || len(suite) != 3 || len(events) != 3 {
+				t.Errorf("suite calls: want 3 calls and 3 tests, got %+v, %+v (%v)", suite, events, err)
+			}
+			failed := 0
+			for _, e := range events {
+				if !e.Passed {
+					failed++
+				}
+			}
+			if failed != 1 {
+				t.Errorf("suite calls: want one failed test, got %+v", events)
 			}
 
 			calls, err := m.Calls(tree, f)

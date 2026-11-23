@@ -80,9 +80,10 @@ const (
 )
 
 // FileCoverage is the part of an istanbul file coverage the measurement uses:
-// the counters of each branch path.
+// the counters of each branch path and of each statement.
 type FileCoverage struct {
 	B map[string][]int `json:"b"`
+	S map[string]int   `json:"s"`
 }
 
 // Coverage runs the tests of tree with the body instrumented, in whatever
@@ -98,7 +99,8 @@ func (m Measurer) Coverage(tree string, body []string, f replay.Framework) (cove
 
 // CoverageResult is what one coverage run observed.
 type CoverageResult struct {
-	BranchesCovered, BranchesTotal int
+	StatementsCovered, StatementsTotal int
+	BranchesCovered, BranchesTotal     int
 	// Observed is false when no process wrote counters.
 	Observed bool
 }
@@ -136,8 +138,26 @@ func (m Measurer) CoverageAll(tree string, body []string, f replay.Framework) (C
 		}
 	}
 	r := CoverageResult{Observed: len(runs) > 0}
+	r.StatementsCovered, r.StatementsTotal = Statements(baseline, runs)
 	r.BranchesCovered, r.BranchesTotal = Branches(baseline, runs)
 	return r, nil
+}
+
+// Statements merges the statement counters of the runs onto the baseline's
+// statements and counts the covered ones (DR-106 metric 2).
+func Statements(baseline map[string]FileCoverage, runs []map[string]FileCoverage) (covered, total int) {
+	for file, base := range baseline {
+		for id := range base.S {
+			total++
+			for _, r := range runs {
+				if r[file].S[id] > 0 {
+					covered++
+					break
+				}
+			}
+		}
+	}
+	return covered, total
 }
 
 // Branches merges the branch counters of the runs onto the baseline's
@@ -205,6 +225,30 @@ func (m Measurer) Calls(tree string, f replay.Framework) ([]Call, error) {
 		calls = appendCalls(calls, seen, out)
 	}
 	return calls, nil
+}
+
+// SuiteCalls runs the whole suite of tree once with parse wrapped to log its
+// calls, and returns the distinct calls and the test cases with their
+// results. When every test passed, the calls are those Calls would collect
+// one test at a time, in one run (DR-106 metric 2, assumption G63).
+func (m Measurer) SuiteCalls(tree string, f replay.Framework) ([]Call, []replay.Event, error) {
+	d, a := m.Trial.Docker, m.Trial.Agent
+	if err := m.Load(tree); err != nil {
+		return nil, nil, err
+	}
+	if _, err := d("exec", a, "node", instrumentDir+"/wrap.mjs", replay.TreeDir); err != nil {
+		return nil, nil, fmt.Errorf("testability: wrap: %w", err)
+	}
+	_, _ = d("exec", a, "rm", "-f", parseLog)
+	events, ok := m.Run(f, "", []string{"TDDEXPT_PARSE_LOG=" + parseLog})
+	if !ok {
+		return nil, nil, nil
+	}
+	out, err := d("exec", a, "sh", "-c", "cat "+parseLog+" 2>/dev/null || true")
+	if err != nil {
+		return nil, nil, err
+	}
+	return appendCalls(nil, map[Call]bool{}, out), events, nil
 }
 
 // appendCalls appends the calls logged in out that are not in seen yet.
