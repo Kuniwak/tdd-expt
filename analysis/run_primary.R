@@ -8,6 +8,11 @@
 #
 # Usage: Rscript run_primary.R <cost.tsv> <out dir> [key=value ...]
 #   B_perm=2000 B_boot=1000 se=model|boot seed=1
+#   interval=boot|model  the intervals of 4.1 and the effect standard errors
+#                        of 2.6 from the pair bootstrap (boot) or from the
+#                        model's standard errors (model, when run_timing.R
+#                        projects more than 24 hours; 2.3). The permutation
+#                        test is the same either way.
 #   n=43 center=<centre of l_k> milestones=<k,k,...>   the stages after a cut
 #                        of 3.4 (stages 4..n; the centre and milestones of
 #                        that cut unless given; G35, G75)
@@ -20,7 +25,7 @@ source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "exclude.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) stop("usage: run_primary.R <cost.tsv> <out dir> [key=value ...]")
-opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1")
+opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1", interval = "boot")
 for (a in args[-(1:2)]) { kv <- strsplit(a, "=", fixed = TRUE)[[1]]; opt[[kv[1]]] <- paste(kv[-1], collapse = "=") }
 out <- args[2]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
@@ -31,7 +36,7 @@ n <- plan$n
 
 run <- function(data, suffix) {
   tab <- primary_table(data, B_perm = as.integer(opt$B_perm), B_boot = as.integer(opt$B_boot), se = opt$se, seed = as.integer(opt$seed),
-                       stages = plan$stages, center = plan$center, milestones = plan$milestones)
+                       interval = opt$interval, stages = plan$stages, center = plan$center, milestones = plan$milestones)
   write.table(tab, file.path(out, paste0("primary", suffix, ".tsv")), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
   writeLines(statements(tab, mdes, n), file.path(out, paste0("primary", suffix, ".txt")))
 }

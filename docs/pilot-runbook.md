@@ -130,7 +130,7 @@ for r in $(bash scripts/records.sh ../runs/main-check/pair5001/attempt1); do go 
 - この節の許可リストの規則は、群のある実行（予備実験 a の `runs/pilot`、本実験の `runs/main`、試運転の `runs/shakedown`、本実験の経路の実物の組の `runs/main-check`）に当てる。群のない実行（段階を削った列の実物の試行の `runs/cut-check`、予備実験 b の `runs/pilot-b`、自動要約の出来事の形の確認の `runs/compact-check`、段階 42 の測定の `runs/measure42`）は、その実行の節（とその節が指す計画）の手順に従い、そこで見てよいとしたものだけを見る（G120）。
 - **試行のディレクトリ（`runs/pilot/pair*/attempt*/`）の下は、何も開かない**（許可リストの規則。G82）。記録のディレクトリ（`<記録の名前>/`。DR-109 より前の記録では `T/` と `C/`）とその中のすべて、attempt のディレクトリの `groups.tsv`、`<記録の名前>.out`（前の記録では `T.out` と `C.out`）、`health.txt` が対象である。「開く」には、中身を表示すること（`cat`、`less`、`head`、エディタ、`grep`、`jq`）のほか、中を列挙すること（`ls`、`find`、`tree`）、数えること（`ls ... | wc -l`、`du`）、時刻や大きさを見ること（`ls -l`、`stat`）を含む。許すものを並べる形にするのは、開かないファイルを名前で並べる形では、群が分かるもの（T 群だけ `work/CLAUDE.md` が入る `probe.json` の `files`、`scoring/*/subject/`、`work/`、`claude-home/`）や結果を含むもの（`turns.jsonl`、`scoring/` のディレクトリの数）が一覧から抜けうるうえ、ファイルが足されるたびに抜けうるためである。
 - 試行のディレクトリの下に触れてよいのは、次の 2 つだけである。
-  - **決められた道具**：この手順書にコマンドとして書いた道具に、記録のパスか runs のディレクトリを渡して動かすこと。`scripts/pairs.sh`、`scripts/accepted.sh`、`scripts/records.sh`、`scripts/check-snapshots.sh`、`scripts/drop-pair.sh`、`cmd/classify`（下の「ハーネスの故障を盲検のまま調べる」の形で）、`cmd/compliance`、`cmd/delta`、`cmd/observe`、`cmd/hostmon-report`、`cmd/metrics`、`cmd/testability`、`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit`、`cmd/replay`、`cmd/reading`、`cmd/dataset`、`cmd/missing`、`cmd/caps`、`cmd/paircount`、テストフレームワークの数え直しの `framework-survey.mjs` と `grep -rlE ... | wc -l`、Read の範囲の確かめの `scripts/read-ranges.jq`（上の awk で両群をまとめた形で）、`analysis/` の `run_mde.R`、`check_inference.R`、`run_reading.R`（`pooled` の形だけ）。見てよいのは、各節で見てよいとした出力（`cmd/delta` の φ、Δ、判定、両群をまとめた量、ハーネスの健全さに関わる量）だけである。道具が記録に書くファイル（`compliance.json`、`design.tsv` など）は開かない。
+  - **決められた道具**：この手順書にコマンドとして書いた道具に、記録のパスか runs のディレクトリを渡して動かすこと。`scripts/pairs.sh`、`scripts/accepted.sh`、`scripts/records.sh`、`scripts/check-snapshots.sh`、`scripts/drop-pair.sh`、`cmd/classify`（下の「ハーネスの故障を盲検のまま調べる」の形で）、`cmd/compliance`、`cmd/delta`、`cmd/observe`、`cmd/hostmon-report`、`cmd/metrics`、`cmd/testability`、`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit`、`cmd/replay`、`cmd/reading`、`cmd/dataset`、`cmd/missing`、`cmd/caps`、`cmd/paircount`、テストフレームワークの数え直しの `framework-survey.mjs` と `grep -rlE ... | wc -l`、Read の範囲の確かめの `scripts/read-ranges.jq`（上の awk で両群をまとめた形で）、`analysis/` の `run_mde.R`、`check_inference.R`、`run_timing.R`、`run_reading.R`（`pooled` の形だけ）。見てよいのは、各節で見てよいとした出力（`cmd/delta` の φ、Δ、判定、両群をまとめた量、ハーネスの健全さに関わる量）だけである。道具が記録に書くファイル（`compliance.json`、`design.tsv` など）は開かない。
   - **`host-versions.json`**：オラクルのホストの版。判定の節のコマンドで、受け入れた組の両群をまとめて重複を除いた形でだけ見る。
 - **Drive への保存**（DR-114 の決定 3 の Q5）：`scripts/backup-runs.sh <runs のディレクトリ> <Drive のフォルダの ID> <状態のファイル>` による Google Drive への保存は、予備実験の間も続ける。記録をなくさないためである。このスクリプトは記録をまとめて圧縮して送るだけで、ファイルの中身と、単位より下のパスを表示しない。試行が動いている attempt（`done.txt` にも `missing.txt` にもない試行の、最後の attempt）は単位から外し、試行が終わった後の保存で入れる。試行は動いている間に記録の中のファイル（`scoring/*/subject/node_modules`、`.git`）を消すので、読むと失敗し、そのエラーが単位より下のパスを出すためである。`find`、`stat`、`tar` の標準エラーは、最後の行に示す一時ディレクトリの `stderr` に送り、行の数だけを表示する。このファイルは開かない（中身は単位より下のパスである）。エラーがあっても保存は最後まで続け、エラーのあった単位は次の保存で送り直す。保存を始めた後に始まった attempt は外せないので、その読み取りのエラーも行の数にだけ現れる（G100、G101）。Drive に置いたアーカイブは開かず、ダウンロードもしない（アーカイブの中は試行のディレクトリと同じ扱いである）。記録を戻す必要が生じたら、利用者が決める。
 - **試行のコンテナ**：試行のコンテナ（エージェント、ネットワーク、npm のプロキシ、採点のコンテナ。試行の後に残ったものを含む）の中身が見える docker の操作をしない。`docker exec`、`docker cp`、`docker diff`、`docker logs`、`docker top`、`docker export`、コンテナに対する `docker inspect`（引数、環境変数、マウントが見える）を使わず、Docker Desktop のコンテナの Files、Logs、Exec、Inspect のタブも開かない。コンテナの中には、試行のディレクトリと同じく、群が分かるもの（T 群だけの `CLAUDE.md`）と結果（作業ディレクトリ、Claude Code の出力）があるためである。ハーネスとスクリプト（`runtrial`、`pairs.sh`、`hostmon.sh`）が中で行う操作は対象でない。コンテナを確かめるときは、`docker ps -q | wc -l` で件数だけを見る。メモリは `hostmon/mem.tsv` で見る。
@@ -276,7 +276,7 @@ go run ./cmd/missing ../runs/pilot                                         # 上
 go run ./cmd/dataset -resends -pooled ../runs/pilot                         # 完了せずに送り直したターンと、送り直しの途中の打ち切りの件数（エラーの種類ごと、両群をまとめて。DR-114、計画 2.6、G76）
 ```
 
-並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（G37）。
+並べ替え検定とブートストラップの計算時間は、`cmd/paircount` の後に、下の「主要な解析の計算時間」の節の `run_timing.R` で見積もる（G37、G130）。
 読んだ割合は、両群をまとめた形でだけ動かし、最後まで動くことと行の数と所要時間だけを見る（計画 2.9、G85）：
 `cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest Rscript run_reading.R /runs/pilot /runs/pilot/reading pooled && cd harness`
 `cmd/testability` は段階 5 だけで測り、最後まで動くことと所要時間だけを確かめる。「最後まで動く」は、標準エラーに `failed with an error` の行が出ないことを含む（エラーで失敗した記録があっても次の記録へ進むため。G118）。1 回あたりの費用は、組の数の見積もりに使わない（DR-115 の決定 1。下の「本実験の組の数」）ので、段階 1〜5 のすべてで測る理由がない。
@@ -337,13 +337,32 @@ cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e AN
 `<|P|>` には、`cmd/paircount` の `decision` が使った組の数を渡す。リセットを使わずに 10 組以上なら `pairs` を渡す。7 日間の枠のリセットを使った場合（`decision` が「use the reset of the seven-day window」を含む場合。段階を削った場合も含む）は、選ばれた削り方の `pairs_with_reset` を渡す。目標の |P| の `pairs` はリセットを含めないためである（DR-108 の追記「独立した監査の後の決定」の 1）。
 2 つ目のコマンドで `<|P|>` を 10 にして動かし、両方の MDE を報告する。`cmd/paircount` の |P| は多めに出るからである（G40）。
 
+## 主要な解析の計算時間（計画 2.3、G24、G130、G131）
+
+`cmd/paircount` と MDE の後、本実験を始める前に、試行が動いていないときに動かす。
+
+```sh
+cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest \
+  Rscript run_timing.R <|P|> stage_plan=/runs/main/stage-plan.txt | tee runs/main/timing.txt && cd harness
+```
+
+`<|P|>` には、`run_mde.R` の 1 つ目のコマンドと同じ組の数を渡す。
+`run_timing.R` は実験のデータを読まず、G24 と同じ母数の模擬データを、|P| 組、`stage-plan.txt` の段階 4〜n、打ち切られる試行 20% で作り、推定 1 回あたりの秒数を測る。
+それに、1 指標あたりの推定の回数（実際のデータの 1 回、並べ替えの $B_{\text{perm}} = 2{,}000$ 回か $2^{|P|} \le B_{\text{perm}}$ なら $2^{|P|}$ 回、区間のブートストラップの $B_{\text{boot}} = 1{,}000$ 回）と 2 指標を掛けて、計算全体の時間の見込みを出す。
+`cmd/caps` が係数 8 でも打ち切りの割合が 20% を超えると報告した場合だけ、その割合を `cens=` に渡す。
+出力の最後の 2 行が `exceeds 24 hours: yes|no` と `run_primary.R: interval=boot|model` である。
+`yes` なら、計画 2.3 の規則のとおり、本実験の `run_primary.R` に `interval=model` を渡し、区間（4.1 節）と効果量の標準誤差（2.6 節）をモデルが出す標準誤差から求める（推定値 ± 1.96 × 標準誤差。G131）。並べ替え検定は変わらない。
+`no` なら `interval=boot`（既定）のままにする。
+どちらを使ったかは `primary.tsv` の `interval` 列に残るので、報告に書く。
+`runs/main/timing.txt` は、本実験を始める前に、ほかの値のファイルと一緒に sha256 を `docs/freeze.md` に追記する（G122）。
+
 ## 本実験の開始
 
 本実験の組の番号は 1001 から付ける（G35）。標本を作り、予備実験の後に決まった値のファイルの sha256 を `docs/freeze.md` に追記してコミットしてから始める（`freeze-procedure.md` 4 章、G122）。最後の組が終わるまでは、予備実験と同じ盲検の規則（「盲検の規則」の節）に従う（DR-116 の決定 3）。
 
 ```sh
 go run ./cmd/pregen -dir ../runs/samples-main -first-pair 1001 -last-pair <1000 + |P|> -last-stage 43 -scorings 10 -phase main -stage-plan ../runs/main/stage-plan.txt
-shasum -a 256 ../runs/caps.json ../runs/main/mde.tsv ../runs/main/mde-10.tsv ../runs/main/stage-plan.txt   # freeze.md に追記する（G122）
+shasum -a 256 ../runs/caps.json ../runs/main/mde.tsv ../runs/main/mde-10.tsv ../runs/main/stage-plan.txt ../runs/main/timing.txt   # freeze.md に追記する（G122）
 find ../runs/samples-main -type f | sort | xargs shasum -a 256 | shasum -a 256                            # 同上（samples-main の一覧）
 caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トークンのファイル> ../runs/samples-main ../runs/caps.json
 ```
@@ -409,7 +428,7 @@ done
 cd ..
 an() { docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest Rscript "$@"; }
 plan=stage_plan=/runs/main/stage-plan.txt
-an run_primary.R /runs/main/cost.tsv /runs/main/primary seed=1 $plan runs=/runs/main hostmon=/runs/main/hostmon-report.tsv mde=/runs/main/mde.tsv
+an run_primary.R /runs/main/cost.tsv /runs/main/primary seed=1 $plan runs=/runs/main hostmon=/runs/main/hostmon-report.tsv mde=/runs/main/mde.tsv interval=<timing.txt の最後の行の値>
 an run_secondary.R /runs/main/cost.tsv /runs/main/secondary seed=1 $plan caps=/runs/main/caps.tsv \
   human=0:/runs/main/caps-h0.tsv,2:/runs/main/caps-h2.tsv,5:/runs/main/caps-h5.tsv,15:/runs/main/caps-h15.tsv primary=/runs/main/primary/primary.tsv
 an run_design.R /runs/main /runs/main/cost.tsv /runs/main/design - 1000 $plan

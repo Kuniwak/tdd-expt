@@ -36,8 +36,8 @@ tab <- primary_table(tsv, B_perm = 39, B_boot = 30)
 check(nrow(tab) == 4 && identical(tab$param, c("gamma", "delta", "gamma", "delta")), "four hypotheses")
 g <- tab[tab$metric == "tok" & tab$param == "gamma", ]
 check(g$lo < g$estimate && g$estimate < g$hi && g$estimate < -0.5, "the interval holds the estimate of the large effect")
-check("se_boot" %in% names(tab) && all(is.finite(tab$se_boot) & tab$se_boot > 0), "the pair bootstrap standard errors of the effects (2.6)")
-check(tab$se_boot[1] < (tab$hi[1] - tab$lo[1]), "the bootstrap standard error is below the width of the 95% interval")
+check("se_effect" %in% names(tab) && all(is.finite(tab$se_effect) & tab$se_effect > 0), "the pair bootstrap standard errors of the effects (2.6)")
+check(tab$se_effect[1] < (tab$hi[1] - tab$lo[1]), "the bootstrap standard error is below the width of the 95% interval")
 check(identical(tab$rejected, unname(holm(setNames(tab$p, paste(tab$metric, tab$param))))), "Holm's decisions over the four p values")
 check(tab$p[tab$metric == "tok" & tab$param == "gamma"] < tab$p[tab$metric == "time" & tab$param == "gamma"], "the large effect has the smaller p value")
 txt <- statements(tab, data.frame(metric = "time", param = "gamma", mde = 0.4))
@@ -77,6 +77,26 @@ status2 <- system2("Rscript", c(file.path(model_dir, "run_primary.R"), file.path
                    stdout = FALSE, stderr = FALSE)
 rp2 <- if (status2 == 0) read.delim(file.path(dir, "out2", "primary.tsv")) else NULL
 check(!is.null(rp2) && !isTRUE(all.equal(rp2$estimate, rp$estimate)), "run_primary.R passes the centre and the milestones on")
+
+# ---- the intervals and effect SEs from the model when the computation would exceed 24 hours (2.3) ----
+check(identical(unique(tab$interval), "boot") && "se_effect" %in% names(tab), "by default the intervals and the effect SEs come from the pair bootstrap")
+mtab <- primary_table(tsv, B_perm = 39, B_boot = 30, interval = "model")
+check(identical(unique(mtab$interval), "model"), "interval = model is recorded in the table")
+check(identical(mtab$p, tab$p) && identical(mtab$exact, tab$exact) && identical(mtab$estimate, tab$estimate),
+      "interval = model leaves the estimates and the permutation p values as they are")
+model_se <- unlist(lapply(c("tok", "time"), function(m) unname(estimate(primary_data(tsv, m))[c("se_group", "se_group_l")])))
+check(isTRUE(all.equal(mtab$se_effect, model_se)), "interval = model: the effect SEs are the model's standard errors")
+z <- qnorm(0.975)
+check(isTRUE(all.equal(mtab$lo, mtab$estimate - z * model_se)) && isTRUE(all.equal(mtab$hi, mtab$estimate + z * model_se)),
+      "interval = model: the 95% interval is the estimate plus or minus 1.96 model SEs")
+check(identical(mtab$rejected, tab$rejected), "interval = model leaves Holm's decisions as they are")
+check(inherits(tryCatch(primary_table(tsv, B_perm = 19, B_boot = 10, interval = "wald"), error = function(e) e), "error"), "an unknown interval is an error")
+status3 <- system2("Rscript", c(file.path(model_dir, "run_primary.R"), file.path(dir, "cost.tsv"), file.path(dir, "out3"), "B_perm=19", "B_boot=10", "n=34", "interval=model"),
+                   stdout = FALSE, stderr = FALSE)
+rp3 <- if (status3 == 0) read.delim(file.path(dir, "out3", "primary.tsv")) else NULL
+check(!is.null(rp3) && identical(unique(rp3$interval), "model") && isTRUE(all.equal(rp3$p, rp$p)) && isTRUE(all.equal(rp3$estimate, rp$estimate)) &&
+        isTRUE(all.equal(rp3$hi - rp3$estimate, z * rp3$se_effect)),
+      "run_primary.R interval=model writes model intervals with the same p values")
 
 if (length(failures) > 0) quit(status = 1)
 cat("all checks passed\n")

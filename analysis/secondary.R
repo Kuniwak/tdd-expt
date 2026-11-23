@@ -24,7 +24,7 @@
 #   the sensitivity analyses of the functional form (DR-111): the model
 #     with k in place of l_k and the model on stages 20..n, with pair
 #     bootstrap intervals and no p values;
-#   the pair bootstrap standard errors of the effects (se_boot of
+#   the pair bootstrap standard errors of the effects (se_effect of
 #     primary_metric).
 #
 # They are shown as DR-102 shows the design metrics: the within-pair
@@ -335,7 +335,7 @@ human_data <- function(tsv, h, caps, n = last_stage) {
 model_rows <- function(analysis, tab, extra = "") {
   tab$analysis <- analysis
   tab$note <- extra
-  tab[, c("analysis", "metric", "param", "estimate", "lo", "hi", "se_boot", "p", "exact", "pairs", "note")]
+  tab[, c("analysis", "metric", "param", "estimate", "lo", "hi", "se_effect", "p", "exact", "pairs", "note")]
 }
 
 # The model-based secondary outcomes: the primary model on stages 2..n, on

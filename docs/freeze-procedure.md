@@ -172,7 +172,7 @@ A1〜A20 と G1〜G79 の判定の結果は DR-107、DR-108、DR-110 にあり�
 
 ```sh
 cd harness
-shasum -a 256 ../runs/caps.json ../runs/main/mde.tsv ../runs/main/mde-10.tsv ../runs/main/stage-plan.txt
+shasum -a 256 ../runs/caps.json ../runs/main/mde.tsv ../runs/main/mde-10.tsv ../runs/main/stage-plan.txt ../runs/main/timing.txt
 find ../runs/samples-main -type f | sort | xargs shasum -a 256 | shasum -a 256   # samples-main の一覧の sha256
 ```
 

@@ -164,7 +164,7 @@ cat(sprintf("models: %.0f seconds\n", proc.time()[["elapsed"]] - t0))
 check(identical(unique(models$analysis), c("stages 2..n", "tok_nocw", "tok_nocr", "truncation at the caps", "person's time h = 5")),
       "every model-based analysis is there")
 g <- models[models$analysis == "stages 2..n" & models$metric == "tok" & models$param == "gamma", ]
-check(g$estimate < -0.3 && g$lo < g$estimate && g$estimate < g$hi && g$se_boot > 0, "stages 2..n recover the large effect with an interval and a bootstrap SE")
+check(g$estimate < -0.3 && g$lo < g$estimate && g$estimate < g$hi && g$se_effect > 0, "stages 2..n recover the large effect with an interval and a bootstrap SE")
 check(near(models$estimate[models$analysis == "tok_nocw" & models$param == "gamma"], models$estimate[models$analysis == "stages 2..n" & models$param == "gamma" & models$metric == "tok"], 1),
       "the cost without cache writes is a fixed share here, so its gamma is near that of tok")
 check(grepl("added 0", models$note[models$analysis == "person's time h = 5"][1]), "the person's time notes its truncations")

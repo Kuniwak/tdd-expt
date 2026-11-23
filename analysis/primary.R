@@ -15,23 +15,35 @@ practical_band <- function(param, n = last_stage) {
   if (param == "gamma") log(1.2) else log(1.2) / (log(n) - log(first_stage))
 }
 
-# The rows of one metric: estimate, interval, bootstrap standard error, p
-# value (2.3) for gamma and
-# delta. The interval comes from the bootstrap of the statistics when se =
-# "boot", otherwise from B_boot replicates of its own (4.1).
+# The rows of one metric: estimate, interval, effect standard error and p
+# value (2.3) for gamma and delta. With interval = "boot" the interval is the
+# pair bootstrap percentile interval and the effect standard error the
+# bootstrap's: from the bootstrap of the statistics when se = "boot",
+# otherwise from B_boot replicates of its own (4.1, 2.6). With interval =
+# "model", used when the computation would exceed 24 hours (2.3, run_timing.R),
+# both come from the model's standard errors (estimate +- 1.96 se) and no
+# bootstrap is drawn; the permutation test is the same either way.
 primary_metric <- function(tsv, metric, B_perm = 2000, B_boot = 1000, se = "model", seed = 1, stages = first_stage:last_stage,
-                           center = mean(log(stages)), milestones = get("milestones", envir = globalenv())) {
+                           center = mean(log(stages)), milestones = get("milestones", envir = globalenv()), interval = c("boot", "model")) {
+  interval <- match.arg(interval)
   d <- primary_data(tsv, metric, stages, center, milestones)
   pt <- permutation_test(d, B_perm = B_perm, se = se, B_boot = B_boot, seed = seed)
-  boot <- pt$observed$boot
-  if (is.null(boot) && !anyNA(pt$observed$est[c("group", "group_l")])) { set.seed(seed + 1); boot <- bootstrap(d, B_boot) }
-  ci <- if (is.null(boot)) matrix(NA_real_, 2, 2) else percentile_interval(boot)
-  # The pair bootstrap standard errors of the effects, published for
-  # replications and meta-analyses (2.6, DR-050).
-  se_boot <- if (is.null(boot)) c(NA_real_, NA_real_) else apply(boot, 2, sd, na.rm = TRUE)
+  est <- pt$observed$est[c("group", "group_l")]
+  if (interval == "model") {
+    se_effect <- unname(pt$observed$est[c("se_group", "se_group_l")])
+    ci <- rbind(est - qnorm(0.975) * se_effect, est + qnorm(0.975) * se_effect)
+  } else {
+    boot <- pt$observed$boot
+    if (is.null(boot) && !anyNA(est)) { set.seed(seed + 1); boot <- bootstrap(d, B_boot) }
+    ci <- if (is.null(boot)) matrix(NA_real_, 2, 2) else percentile_interval(boot)
+    # The pair bootstrap standard errors of the effects, published for
+    # replications and meta-analyses (2.6, DR-050).
+    se_effect <- if (is.null(boot)) c(NA_real_, NA_real_) else apply(boot, 2, sd, na.rm = TRUE)
+  }
   data.frame(metric = metric, param = c("gamma", "delta"),
-             estimate = unname(pt$observed$est[c("group", "group_l")]), lo = unname(ci[1, ]), hi = unname(ci[2, ]),
-             se_boot = unname(se_boot), p = unname(pt$p), exact = pt$exact, pairs = length(unique(d$pair)), stringsAsFactors = FALSE)
+             estimate = unname(est), lo = unname(ci[1, ]), hi = unname(ci[2, ]),
+             se_effect = unname(se_effect), interval = interval, p = unname(pt$p), exact = pt$exact, pairs = length(unique(d$pair)),
+             stringsAsFactors = FALSE)
 }
 
 # The table of the four hypotheses with Holm's decisions (2.4).
