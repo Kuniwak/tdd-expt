@@ -54,12 +54,13 @@ func Classify(dir string) (Class, string) {
 			return AgentSide, "truncated while resending a turn that ended with an error"
 		}
 		last := lastTurn(dir)
-		switch {
-		case last.Turn.TokenCapped:
+		if last.Turn.TokenCapped {
 			return AgentSide, "truncated at a turn stopped at the token cap"
-		case last.Turn.Stopped && !last.Turn.RetryCapped:
+		}
+		if last.Turn.Stopped && !last.Turn.RetryCapped {
 			return AgentSide, "truncated at a turn stopped at the time limit"
-		case last.UsageWait > 0:
+		}
+		if last.UsageWait > 0 {
 			return AgentSide, "truncated after a wait for the usage limit"
 		}
 		return AgentSide, "truncated"
