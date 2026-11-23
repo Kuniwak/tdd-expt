@@ -179,3 +179,37 @@ func TestReworkWithinRecord_shouldReportARecordWithoutSnapshots(t *testing.T) {
 		t.Errorf("want no snapshots and no error, got %v, %v", ok, err)
 	}
 }
+
+// The positions of the start lines after a diff decide which line a later
+// diff hits: an insertion after line 1 moves lines 2..5 down by 2, and a
+// change that grows line 4 into three lines moves line 5 down by 2.
+func TestTracker_shouldMoveTheStartLinesByTheHunksBeforeThem(t *testing.T) {
+	insert := []metrics.Hunk{{OldStart: 1, OldCount: 0, NewStart: 2, NewCount: 2}}
+	grow := []metrics.Hunk{{OldStart: 4, OldCount: 1, NewStart: 4, NewCount: 3}}
+	cases := []struct {
+		name        string
+		first, then []metrics.Hunk
+		want        int
+	}{
+		{"the inserted lines are not start lines", insert, []metrics.Hunk{{OldStart: 2, OldCount: 2, NewStart: 1, NewCount: 0}}, 0},
+		{"start line 2 is now line 4", insert, []metrics.Hunk{{OldStart: 4, OldCount: 1, NewStart: 4, NewCount: 1}}, 1},
+		{"start line 1 stays at 1", insert, []metrics.Hunk{{OldStart: 1, OldCount: 1, NewStart: 1, NewCount: 1}}, 1},
+		{"start line 5 is now line 7", insert, []metrics.Hunk{{OldStart: 7, OldCount: 1, NewStart: 7, NewCount: 0}}, 1},
+		{"line 5 moves after a grown line 4", grow, []metrics.Hunk{{OldStart: 7, OldCount: 1, NewStart: 7, NewCount: 0}}, 2},
+		{"the grown lines are new", grow, []metrics.Hunk{{OldStart: 5, OldCount: 2, NewStart: 4, NewCount: 0}}, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tr := metrics.NewTracker(map[string]int{"a.ts": 5})
+
+			// execute
+			tr.Apply("a.ts", c.first)
+			tr.Apply("a.ts", c.then)
+
+			// assert
+			if tr.Reworked() != c.want {
+				t.Errorf("want %d, got %d", c.want, tr.Reworked())
+			}
+		})
+	}
+}
