@@ -80,8 +80,9 @@ read_prior_trial <- function(dir) {
 read_prior <- function(runs) {
   done <- read.table(file.path(runs, "done.txt"), col.names = c("pair", "type", "attempt"), colClasses = "character")
   rows <- list()
-  for (i in seq_len(nrow(done))) for (g in c("T", "C")) {
-    d <- read_prior_trial(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i], g))
+  for (i in seq_len(nrow(done))) for (tr in attempt_trials(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i]))) {
+    g <- tr$group
+    d <- read_prior_trial(tr$dir)
     if (nrow(d) == 0) next
     d$pair <- done$pair[i]; d$type <- done$type[i]; d$group <- as.integer(g == "T"); d$trial <- paste0(done$pair[i], "-", g)
     rows[[length(rows) + 1]] <- d
@@ -175,9 +176,12 @@ read_codes <- function(dir) {
   key <- read.delim(file.path(dir, "key.tsv"), colClasses = "character")
   codes <- read.delim(file.path(dir, "codes.tsv"), colClasses = "character", quote = "")
   d <- merge(key, codes[, c("id", "category")], by = "id")
-  m <- regmatches(d$record, regexec("pair([^/]+)/[^/]+/([TC])/?$", d$record))
-  d$pair <- vapply(m, function(x) if (length(x) == 3) x[2] else NA_character_, character(1))
-  d$group <- vapply(m, function(x) if (length(x) == 3) x[3] else NA_character_, character(1))
+  m <- regmatches(d$record, regexec("pair([^/]+)/[^/]+/[^/]+/?$", d$record))
+  d$pair <- vapply(m, function(x) if (length(x) == 2) x[2] else NA_character_, character(1))
+  # The group of the record in either layout (records.R, DR-109).
+  d$group <- vapply(d$record, record_group, character(1), USE.NAMES = FALSE)
+  d$group[is.na(d$pair)] <- NA_character_
+  d$pair[is.na(d$group)] <- NA_character_
   d$stage <- as.integer(d$stage)
   d[, c("id", "pair", "group", "stage", "category")]
 }

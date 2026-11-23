@@ -74,8 +74,9 @@ stage_values <- function(j) {
 read_compliance <- function(runs) {
   done <- read.table(file.path(runs, "done.txt"), col.names = c("pair", "type", "attempt"), colClasses = "character")
   trials <- list(); stages <- list(); failed <- 0
-  for (i in seq_len(nrow(done))) for (g in c("T", "C")) {
-    j <- read_secondary(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i], g))
+  for (i in seq_len(nrow(done))) for (tr in attempt_trials(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i]))) {
+    g <- tr$group
+    j <- read_secondary(tr$dir)
     if (!is.null(j$error)) failed <- failed + 1
     id <- data.frame(pair = done$pair[i], type = done$type[i], group = as.integer(g == "T"), trial = paste0(done$pair[i], "-", g), stringsAsFactors = FALSE)
     trials[[length(trials) + 1]] <- cbind(id, trial_values(j))

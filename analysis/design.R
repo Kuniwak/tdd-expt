@@ -48,6 +48,8 @@ all_kinds <- c(metric_kinds, setNames(metric_kinds[change_metrics], paste0(chang
 
 # The milestones of formal-plan.md 1.2 (recomputed when stages are cut, 3.5).
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "stages.R"))
+# The records of an attempt and their groups, in either layout (DR-109).
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "records.R"))
 
 # The within-pair difference of one metric; NA when either value is NA or
 # outside the kind's domain.
@@ -121,8 +123,9 @@ read_trial <- function(dir) {
 read_design <- function(runs) {
   done <- read.table(file.path(runs, "done.txt"), col.names = c("pair", "type", "attempt"), colClasses = "character")
   rows <- list()
-  for (i in seq_len(nrow(done))) for (g in c("T", "C")) {
-    d <- read_trial(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i], g))
+  for (i in seq_len(nrow(done))) for (tr in attempt_trials(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i]))) {
+    g <- tr$group
+    d <- read_trial(tr$dir)
     d$pair <- done$pair[i]; d$type <- done$type[i]; d$group <- as.integer(g == "T"); d$trial <- paste0(done$pair[i], "-", g)
     rows[[length(rows) + 1]] <- d
   }

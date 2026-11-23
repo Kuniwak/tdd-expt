@@ -12,6 +12,10 @@
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
+# The records of an attempt in either layout (DR-109); the marks read no
+# group.
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "records.R"))
+
 # The accepted pairs of a runs directory (done.txt: "<pair> <type> <attempt>").
 read_done <- function(runs) {
   read.table(file.path(runs, "done.txt"), col.names = c("pair", "type", "attempt"), colClasses = "character")
@@ -31,8 +35,8 @@ exclusion_marks <- function(runs, hostmon = NULL) {
       r <- host[host$pair == p & host$attempt == att, , drop = FALSE]
       if (nrow(r) > 0) { cond <- if (r$exceeded[1] == "-") "" else r$exceeded[1]; h <- nzchar(cond) }
     }
-    ts <- vapply(c("T", "C"), function(g) {
-      f <- file.path(runs, paste0("pair", p), done$attempt[i], g, "replay-summary.json")
+    ts <- vapply(attempt_trials(file.path(runs, paste0("pair", p), done$attempt[i])), function(tr) {
+      f <- file.path(tr$dir, "replay-summary.json")
       if (!file.exists(f)) return(NA)
       isTRUE(jsonlite::fromJSON(f)$imports_typescript)
     }, logical(1))
