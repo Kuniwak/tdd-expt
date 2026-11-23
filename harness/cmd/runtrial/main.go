@@ -656,7 +656,11 @@ const stopPoll = 30 * time.Second
 // the stop file appears, so that the trial stops at the end of the turn. now
 // and wait stand for the clock.
 func (r *run) sleep(until time.Time, now func() time.Time, wait func(time.Duration)) {
-	end := until.Add(time.Minute)
+	r.waitUntil(until.Add(time.Minute), now, wait)
+}
+
+// waitUntil waits until end, or until the stop file appears.
+func (r *run) waitUntil(end time.Time, now func() time.Time, wait func(time.Duration)) {
 	if r.stopFile == "" {
 		wait(end.Sub(now()))
 		return
