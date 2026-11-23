@@ -22,9 +22,9 @@ type Judge func(input string) (requirement.Verdicts, error)
 
 // Score calls parse on the cases in order (formal-plan.md 1.6). It stops at
 // the first call that times out or cannot be made, which becomes the
-// counterexample. Otherwise, if some calls were wrong, it takes the wrong
-// input with the fewest characters (then lexicographically first) and shrinks
-// it to a locally minimal counterexample that keeps the requirement and, in
+// counterexample. Otherwise, if some calls were wrong, it chooses one wrong
+// input uniformly at random with pick (derived by sample.Key.PickRand) and
+// shrinks it to a locally minimal counterexample that keeps the requirement and, in
 // the per-turn scope, the stage's element. It returns the protocol result and
 // the records of the sample's calls (not the shrinking calls).
 func Score(cases []sample.Case, k int, scope protocol.Scope, pick *rand.Rand, call Call, judge Judge) (protocol.Result, []Record, error) {
@@ -49,27 +49,11 @@ func Score(cases []sample.Case, k int, scope protocol.Scope, pick *rand.Rand, ca
 	if len(wrong) == 0 {
 		return protocol.Result{}, records, nil
 	}
-	first := slices.MinFunc(wrong, func(a, b sample.Case) int {
-		if la, lb := len([]rune(a.Input)), len([]rune(b.Input)); la != lb {
-			return la - lb
-		}
-		return compareStrings(a.Input, b.Input)
-	})
-	ce, err := shrink(first, k, scope, call, judge)
+	ce, err := shrink(wrong[pick.IntN(len(wrong))], k, scope, call, judge)
 	if err != nil {
 		return protocol.Result{}, records, err
 	}
 	return protocol.Result{Counterexample: ce}, records, nil
-}
-
-func compareStrings(a, b string) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
 
 // correct reports whether the outcome meets the requirement; none is always met.

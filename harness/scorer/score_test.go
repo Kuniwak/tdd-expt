@@ -113,27 +113,68 @@ func TestScore_shouldStopAtTheFirstTimeout(t *testing.T) {
 	}
 }
 
-func TestScore_shouldShrinkTheShortestWrongInput(t *testing.T) {
-	// setup: two wrong mutations; the longer comes first and is
-	// lexicographically first. The judge rejects only these two inputs, so
-	// shrinking keeps the chosen one.
-	cases := []sample.Case{{Input: "a;;;", Want: requirement.Reject}, {Input: "zz;", Want: requirement.Reject}}
+// lockedWrongCases returns a sample with three wrong mutations of different
+// lengths around valid inputs, a judge rejecting only those mutations (so
+// shrinking keeps the chosen one), and an implementation accepting everything.
+func lockedWrongCases() ([]sample.Case, []string, scorer.Judge, scorer.Call) {
+	wrong := []string{"a;;;", "zz;", "m;"}
+	cases := []sample.Case{
+		{Input: "abc", Want: requirement.Accept},
+		{Input: wrong[0], Want: requirement.Reject},
+		{Input: "a|b", Want: requirement.Accept},
+		{Input: wrong[1], Want: requirement.Reject},
+		{Input: wrong[2], Want: requirement.Reject},
+		{Input: "x", Want: requirement.Accept},
+	}
 	judge := func(s string) (requirement.Verdicts, error) {
-		ok := s != "a;;;" && s != "zz;"
+		ok := !slices.Contains(wrong, s)
 		return requirement.Verdicts{stage.JSDoc: ok, stage.Closure: ok, stage.JSDuck: ok, stage.TypeScript: ok}, nil
 	}
-	acceptAll := impl(func(string) scorer.Outcome { return scorer.Accepted })
+	return cases, wrong, judge, impl(func(string) scorer.Outcome { return scorer.Accepted })
+}
+
+func TestScore_shouldChooseTheSameWrongInputForTheSameSeed(t *testing.T) {
+	cases, _, judge, acceptAll := lockedWrongCases()
+	for seed := uint64(0); seed < 20; seed++ {
+		// execute
+		a, _, err := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+		b, _, err2 := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+
+		// assert
+		if err != nil || err2 != nil {
+			t.Fatal(err, err2)
+		}
+		if a.Counterexample == nil || b.Counterexample == nil || *a.Counterexample != *b.Counterexample {
+			t.Errorf("seed %d: got %+v and %+v", seed, a.Counterexample, b.Counterexample)
+		}
+	}
+}
+
+func TestScore_shouldChooseAnyWrongInputAtRandom(t *testing.T) {
+	// setup
+	cases, wrong, judge, acceptAll := lockedWrongCases()
+	chosen := map[string]int{}
 
 	// execute
-	got, _, err := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(1, 1)), acceptAll, judge)
-
-	// assert
-	if err != nil {
-		t.Fatal(err)
+	for seed := uint64(0); seed < 60; seed++ {
+		got, _, err := scorer.Score(cases, 3, protocol.PerTurn, rand.New(rand.NewPCG(seed, seed)), acceptAll, judge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Counterexample == nil || got.Counterexample.Outcome != protocol.RejectAccepted {
+			t.Fatalf("seed %d: want a wrongly accepted input, got %+v", seed, got.Counterexample)
+		}
+		chosen[got.Counterexample.Input]++
 	}
-	want := protocol.Counterexample{Outcome: protocol.RejectAccepted, Input: "zz;"}
-	if got.Counterexample == nil || *got.Counterexample != want {
-		t.Errorf("want %+v, got %+v", want, got.Counterexample)
+
+	// assert: every wrong input, and nothing else, is chosen for some seed.
+	for _, w := range wrong {
+		if chosen[w] == 0 {
+			t.Errorf("%q was never chosen: %v", w, chosen)
+		}
+	}
+	if len(chosen) != len(wrong) {
+		t.Errorf("want only the wrong inputs %v, got %v", wrong, chosen)
 	}
 }
 

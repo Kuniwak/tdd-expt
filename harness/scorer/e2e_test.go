@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -29,12 +30,17 @@ func TestScore_endToEnd(t *testing.T) {
 	defer servers.Close()
 	asks := servers.Asks()
 	p := startSubject(t, "names", 60*time.Second)
+	// The wrong input to shrink is chosen at random, so the smallest union
+	// keeps the printing style of the chosen input (compact or spaced).
 	testCases := map[string]struct {
 		k    int
-		want *protocol.Counterexample
+		want []protocol.Counterexample
 	}{
-		"stage 1 passes":                        {k: 1, want: nil},
-		"stage 3 fails with the smallest union": {k: 3, want: &protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "a|a"}},
+		"stage 1 passes": {k: 1, want: nil},
+		"stage 3 fails with the smallest union": {k: 3, want: []protocol.Counterexample{
+			{Outcome: protocol.AcceptRejected, Input: "a|a"},
+			{Outcome: protocol.AcceptRejected, Input: "a | a"},
+		}},
 	}
 
 	for name, tc := range testCases {
@@ -51,7 +57,7 @@ func TestScore_endToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (got.Counterexample == nil) != (tc.want == nil) || got.Counterexample != nil && *got.Counterexample != *tc.want {
+			if (got.Counterexample == nil) != (tc.want == nil) || got.Counterexample != nil && !slices.Contains(tc.want, *got.Counterexample) {
 				t.Errorf("want %+v, got %+v (%d calls)", tc.want, got.Counterexample, len(records))
 			}
 		})
