@@ -48,6 +48,32 @@ func TestTurnTime_Cost(t *testing.T) {
 	}
 }
 
+func TestTurnTime_Cost_shouldLeaveOutATurnThatEndedWithAnError(t *testing.T) {
+	// setup: the turn's time is lost to the environment (DR-114)
+	turn := cost.TurnTime{Wall: 10 * time.Minute, Hooks: 30 * time.Second, EndedWithError: true}
+
+	// execute
+	got, lost := turn.Cost(), turn.Lost()
+
+	// assert
+	if got != 0 || lost != 9*time.Minute+30*time.Second {
+		t.Errorf("want no time cost and 9m30s lost, got %v and %v", got, lost)
+	}
+}
+
+func TestTurnTime_Lost_shouldBeZeroForATurnWithoutAnError(t *testing.T) {
+	// setup
+	turn := cost.TurnTime{Wall: 10 * time.Minute, Hooks: 30 * time.Second}
+
+	// execute
+	got := turn.Lost()
+
+	// assert
+	if got != 0 {
+		t.Errorf("want 0, got %v", got)
+	}
+}
+
 func TestPerStage_shouldSumTurnsOfEachStage(t *testing.T) {
 	// setup
 	turns := []cost.Turn{

@@ -50,11 +50,31 @@ type TurnTime struct {
 	Wall           time.Duration
 	UsageLimitWait time.Duration
 	Hooks          time.Duration
+	// EndedWithError is true for a turn that Claude Code ended with an
+	// error and the harness sends again: its time is lost to the
+	// environment, like a usage-limit wait (DR-093, DR-114).
+	EndedWithError bool
 }
 
 // Cost returns the time cost c^time: wall-clock time minus the usage-limit
-// wait and the harness hooks.
+// wait and the harness hooks, or zero for a turn that ended with an error.
 func (t TurnTime) Cost() time.Duration {
+	if t.EndedWithError {
+		return 0
+	}
+	return t.measured()
+}
+
+// Lost returns the time a turn that ended with an error left out of the
+// time cost, or zero for any other turn.
+func (t TurnTime) Lost() time.Duration {
+	if !t.EndedWithError {
+		return 0
+	}
+	return t.measured()
+}
+
+func (t TurnTime) measured() time.Duration {
 	return t.Wall - t.UsageLimitWait - t.Hooks
 }
 
