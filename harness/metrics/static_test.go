@@ -110,3 +110,33 @@ func TestTrial_shouldTellTheAuditsThreeStylesApart(t *testing.T) {
 		})
 	}
 }
+
+// Assumption G4 as DR-108 revised it: the decision points of ESLint's
+// complexity rule (classic), with optional chains and the defaults of
+// parameters and destructuring, counted by hand per function.
+func TestRunStatic_shouldCountDecisionsLikeESLintComplexity(t *testing.T) {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
+		t.Skip("starts a container")
+	}
+	script, _ := filepath.Abs("static.mjs")
+
+	// execute
+	got, err := metrics.RunStatic("tdd-expt-agent:latest", script, []string{"testdata/mccabe"})
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"chains": 4, "defaults": 3, "destructure": 5, "classic": 14, "plain": 1}
+	seen := map[string]int{}
+	for _, f := range got[0].Files {
+		for _, fn := range f.Functions {
+			seen[fn.Name] = fn.McCabe
+		}
+	}
+	for name, w := range want {
+		if seen[name] != w {
+			t.Errorf("%s: want %d, got %d", name, w, seen[name])
+		}
+	}
+}

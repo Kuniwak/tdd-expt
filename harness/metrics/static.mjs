@@ -49,9 +49,45 @@ const logical = new Set([
   ts.SyntaxKind.AmpersandAmpersandEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken,
 ]);
 
-// A decision point adds one path (McCabe): branches, loops, non-default case
-// clauses, catch clauses, and short-circuit operators.
+// Whether an array or object literal is a destructuring assignment target:
+// the left of =, the initializer of for-in or for-of, or nested in one.
+function isAssignmentTarget(lit) {
+  for (let n = lit; ;) {
+    const p = n.parent;
+    if (!p) return false;
+    if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      if (p.left === n) return true;
+      // A default inside a pattern: [x = 1] or { a: x = 1 }.
+      if (p.right === n) return false;
+    } else if ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === n) return true;
+    else if (!(ts.isArrayLiteralExpression(p) || ts.isObjectLiteralExpression(p) || ts.isPropertyAssignment(p)
+      || ts.isSpreadElement(p) || ts.isSpreadAssignment(p) || ts.isParenthesizedExpression(p))) return false;
+    n = p;
+  }
+}
+
+// A default value (ESLint's AssignmentPattern): of a parameter, of a binding
+// element of a destructuring declaration, or of an element of a destructuring
+// assignment ([x = 1] = a, { x = 1 } = o, { a: x = 1 } = o).
+function isDefault(n) {
+  if (ts.isParameter(n) || ts.isBindingElement(n)) return n.initializer !== undefined;
+  if (ts.isShorthandPropertyAssignment(n)) return n.objectAssignmentInitializer !== undefined && isAssignmentTarget(n.parent);
+  if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    const p = n.parent;
+    if (ts.isArrayLiteralExpression(p)) return isAssignmentTarget(p);
+    if (ts.isPropertyAssignment(p) && p.initializer === n) return isAssignmentTarget(p.parent);
+  }
+  return false;
+}
+
+// A decision point adds one path. The points are those of ESLint's
+// complexity rule, classic variant (assumption G4 as DR-108 revised it):
+// branches, loops, non-default case clauses, catch clauses, short-circuit
+// operators and their assignments, optional chains (each ?.), and default
+// values of parameters and destructuring.
 function isDecision(n) {
+  if (n.questionDotToken !== undefined && (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isCallExpression(n))) return true;
+  if (isDefault(n)) return true;
   switch (n.kind) {
     case ts.SyntaxKind.IfStatement:
     case ts.SyntaxKind.ConditionalExpression:
