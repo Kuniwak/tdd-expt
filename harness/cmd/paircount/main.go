@@ -11,8 +11,10 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"maps"
 	"math"
 	"os"
@@ -322,14 +324,28 @@ func stagesUnderCaps(c cost.Caps, perStage map[int]cost.Cost) int {
 // sevenDayUse returns how much of the seven-day window the calibration pair
 // used: the rise of unifiedWindows.seven_day.utilization over the rate-limit
 // events of both trials within one window. It includes any other use of the
-// account at the time, so it errs toward fewer pairs.
+// account at the time, so it errs toward fewer pairs. The records of every
+// attempt are read, in both layouts (harness/layout); a trial without a
+// transcript is skipped.
 func sevenDayUse(runs string) (float64, error) {
-	files, _ := filepath.Glob(filepath.Join(runs, "pair*", "attempt*", "?", "transcript.jsonl"))
-	lo, hi := map[int64]float64{}, map[int64]float64{}
-	for _, path := range files {
-		f, err := os.Open(path)
+	attempts, _ := filepath.Glob(filepath.Join(runs, "pair*", "attempt*"))
+	var recs []string
+	for _, a := range attempts {
+		rs, err := layout.Records(a)
 		if err != nil {
-			return 0, blind.Error(filepath.Dir(path), err) // blinding, G42
+			return 0, err
+		}
+		recs = append(recs, rs...)
+	}
+	lo, hi := map[int64]float64{}, map[int64]float64{}
+	for _, rec := range recs {
+		path := filepath.Join(rec, "transcript.jsonl")
+		f, err := os.Open(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, blind.Error(rec, err) // blinding, G42
 		}
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 1<<20), 1<<28)

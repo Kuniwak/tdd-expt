@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +140,62 @@ func TestSevenDayUse_shouldNameAnUnreadableTranscriptWithoutItsGroup(t *testing.
 	assertBlind(t, err, "pair 201 attempt1")
 }
 
+// rateLimitEvent is a line of a transcript with the seven-day window's
+// utilization u of the window resetting at 1000.
+func rateLimitEvent(u float64) string {
+	return `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":` + strconv.FormatFloat(u, 'f', -1, 64) + `,"resetsAt":1000}}}}` + "\n"
+}
+
+func TestSevenDayUse_shouldReadTheRecordsOfBothLayouts(t *testing.T) {
+	// setup: a calibration pair in the layout before DR-109 (T and C) and
+	// one with random record names and a groups file (DR-109); the window
+	// rises from 0.1 to 0.3 over the four trials
+	runs := t.TempDir()
+	write := func(rel, s string) {
+		t.Helper()
+		p := filepath.Join(runs, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pair201/attempt1/T/transcript.jsonl", rateLimitEvent(0.1))
+	write("pair201/attempt1/C/transcript.jsonl", rateLimitEvent(0.15))
+	write("pair202/attempt1/groups.tsv", "0a1b2c3d4e5f\tC\nf5e4d3c2b1a0\tT\n")
+	write("pair202/attempt1/0a1b2c3d4e5f/transcript.jsonl", rateLimitEvent(0.2))
+	write("pair202/attempt1/f5e4d3c2b1a0/transcript.jsonl", rateLimitEvent(0.3))
+
+	// execute
+	used, err := sevenDayUse(runs)
+
+	// assert
+	if err != nil || math.Abs(used-0.2) > 1e-9 {
+		t.Errorf("want 0.2 from the trials of both layouts, got %v, %v", used, err)
+	}
+}
+
+func TestSevenDayUse_shouldSkipATrialWithoutATranscript(t *testing.T) {
+	// setup: an attempt of the old layout whose C trial left no transcript
+	runs := t.TempDir()
+	rec := filepath.Join(runs, "pair201", "attempt1", "T")
+	if err := os.MkdirAll(rec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rec, "transcript.jsonl"), []byte(rateLimitEvent(0.1)+rateLimitEvent(0.4)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	used, err := sevenDayUse(runs)
+
+	// assert
+	if err != nil || math.Abs(used-0.3) > 1e-9 {
+		t.Errorf("want 0.3 from the T trial alone, got %v, %v", used, err)
+	}
+}
+
 // cutsOf makes the cuts as main writes them: pairs without the reset of the
 // seven-day window and pairs_with_reset with it, for no cut, the TypeScript
 // cut, and the TypeScript and JSDuck cut.
@@ -221,5 +278,25 @@ func TestDecide_shouldNeverAskForAPlanUpgradeOrALaterDeadline(t *testing.T) {
 		if strings.Contains(got, "upgrade") || strings.Contains(got, "ask") || strings.Contains(got, "deadline") {
 			t.Errorf("got %q", got)
 		}
+	}
+}
+
+func TestSevenDayUse_shouldFailOnAMalformedGroupsFile(t *testing.T) {
+	// setup: a groups file that does not name one trial of each group
+	runs := t.TempDir()
+	a := filepath.Join(runs, "pair201", "attempt1")
+	if err := os.MkdirAll(a, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a, "groups.tsv"), []byte("0a1b2c3d4e5f\tT\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	_, err := sevenDayUse(runs)
+
+	// assert
+	if err == nil || !strings.Contains(err.Error(), "groups.tsv") {
+		t.Errorf("want the error of the groups file, got %v", err)
 	}
 }
