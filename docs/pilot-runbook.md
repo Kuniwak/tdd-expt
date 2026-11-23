@@ -137,6 +137,7 @@ go run ./cmd/subjecttests -harness . $recs                                  # �
 go run ./cmd/overfit -harness . $recs                                       # 反例の決め打ちの検出（overfit.tsv、overfit-matches.tsv。DR-106 の指標 3、G64）
 go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ（内訳、差し戻し、段階の終わりの値の列を含む。G72）
 go run ./cmd/missing ../runs/pilot                                         # 上の 3 つの欠測の数（両群と組をまとめて。G72）
+go run ./cmd/dataset -unrecovered -pooled ../runs/pilot                     # 送り直しても回復しなかったターンの件数（エラーの種類ごと、両群をまとめて。DR-093、計画 2.6）
 ```
 
 並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（G37）。

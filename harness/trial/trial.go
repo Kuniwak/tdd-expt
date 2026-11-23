@@ -5,6 +5,7 @@ package trial
 
 import (
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
@@ -166,7 +167,7 @@ func (c Config) Run() (Summary, error) {
 			if failures > MaxResends {
 				// Not recovered by resending: a harness-side fault
 				// (formal-plan.md 3.6).
-				return sum, fmt.Errorf("trial: turn at stage %d ended without completing %d times in a row (%s)", k, failures, turn.Error)
+				return sum, unrecovered(k, failures, turn.Error)
 			}
 			sum.Resends++
 			continue
@@ -216,4 +217,30 @@ func (c Config) tokenCost(t session.Turn) float64 {
 		total += tok.Cost(c.Prices)
 	}
 	return total
+}
+
+// unrecoveredRE matches the harness fault of a turn that resending did not
+// recover, as unrecovered writes it.
+var unrecoveredRE = regexp.MustCompile(`(?s)trial: turn at stage \d+ ended without completing \d+ times in a row \((.*)\)$`)
+
+// unrecovered is the harness fault of a turn that ended without completing
+// MaxResends + 1 times in a row; reason is the last turn's error.
+func unrecovered(k, failures int, reason string) error {
+	return fmt.Errorf("trial: turn at stage %d ended without completing %d times in a row (%s)", k, failures, reason)
+}
+
+// UnrecoveredKind returns the kind of error of a turn that resending did not
+// recover (DR-093), from a harness fault message such as the error of
+// summary.json: the last turn's error as Claude Code gave it (its terminal
+// reason and API error), or "unknown" when it gave none. ok is false for
+// any other fault.
+func UnrecoveredKind(msg string) (kind string, ok bool) {
+	m := unrecoveredRE.FindStringSubmatch(msg)
+	if m == nil {
+		return "", false
+	}
+	if m[1] == "" {
+		return "unknown", true
+	}
+	return m[1], true
 }

@@ -6,28 +6,48 @@
 // (residual.tsv), last stage, completion, interventions and usage-limit
 // stops (dataset.Row). Run cmd/stageend first for the rates; without them
 // they are NA.
+// With -unrecovered it writes instead, over every attempt, the number of
+// records stopped by a turn that resending did not recover, per kind of
+// error and group (DR-093); -pooled sums the groups for the pilot.
 // Usage: dataset <runs dir> > cost.tsv
+//
+//	dataset -unrecovered [-pooled] <runs dir> > unrecovered.tsv
 package main
 
 import (
+	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: dataset <runs dir>")
+	unrecovered := flag.Bool("unrecovered", false, "instead, count the records stopped by a turn that resending did not recover, per kind of error and group (DR-093), over every attempt")
+	pooled := flag.Bool("pooled", false, "with -unrecovered, sum the groups (the pilot)")
+	flag.Parse()
+	if flag.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "usage: dataset [-unrecovered [-pooled]] <runs dir>")
 		os.Exit(2)
 	}
-	rows, err := dataset.Load(os.Args[1])
+	if err := run(os.Stdout, flag.Arg(0), *unrecovered, *pooled); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+}
+
+func run(w io.Writer, runs string, unrecovered, pooled bool) error {
+	if unrecovered {
+		counts, err := dataset.Unrecovered(runs, pooled)
+		if err != nil {
+			return err
+		}
+		return dataset.WriteUnrecovered(w, counts)
+	}
+	rows, err := dataset.Load(runs)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return err
 	}
-	if err := dataset.WriteTSV(os.Stdout, rows); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
+	return dataset.WriteTSV(w, rows)
 }

@@ -1,9 +1,11 @@
 package dataset_test
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -307,5 +309,55 @@ func TestLoad_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "/T") || strings.Contains(err.Error(), "/C") || !strings.Contains(err.Error(), "pair 3 attempt1") {
 			t.Errorf("want an error naming pair 3 attempt1 only, got %v", err)
 		}
+	}
+}
+
+func TestUnrecovered_shouldCountTheTurnsResendingDidNotRecoverPerKindAndGroup(t *testing.T) {
+	// setup: every attempt counts, accepted or redone (DR-093); a fault of
+	// another kind and a completed trial do not
+	runs := t.TempDir()
+	write := func(p, errText string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(runs, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(map[string]any{"summary": map[string]any{}, "error": errText})
+		if err := os.WriteFile(filepath.Join(runs, p), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fault := func(reason string) string {
+		return "trial: turn at stage 3 ended without completing 4 times in a row (" + reason + ")"
+	}
+	write("pair1/attempt1/T/summary.json", fault("api_error: overloaded"))
+	write("pair1/attempt1/C/summary.json", "scorer: worker died")
+	write("pair1/attempt2/T/summary.json", fault("api_error: overloaded"))
+	write("pair1/attempt2/C/summary.json", fault(""))
+	write("pair2/attempt1/T/summary.json", "")
+	write("pair2/attempt1/C/summary.json", fault("api_error: overloaded"))
+
+	// execute
+	byGroup, err := dataset.Unrecovered(runs, false)
+	pooled, err2 := dataset.Unrecovered(runs, true)
+
+	// assert
+	if err != nil || err2 != nil {
+		t.Fatal(err, err2)
+	}
+	want := []dataset.UnrecoveredCount{{Kind: "api_error: overloaded", Group: "C", Count: 1}, {Kind: "api_error: overloaded", Group: "T", Count: 2}, {Kind: "unknown", Group: "C", Count: 1}}
+	if !slices.Equal(byGroup, want) {
+		t.Errorf("want %+v, got %+v", want, byGroup)
+	}
+	wantPooled := []dataset.UnrecoveredCount{{Kind: "api_error: overloaded", Group: "both", Count: 3}, {Kind: "unknown", Group: "both", Count: 1}}
+	if !slices.Equal(pooled, wantPooled) {
+		t.Errorf("want %+v, got %+v", wantPooled, pooled)
+	}
+}
+
+func TestWriteUnrecovered_shouldWriteATSVWithOneLinePerKind(t *testing.T) {
+	var b strings.Builder
+	err := dataset.WriteUnrecovered(&b, []dataset.UnrecoveredCount{{Kind: "api_error: a\nb", Group: "T", Count: 2}})
+	if err != nil || b.String() != "kind\tgroup\tcount\napi_error: a\\nb\tT\t2\n" {
+		t.Errorf("got %q, %v", b.String(), err)
 	}
 }

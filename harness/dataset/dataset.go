@@ -331,3 +331,72 @@ func WriteTSV(w io.Writer, rows []Row) error {
 	}
 	return nil
 }
+
+// UnrecoveredCount is the number of trial records that stopped with a
+// harness-side fault because resending did not recover a turn (DR-093),
+// for one kind of error and one group ("both" when pooled).
+type UnrecoveredCount struct {
+	Kind, Group string
+	Count       int
+}
+
+// Unrecovered counts, over every attempt of a runs directory (accepted or
+// redone), the records whose summary.json gives a turn that resending did
+// not recover, per kind of error (trial.UnrecoveredKind) and group; pooled
+// sums the groups (the pilot, whose groups are not looked at). Sorted by
+// kind, then group.
+func Unrecovered(runs string, pooled bool) ([]UnrecoveredCount, error) {
+	paths, err := filepath.Glob(filepath.Join(runs, "pair*", "attempt*", "[TC]", "summary.json"))
+	if err != nil {
+		return nil, err
+	}
+	counts := map[[2]string]int{}
+	for _, p := range paths {
+		rec := filepath.Dir(p)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil, blind.Error(rec, err)
+		}
+		var s struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(b, &s); err != nil {
+			return nil, blind.Error(rec, err)
+		}
+		kind, ok := trial.UnrecoveredKind(s.Error)
+		if !ok {
+			continue
+		}
+		group := filepath.Base(rec)
+		if pooled {
+			group = "both"
+		}
+		counts[[2]string{kind, group}]++
+	}
+	var out []UnrecoveredCount
+	for k, n := range counts {
+		out = append(out, UnrecoveredCount{Kind: k[0], Group: k[1], Count: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Kind != out[j].Kind {
+			return out[i].Kind < out[j].Kind
+		}
+		return out[i].Group < out[j].Group
+	})
+	return out, nil
+}
+
+// WriteUnrecovered writes the counts as TSV with a header; a newline in a
+// kind is written as \n.
+func WriteUnrecovered(w io.Writer, counts []UnrecoveredCount) error {
+	if _, err := fmt.Fprintln(w, "kind\tgroup\tcount"); err != nil {
+		return err
+	}
+	for _, c := range counts {
+		kind := strings.NewReplacer("\n", `\n`, "\t", `\t`).Replace(c.Kind)
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%d\n", kind, c.Group, c.Count); err != nil {
+			return err
+		}
+	}
+	return nil
+}

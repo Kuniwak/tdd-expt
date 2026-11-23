@@ -303,3 +303,64 @@ func TestRun_shouldRunATrialOfOneStage(t *testing.T) {
 		t.Errorf("want stage 12 completed after one message, got %+v after %d messages", sum, len(f.messages))
 	}
 }
+
+func TestUnrecoveredKind_shouldGiveTheErrorOfATurnThatResendingDidNotRecover(t *testing.T) {
+	// setup: every turn ends with the same error; the harness fault is
+	// written into summary.json, possibly wrapped (DR-093: report the count
+	// per kind of error)
+	turns := map[int]session.Turn{}
+	for i := 0; i < 10; i++ {
+		turns[i] = session.Turn{Error: "api_error: overloaded"}
+	}
+	_, err := (&fake{turns: turns}).config(never).Run()
+
+	// execute
+	kind, ok := trial.UnrecoveredKind("run: " + err.Error())
+
+	// assert
+	if !ok || kind != "api_error: overloaded" {
+		t.Errorf("got %q, %v from %v", kind, ok, err)
+	}
+}
+
+func TestUnrecoveredKind_shouldNameAnErrorWithoutAReasonUnknown(t *testing.T) {
+	// setup: a turn that ended without completing and without an error text
+	turns := map[int]session.Turn{}
+	for i := 0; i < 10; i++ {
+		turns[i] = session.Turn{}
+	}
+	_, err := (&fake{turns: turns}).config(never).Run()
+
+	// execute
+	kind, ok := trial.UnrecoveredKind(err.Error())
+
+	// assert
+	if !ok || kind != "unknown" {
+		t.Errorf("got %q, %v from %v", kind, ok, err)
+	}
+}
+
+func TestUnrecoveredKind_shouldNotTakeOtherFaults(t *testing.T) {
+	for _, msg := range []string{"", "session: no session id in the transcript (exit: 1)", "scorer: worker died"} {
+		if kind, ok := trial.UnrecoveredKind(msg); ok {
+			t.Errorf("%q: got %q", msg, kind)
+		}
+	}
+}
+
+func TestUnrecoveredKind_shouldKeepAReasonOverSeveralLines(t *testing.T) {
+	// setup: an API error message may span lines
+	turns := map[int]session.Turn{}
+	for i := 0; i < 10; i++ {
+		turns[i] = session.Turn{Error: "api_error: overloaded\nretry later"}
+	}
+	_, err := (&fake{turns: turns}).config(never).Run()
+
+	// execute
+	kind, ok := trial.UnrecoveredKind(err.Error())
+
+	// assert
+	if !ok || kind != "api_error: overloaded\nretry later" {
+		t.Errorf("got %q, %v", kind, ok)
+	}
+}
