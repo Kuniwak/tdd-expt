@@ -11,7 +11,15 @@
 # Drive keeps the earlier versions.
 #
 # It never prints file contents or the paths below a unit, so the group
-# labels in the records stay hidden.
+# labels in the records stay hidden. The attempt directory of a trial that
+# is still running (the last attempt of a trial in neither done.txt nor
+# missing.txt of the nearest directory above it that has a done.txt: the
+# layouts of pairs.sh, pilot-b.sh and measure42.sh) is left out of its unit,
+# since the trial removes files in it while the backup reads it; it goes in
+# once the trial is done. The standard error of find, stat and tar, which
+# names paths below a unit, goes to a file that is never shown, and only
+# its line count is printed; such an error does not stop the backup, and a
+# unit that had one is sent again on the next run.
 set -euo pipefail
 
 runs=${1:?runs dir}
@@ -20,7 +28,10 @@ state=${3:?state file}
 SPLIT=(shakedown survey pilot main pilot-b measure42)
 tmp=${BACKUP_TMP:-$(mktemp -d)}
 mkdir -p "$tmp" "$(dirname "$state")"
+tmp=$(cd "$tmp" && pwd)
 touch "$state"
+errs="$tmp/stderr" # never shown: it names paths below the units
+: > "$errs"
 
 # units prints "<name>\t<path relative to runs>..." one unit per line; the
 # _top unit lists the loose files.
@@ -45,19 +56,67 @@ units() {
   fi
 }
 
-fingerprint() { # paths relative to runs
-  (cd "$runs" && find "$@" -type f -print0 | xargs -0 stat -f '%N %z %m' | LC_ALL=C sort | shasum | cut -d' ' -f1)
+# finished <attempt dir relative to runs> succeeds when the attempt's trial
+# is not running: a later attempt exists, no directory above it has a
+# done.txt, or the trial is in done.txt or missing.txt. The trial is the
+# path from that directory down to the attempt, with pair<N> and rep<N> read
+# as N, matched against the first fields of the lines ("3 a attempt1",
+# "1 X attempt2", "S1 attempt1", "3 a", "1 X", "S1").
+finished() {
+  local a=$1 parent dir key m
+  parent=$(dirname "$a")
+  m=${a##*/attempt}
+  [ -d "$runs/$parent/attempt$((m + 1))" ] && return 0
+  dir=$parent
+  while [ ! -f "$runs/$dir/done.txt" ]; do
+    [ "$dir" = . ] && return 0
+    dir=$(dirname "$dir")
+  done
+  key=${parent#"$dir"/}
+  [ "$dir" = . ] && key=$parent
+  key=$(printf '%s\n' "$key" | tr / '\n' | sed -E 's/^(pair|rep)([0-9]+)$/\2/' | paste -sd ' ' -)
+  awk -v k="$key" 'BEGIN { n = split(k, f, " ") }
+    { m = 1; for (i = 1; i <= n; i++) if ($i != f[i]) m = 0; if (m && NF > 0) found = 1 }
+    END { exit !found }' "$runs/$dir/done.txt" "$runs/$dir/missing.txt" 2> /dev/null
 }
+
+# running lists the attempt directories of the trials still running,
+# relative to runs. It does not go into any attempt directory.
+running=()
+while IFS= read -r a; do
+  a=${a#./}
+  finished "$a" || running+=("$a")
+done < <(cd "$runs" && find . -type d -name 'attempt[0-9]*' -prune -print 2>> "$errs")
+
+# files writes the files of the paths (relative to runs), without the
+# running attempts, NUL-separated to $tmp/files.
+files() {
+  local prune=() r
+  for r in ${running[@]+"${running[@]}"}; do prune+=(-path "$r" -prune -o); done
+  (cd "$runs" && find "$@" ${prune[@]+"${prune[@]}"} -type f -print0 2>> "$errs") > "$tmp/files" || true
+}
+
+# fingerprint prints the fingerprint of the files in $tmp/files.
+fingerprint() {
+  { (cd "$runs" && xargs -0 stat -f '%N %z %m' < "$tmp/files" 2>> "$errs") || true; } | LC_ALL=C sort | shasum | cut -d' ' -f1
+}
+errcount() { wc -l < "$errs" | tr -d ' '; }
 
 lookup() { awk -F'\t' -v u="$1" '$1 == u { print $'"$2"' }' "$state"; }
 
 uploaded=0
 while IFS=$'\t' read -r name rest; do
   IFS=$'\t' read -r -a paths <<< "$rest"
-  fp=$(fingerprint "${paths[@]}")
-  [ "$(lookup "$name" 2)" = "$fp" ] && continue
+  before=$(errcount)
+  files "${paths[@]}"
+  [ -s "$tmp/files" ] || continue # only running attempts so far
+  fp=$(fingerprint)
+  [ "$(lookup "$name" 2)" = "$fp" ] && [ "$(errcount)" = "$before" ] && continue
   archive="$tmp/$name.tar.zst"
-  (cd "$runs" && tar -cf - "${paths[@]}") | zstd -T0 -6 -q -f -o "$archive"
+  { (cd "$runs" && tar -cf - --null -T "$tmp/files" 2>> "$errs") || true; } | zstd -T0 -6 -q -f -o "$archive"
+  # A unit that had an error may lack files: keep no fingerprint, so that
+  # the next run sends it again.
+  [ "$(errcount)" = "$before" ] || fp=-
   id=$(lookup "$name" 3)
   if [ -n "$id" ]; then
     gog drive upload "$archive" --replace "$id" --plain < /dev/null > "$tmp/out"
@@ -73,4 +132,5 @@ while IFS=$'\t' read -r name rest; do
   echo "uploaded $name"
   uploaded=$((uploaded + 1))
 done < <(units)
-echo "backup-runs: $uploaded unit(s) uploaded"
+echo "backup-runs: $uploaded unit(s) uploaded, ${#running[@]} running attempt(s) left out"
+echo "backup-runs: $(errcount) error line(s) from find, stat and tar, kept unshown in $errs"
