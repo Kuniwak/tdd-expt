@@ -22,7 +22,7 @@
 これまでの破れ（`docs/blinding-log.md`）から、次を守る。
 - 試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数（`-group`）を表示しない。
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
-- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`stage-end-restore.txt`、`residual.tsv`、`summary.json`、`compliance.json`、`subject-tests.jsonl`、`overfit.tsv`、`overfit-matches.tsv`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`cmd/missing`、`framework-survey.mjs`）を使う。
+- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`stage-end-restore.txt`、`residual.tsv`、`summary.json`、`compliance.json`、`compliance-secondary.json`、`subject-tests.jsonl`、`overfit.tsv`、`overfit-matches.tsv`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`cmd/missing`、`framework-survey.mjs`）を使う。
 破れたら `docs/blinding-log.md` に記録する。
 
 ## 実行
@@ -94,6 +94,7 @@ go run ./cmd/observe ../runs/pilot                   # 計画 3.3 の観測（�
 オラクルのホストの版が凍結の記録（`docs/freeze.md`）と同じかを、群のラベルなしで確かめる（G41）：`cat ../runs/pilot/pair*/attempt*/?/host-versions.json | sort -u`。違っていれば利用者に伝える。
 
 `cmd/compliance` がある記録で失敗したら、`cmd/delta` を動かす前に G42 に従う。
+副次の計算（DR-106 の指標 4〜7）だけが失敗した場合は、`cmd/delta` が読む `compliance.json` は書かれているので、判定はそのまま進める。失敗は組ごとに群のラベルなしで標準エラーに出て、その記録の `compliance-secondary.json` にパスを伏せたエラーが残る（G73）。件数を記録し、利用者に伝える。
 `bash scripts/check-snapshots.sh ../runs/pilot` で corrupt と出た組は `bash scripts/drop-pair.sh ../runs/pilot <組> <理由>` で欠測にし、次の番号の組で補う。補った組が受け入れられたら、`cmd/compliance` から判定の手順をやり直す。すべて ok ならハーネスの欠陥として直し、やり直す。
 `cmd/compliance` は時間切れの入力ごとに 60 秒かかるので、長くかかることがある。途中で止めない（G43）。組ごとに、群のラベルなしで進み具合（呼び出しの数、時間切れの数、経過時間）を出すので、所要時間を記録する。経過時間が 48 時間を超えたら、止めずに利用者に伝える。
 

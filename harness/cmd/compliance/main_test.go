@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -275,5 +278,114 @@ func TestGranularityResult_shouldNameTheFields(t *testing.T) {
 	want := granularity{TestRuns: 3, CheckRuns: 1, Episodes: 2, Unverified: 4, Median: &m, SD: &sd}
 	if got != want {
 		t.Errorf("want %+v, got %+v", want, got)
+	}
+}
+
+// trialDir makes runs/pair<N>/attempt1/<group> in a temporary directory.
+func trialDir(t *testing.T, group string) string {
+	t.Helper()
+	rec := filepath.Join(t.TempDir(), "runs", "pair4", "attempt1", group)
+	if err := os.MkdirAll(rec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func readJSON(t *testing.T, path string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestWriteResults_shouldKeepTheDecisionWhenTheSecondaryResultsFail(t *testing.T) {
+	// setup: the secondary results fail after the judgment (independent
+	// audit: their failure must not take the decision of pilot a with it).
+	rec := trialDir(t, "T")
+	decision := map[string]any{"rho_plus": 0.5, "rho_minus": 0.25, "did_tdd_plus": true, "did_tdd_minus": false, "unjudgeable": false}
+
+	// execute
+	secErr, err := writeResults(rec, decision, func() (map[string]any, error) {
+		return nil, errors.New("read " + rec + "/transcript.jsonl: bad line")
+	})
+
+	// assert
+	if err != nil || secErr == nil {
+		t.Fatalf("want only a secondary error, got %v, %v", secErr, err)
+	}
+	got := readJSON(t, filepath.Join(rec, "compliance.json"))
+	if got["did_tdd_plus"] != true || got["rho_minus"] != 0.25 {
+		t.Errorf("want the decision written, got %v", got)
+	}
+}
+
+func TestWriteResults_shouldWriteTheSecondaryResultsToTheirOwnFile(t *testing.T) {
+	// setup
+	rec := trialDir(t, "C")
+	decision := map[string]any{"rho_plus": 1.0}
+
+	// execute
+	secErr, err := writeResults(rec, decision, func() (map[string]any, error) {
+		return map[string]any{"kinds": map[string]int{"test_first": 2}}, nil
+	})
+
+	// assert
+	if err != nil || secErr != nil {
+		t.Fatalf("got %v, %v", secErr, err)
+	}
+	if _, ok := readJSON(t, filepath.Join(rec, "compliance.json"))["kinds"]; ok {
+		t.Errorf("want the secondary results out of compliance.json")
+	}
+	if _, ok := readJSON(t, filepath.Join(rec, "compliance-secondary.json"))["kinds"]; !ok {
+		t.Errorf("want the secondary results in compliance-secondary.json")
+	}
+}
+
+func TestWriteResults_shouldRecordTheSecondaryErrorWithoutTheRecordPath(t *testing.T) {
+	// setup: an earlier run left secondary results behind
+	rec := trialDir(t, "T")
+	if err := os.WriteFile(filepath.Join(rec, "compliance-secondary.json"), []byte(`{"kinds":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	secErr, _ := writeResults(rec, map[string]any{}, func() (map[string]any, error) {
+		return nil, errors.New("git --git-dir " + rec + "/harness/snap.git: exit status 128")
+	})
+
+	// assert
+	got := readJSON(t, filepath.Join(rec, "compliance-secondary.json"))
+	msg, _ := got["error"].(string)
+	if _, stale := got["kinds"]; stale || !strings.Contains(msg, "<record>") || strings.Contains(msg, "/T") {
+		t.Errorf("want only the scrubbed error, got %v", got)
+	}
+	if strings.Contains(secErr.Error(), "/T") {
+		t.Errorf("want the returned error scrubbed, got %q", secErr)
+	}
+}
+
+func TestSecondaryNotes_shouldNameThePairOnlyAndSortTheErrors(t *testing.T) {
+	// setup: both trials of a pair failed; the order of the lines must not
+	// show which trial ran first (blinding, G42).
+	recT, recC := "runs/pair4/attempt1/T", "runs/pair4/attempt1/C"
+	errs := map[string]error{recT: errors.New("z failed in " + recT), recC: errors.New("a failed in " + recC)}
+
+	// execute
+	got := secondaryNotes([]string{recT, recC}, errs)
+
+	// assert
+	if len(got) != 2 || !strings.Contains(got[0], "a failed") || !strings.Contains(got[1], "z failed") {
+		t.Fatalf("want two sorted lines, got %q", got)
+	}
+	for _, l := range got {
+		if strings.Contains(l, "/T") || strings.Contains(l, "/C") || !strings.Contains(l, "pair 4 attempt1") {
+			t.Errorf("got %q", l)
+		}
 	}
 }

@@ -8,8 +8,13 @@
 // an input never agreed on before (the implementation point) and the test
 // changes before it.
 //
-// It also writes the secondary results of DR-106 metrics 4 to 7
-// (assumption G63), which do not enter rho, phi, or the decision: the split
+// It writes the fields cmd/delta reads (rho, did_tdd, unjudgeable) to
+// compliance.json first, then, into compliance-secondary.json, the
+// secondary results of DR-106 metrics 4 to 7 (assumption G63), which do not
+// enter rho, phi, or the decision. A failure of the secondary results keeps
+// compliance.json, writes the error without the record's path into
+// compliance-secondary.json, and is reported per pair without the group
+// (assumption G73). The secondary results are the split
 // of not-test-first into test-last and no test, the kinds per stage and
 // around the first automatic compaction, the edits between verification
 // runs (tests or check scripts), and the share of body edits that keep
@@ -27,12 +32,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 	"github.com/Kuniwak/tdd-expt/harness/env"
@@ -83,20 +90,34 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	secondaryFailed := 0
 	for _, a := range accepted {
 		pair, err := strconv.ParseUint(a.Pair, 10, 64)
 		if err != nil {
 			fail(err)
 		}
+		var recs []string
+		secErrs := map[string]error{}
 		for _, g := range []string{"T", "C"} {
 			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
-			if err := t.record(rec, pair); err != nil {
+			secErr, err := t.record(rec, pair)
+			if err != nil {
 				fail(withoutGroup(err, a.Pair, a.Attempt, rec))
 			}
+			recs, secErrs[rec] = append(recs, rec), secErr
+		}
+		// After both trials, so that the time of the line does not show
+		// which trial failed (G42).
+		for _, n := range secondaryNotes(recs, secErrs) {
+			fmt.Fprintln(os.Stderr, n)
+			secondaryFailed++
 		}
 		// Progress without group labels: both trials of the pair are done.
 		fmt.Fprintf(os.Stderr, "pair %s %s judged; %d calls, %d timed out, %v elapsed\n",
 			a.Pair, a.Attempt, t.calls.Load(), t.timeouts.Load(), time.Since(began).Round(time.Second))
+	}
+	if secondaryFailed > 0 {
+		fmt.Fprintf(os.Stderr, "%d records without secondary results; compliance.json, which cmd/delta reads, is written for every record\n", secondaryFailed)
 	}
 }
 
@@ -387,26 +408,28 @@ func (t tool) secondary(rec, gitDir, scratch string, pair uint64, turns []compli
 	return granularityResult(compliance.Granulate(steps)), refactoringResult(total, stages), nil
 }
 
-func (t tool) record(rec string, pair uint64) error {
+// record judges a record and writes its results; secErr is a failure of
+// the secondary results only (writeResults).
+func (t tool) record(rec string, pair uint64) (secErr, err error) {
 	gitDir := filepath.Join(rec, "harness", "snap.git")
 	turns, err := compliance.ReadTurns(filepath.Join(rec, "turns.jsonl"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	snaps := compliance.Snapshots{GitDir: gitDir}
 	ordered, err := snaps.Ordered(turns)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	scratch, err := os.MkdirTemp("", "compliance-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.RemoveAll(scratch)
 	testChange := map[string]bool{}
 	for _, s := range ordered {
 		if testChange[s.Commit], err = snaps.TestChange(s.Commit); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	events := compliance.Events(turns)
@@ -416,7 +439,7 @@ func (t tool) record(rec string, pair uint64) error {
 	for i, e := range events {
 		in, err := t.eventInputs(pair, e)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		eventIn[i] = in
 		byStage[e.Stage] = append(byStage[e.Stage], in...)
@@ -439,7 +462,7 @@ func (t tool) record(rec string, pair uint64) error {
 	}
 	judgments, err := compliance.Judge(turns, ordered, events, keys, testChange, eval)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	classes := make([]compliance.Class, len(judgments))
 	for i, j := range judgments {
@@ -461,17 +484,48 @@ func (t tool) record(rec string, pair uint64) error {
 			unjudgeable = compliance.Unjudgeable(out)
 		}
 	}
-	summary := map[string]any{"events": results, "rho_plus": plus, "rho_minus": minus,
+	decision := map[string]any{"events": results, "rho_plus": plus, "rho_minus": minus,
 		"did_tdd_plus": plus >= 0.5, "did_tdd_minus": minus >= 0.5, "unjudgeable": unjudgeable}
-	sec, err := t.secondaryResults(rec, gitDir, scratch, pair, turns, ordered, byStage, testChange, events, judgments)
-	if err != nil {
-		return err
+	return writeResults(rec, decision, func() (map[string]any, error) {
+		return t.secondaryResults(rec, gitDir, scratch, pair, turns, ordered, byStage, testChange, events, judgments)
+	})
+}
+
+// writeResults writes the fields cmd/delta reads to compliance.json first,
+// then the secondary results to compliance-secondary.json. A failure of the
+// secondary results leaves compliance.json in place: it is returned as
+// secErr and written to compliance-secondary.json as {"error": ...}, with
+// the record's path taken out (blinding, G42). err is a failure to write
+// compliance.json.
+func writeResults(rec string, decision map[string]any, secondary func() (map[string]any, error)) (secErr, err error) {
+	out, _ := json.MarshalIndent(decision, "", "  ")
+	if err := os.WriteFile(filepath.Join(rec, "compliance.json"), out, 0o644); err != nil {
+		return nil, err
 	}
-	for k, v := range sec {
-		summary[k] = v
+	sec, secErr := secondary()
+	if secErr != nil {
+		secErr = errors.New(blind.Scrub(secErr.Error(), rec))
+		sec = map[string]any{"error": secErr.Error()}
 	}
-	out, _ := json.MarshalIndent(summary, "", "  ")
-	return os.WriteFile(filepath.Join(rec, "compliance.json"), out, 0o644)
+	out, _ = json.MarshalIndent(sec, "", "  ")
+	if err := os.WriteFile(filepath.Join(rec, "compliance-secondary.json"), out, 0o644); err != nil {
+		return secErr, err
+	}
+	return secErr, nil
+}
+
+// secondaryNotes returns a line per record of a pair whose secondary
+// results failed, named by pair and attempt only and sorted, so that
+// neither the group nor the order the trials ran in shows (G42).
+func secondaryNotes(recs []string, errs map[string]error) []string {
+	var out []string
+	for _, rec := range recs {
+		if err := errs[rec]; err != nil {
+			out = append(out, "secondary results failed (the decision is kept): "+blind.Error(rec, err).Error())
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // secondaryResults returns the secondary results of DR-106 metrics 4 to 7

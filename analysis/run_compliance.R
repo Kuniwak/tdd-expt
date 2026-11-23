@@ -18,6 +18,7 @@ out <- args[2]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 
 d <- read_compliance(args[1])
+if (d$failed > 0) message(d$failed, " trial(s) without secondary results (compliance-secondary.json has an error or is missing); their values are NA")
 td <- trial_diffs(d$trials)
 sd <- compliance_stage_diffs(d$stages)
 pd <- compliance_points(sd, milestones[milestones <= n])

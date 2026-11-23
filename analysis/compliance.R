@@ -4,7 +4,10 @@
 # pair as a point, the course over the stages, and the median with a pair
 # bootstrap 95% interval. Exploratory: no p-values, no wins and losses.
 #
-# Input: per trial, compliance.json of harness/cmd/compliance.
+# Input: per trial, compliance-secondary.json of harness/cmd/compliance (the
+# secondary results, apart from compliance.json, which holds what the
+# decision of pilot a uses). A record whose secondary results failed
+# ({"error": ...}) or are missing gives NA (assumption G73).
 
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "design.R"))
 
@@ -29,8 +32,10 @@ num <- function(x) if (is.null(x) || length(x) == 0) NA_real_ else as.numeric(x)
 # share of k among n; NA when n is 0.
 share <- function(k, n) ifelse(n > 0, k / n, NA_real_)
 
-# The trial-level values of one compliance.json (parsed by jsonlite).
+# The trial-level values of one compliance-secondary.json (parsed by
+# jsonlite); NA when it holds no results.
 trial_values <- function(j) {
+  if (is.null(j$kinds)) j$kinds <- list(test_first = NA_real_, deemed = NA_real_, test_last = NA_real_, no_test = NA_real_)
   k <- j$kinds
   n <- k$test_first + k$deemed + k$test_last + k$no_test
   change <- function(field) {
@@ -47,7 +52,7 @@ trial_values <- function(j) {
     RefactorShare = num(r$share), BodyEdits = num(r$body_edits))
 }
 
-# The stage-level values of one compliance.json: a row per stage with an
+# The stage-level values of one compliance-secondary.json: a row per stage with an
 # event or a body edit.
 stage_values <- function(j) {
   s <- j$by_stage
@@ -68,15 +73,24 @@ stage_values <- function(j) {
 # pair, type, group (1 = T) and trial ("<pair>-T" or "<pair>-C").
 read_compliance <- function(runs) {
   done <- read.table(file.path(runs, "done.txt"), col.names = c("pair", "type", "attempt"), colClasses = "character")
-  trials <- list(); stages <- list()
+  trials <- list(); stages <- list(); failed <- 0
   for (i in seq_len(nrow(done))) for (g in c("T", "C")) {
-    j <- jsonlite::fromJSON(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i], g, "compliance.json"))
+    j <- read_secondary(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i], g))
+    if (!is.null(j$error)) failed <- failed + 1
     id <- data.frame(pair = done$pair[i], type = done$type[i], group = as.integer(g == "T"), trial = paste0(done$pair[i], "-", g), stringsAsFactors = FALSE)
     trials[[length(trials) + 1]] <- cbind(id, trial_values(j))
     s <- stage_values(j)
     if (nrow(s) > 0) stages[[length(stages) + 1]] <- cbind(id[rep(1, nrow(s)), ], s, row.names = NULL)
   }
-  list(trials = do.call(rbind, trials), stages = if (length(stages) > 0) do.call(rbind, stages) else NULL)
+  list(trials = do.call(rbind, trials), stages = if (length(stages) > 0) do.call(rbind, stages) else NULL, failed = failed)
+}
+
+# The secondary results of a record: list(error = ...) when cmd/compliance
+# could not compute them or the file is missing.
+read_secondary <- function(rec) {
+  path <- file.path(rec, "compliance-secondary.json")
+  if (!file.exists(path)) return(list(error = "missing"))
+  jsonlite::fromJSON(path)
 }
 
 # The within-pair differences of the trial-level values: pair, type, point

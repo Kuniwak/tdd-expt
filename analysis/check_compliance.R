@@ -3,7 +3,7 @@ failures <- character()
 check <- function(ok, what) { ok <- isTRUE(ok); cat(if (ok) "PASS" else "FAIL", what, "\n"); if (!ok) failures <<- c(failures, what) }
 near <- function(a, b, tol = 1e-12) isTRUE(all.equal(a, b, tolerance = tol))
 
-# ---- synthetic compliance.json files (the shape harness/cmd/compliance writes) ----
+# ---- synthetic compliance-secondary.json files (the shape harness/cmd/compliance writes) ----
 runs <- tempfile()
 kinds_json <- function(tf, de, tl, nt, ni) sprintf('"test_first":%d,"deemed":%d,"test_last":%d,"no_test":%d,"no_implementation":%d', tf, de, tl, nt, ni)
 rates_json <- function(tf, de, tl, nt, ni) {
@@ -15,11 +15,12 @@ stage_json <- function(k, tf, de, tl, nt, ni) sub("^\\{", sprintf('{"stage":%d,'
 write_trial <- function(pair, g, stages, before, after, gran, ref, ref_stages) {
   dir <- file.path(runs, paste0("pair", pair), "attempt1", g); dir.create(dir, recursive = TRUE)
   tot <- Reduce(`+`, lapply(stages, function(s) s[-1]))
-  json <- sprintf('{"rho_plus":0,"rho_minus":0,"kinds":{%s},"by_stage":[%s],"compaction":{"turns":[],"consistent":true,"before":%s,"after":%s},"granularity":%s,"refactoring":%s}',
+  json <- sprintf('{"kinds":{%s},"by_stage":[%s],"compaction":{"turns":[],"consistent":true,"before":%s,"after":%s},"granularity":%s,"refactoring":%s}',
     do.call(kinds_json, as.list(tot)),
     paste(vapply(stages, function(s) do.call(stage_json, as.list(s)), ""), collapse = ","),
     before, after, gran, sub("\\}$", sprintf(',"by_stage":[%s]}', ref_stages), ref))
-  writeLines(json, file.path(dir, "compliance.json"))
+  writeLines(json, file.path(dir, "compliance-secondary.json"))
+  writeLines('{"rho_plus":0,"rho_minus":0}', file.path(dir, "compliance.json"))
 }
 gran <- function(med, sd, ep, tr, cr, un) sprintf('{"test_runs":%d,"check_runs":%d,"episodes":%d,"unverified_edits":%d,"median_edits":%s,"sd_edits":%s}', tr, cr, ep, un, med, sd)
 ref <- function(be, j, p) sprintf('{"body_edits":%d,"judged":%d,"preserving":%d,"share":%s}', be, j, p, if (j == 0) "null" else format(p / j, digits = 17))
@@ -58,6 +59,17 @@ s2 <- st[st$trial == "2-T", ]
 check(identical(s2$stage, c(1L, 2L, 3L)) && is.na(s2$RhoPlus[2]) && is.na(s2$RefactorShare[1]) && is.na(s2$RefactorShare[2]), "stage rows: NA rates where nothing was judged")
 check(near(st$RefactorShare[st$trial == "1-C" & st$stage == 2], 1 / 6), "stage refactoring share from by_stage")
 check(near(st$RhoMinus[st$trial == "1-T" & st$stage == 2], 0.5), "stage rho- from by_stage")
+
+# A record whose secondary results failed, and one without the file, give
+# NA and are counted (assumption G73).
+runs2 <- tempfile()
+for (g in c("T", "C")) dir.create(file.path(runs2, "pair9", "attempt1", g), recursive = TRUE)
+writeLines('{"error":"pair 9 attempt1: <record>/transcript.jsonl: bad"}', file.path(runs2, "pair9", "attempt1", "T", "compliance-secondary.json"))
+writeLines("9 a attempt1", file.path(runs2, "done.txt"))
+d2 <- read_compliance(runs2)
+check(d2$failed == 2 && nrow(d2$trials) == 2 && all(is.na(d2$trials$TestFirstShare)) && all(is.na(d2$trials$RefactorShare)) && is.null(d2$stages),
+      "failed or missing secondary results: NA rows, counted")
+check(d$failed == 0, "no failure counted when every record has results")
 
 # ---- differences ----
 td <- trial_diffs(tr)
