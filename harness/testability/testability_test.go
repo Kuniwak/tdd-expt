@@ -64,6 +64,26 @@ func TestQuality_shouldCountOnlyDecidedCalls(t *testing.T) {
 	}
 }
 
+func TestQuality_shouldCountAgreementsOnBothSidesAndModesFromTheModeStage(t *testing.T) {
+	// setup: every oracle accepts, so generated inputs are to accept.
+	asks := oracle.Fixed(requirement.Verdicts{true, true, true, true})
+	jsdoc := "jsdoc"
+	calls := []testability.Call{
+		{Input: "abc", NArgs: 1, Accepted: true},               // agrees
+		{Input: "x", NArgs: 1, Accepted: false},                // disagrees
+		{Input: "y", NArgs: 1, Accepted: true},                 // agrees
+		{Input: "abc", NArgs: 2, Mode: &jsdoc, Accepted: true}, // a mode at stage 42: decided, agrees
+	}
+
+	// execute
+	agreed, judged, err := testability.Quality(calls, 42, asks)
+
+	// assert
+	if err != nil || agreed != 3 || judged != 4 {
+		t.Errorf("want 3 of 4, got %d of %d (%v)", agreed, judged, err)
+	}
+}
+
 // Validates the measurements on fixtures with known coverage, calls and
 // fragility, in both supported frameworks.
 func TestMeasurer_shouldMeasureKnownFixtures(t *testing.T) {
