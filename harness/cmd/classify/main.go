@@ -9,6 +9,12 @@ import (
 )
 
 func main() {
-	class, reason := fault.Classify(os.Args[1])
-	fmt.Printf("%s %s\n", map[fault.Class]string{fault.None: "none", fault.AgentSide: "agent", fault.HarnessSide: "harness"}[class], reason)
+	fmt.Println(report(os.Args[1]))
+}
+
+// report is the line classify prints for a record: its fault class and the
+// reason.
+func report(dir string) string {
+	class, reason := fault.Classify(dir)
+	return fmt.Sprintf("%s %s", map[fault.Class]string{fault.None: "none", fault.AgentSide: "agent", fault.HarnessSide: "harness"}[class], reason)
 }
