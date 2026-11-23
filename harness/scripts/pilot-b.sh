@@ -18,6 +18,8 @@
 # there is one, goes to every trial as -stage-plan: the run of a cut plan
 # with a real agent before the freeze (docs/freeze-procedure.md 1) uses it;
 # without one, the trials run every stage.
+# PILOT_B_MERGE=1 runs the stronger subject of docs/pilot-b-plan.md 8.4: every
+# trial gets -merge, which merges pairs of stages (11 and 12, 13 and 14, ...).
 # Paths are relative to harness/, as for pairs.sh. PILOT_B_BIN, a directory
 # with runtrial, classify and health, exists for the tests.
 set -u
@@ -33,6 +35,8 @@ if [ ${#starts[@]} -eq 0 ]; then
   starts=(R=pilotb/start/R X=pilotb/start/X A=pilotb/start/A)
 fi
 samples=${PILOT_B_SAMPLES:-}
+merge=
+[ "${PILOT_B_MERGE:-}" = 1 ] && merge=1
 plan=
 [ -f "$runs/stage-plan.txt" ] && plan="$runs/stage-plan.txt"
 for s in "${starts[@]}"; do
@@ -73,7 +77,7 @@ run_trial() {
   for attempt in $(seq $((used + 1)) 4); do
     d="$t/attempt$attempt"
     "$bin/runtrial" -type "$type" -pair $((3000 + rep)) -phase pilot-b -start-dir "$(start_of "$name")" \
-      -first-stage "$first" -last-stage "$last" -record "$d" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${plan:+-stage-plan "$plan"} > "$d.out" 2>&1
+      -first-stage "$first" -last-stage "$last" -record "$d" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${plan:+-stage-plan "$plan"} ${merge:+-merge} > "$d.out" 2>&1
     # Remove containers a crashed run may have left behind.
     [ -f "$d/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$d/containers.json") > /dev/null 2>&1
     class=$("$bin/classify" "$d")

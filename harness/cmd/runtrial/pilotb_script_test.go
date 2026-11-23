@@ -295,3 +295,34 @@ func TestPilotBScript_shouldRunEveryStageWithoutAPlanOfStages(t *testing.T) {
 		}
 	}
 }
+
+func TestPilotBScript_shouldMergeStagesWhenAsked(t *testing.T) {
+	// setup: the stronger subject of docs/pilot-b-plan.md 8.4
+	skipUnlessScripts(t)
+	bin, path := fakeBin(t)
+	runs := filepath.Join(t.TempDir(), "pilot-b-merged")
+
+	// exercise
+	runPilotB(t, runs, bin, path, "PILOT_B_MERGE=1")
+
+	// verify
+	for _, c := range lines(t, filepath.Join(runs, "..", "calls.log")) {
+		if !strings.Contains(c, " -merge") {
+			t.Errorf("want -merge in %q", c)
+		}
+	}
+}
+
+func TestPilotBScript_shouldNotMergeStagesByDefault(t *testing.T) {
+	skipUnlessScripts(t)
+	bin, path := fakeBin(t)
+	runs := filepath.Join(t.TempDir(), "pilot-b")
+
+	runPilotB(t, runs, bin, path)
+
+	for _, c := range lines(t, filepath.Join(runs, "..", "calls.log")) {
+		if strings.Contains(c, "-merge") {
+			t.Errorf("want no -merge in %q", c)
+		}
+	}
+}
