@@ -52,4 +52,8 @@ func TestCountTests_shouldCountTheTestFilesOfDR098AndG32(t *testing.T) {
 	if got != (metrics.TestUnits{Files: 2, Suites: 1, Cases: 3}) {
 		t.Errorf("want 2 files, 1 suite, 3 cases, got %+v", got)
 	}
+	files, err := metrics.TestFiles(dir)
+	if err != nil || len(files) != 2 || files[0] != "src/lex.spec.ts" || files[1] != "test/parse.test.ts" {
+		t.Errorf("want the two test files, got %v (%v)", files, err)
+	}
 }

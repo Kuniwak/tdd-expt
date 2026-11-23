@@ -33,17 +33,37 @@ func CountTestCalls(source string) (suites, cases int) {
 // CountTests counts the test units of a subject directory, skipping
 // node_modules and .git.
 func CountTests(dir string) (TestUnits, error) {
+	files, err := TestFiles(dir)
+	if err != nil {
+		return TestUnits{}, err
+	}
+	var u TestUnits
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			return TestUnits{}, err
+		}
+		s, c := CountTestCalls(string(b))
+		u.Files, u.Suites, u.Cases = u.Files+1, u.Suites+s, u.Cases+c
+	}
+	return u, nil
+}
+
+// TestFiles returns the test files of a subject directory in the sense of
+// DR-098 and assumption G32 (slash-separated, in walk order), skipping
+// node_modules and .git.
+func TestFiles(dir string) ([]string, error) {
 	globals := false
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return TestUnits{}, err
+		return nil, err
 	}
 	for _, e := range entries {
 		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && !e.IsDir() && compliance.GlobalsOn(e.Name(), b) {
 			globals = true
 		}
 	}
-	var u TestUnits
+	var files []string
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -62,12 +82,10 @@ func CountTests(dir string) (TestUnits, error) {
 		if err != nil {
 			return err
 		}
-		if !compliance.IsTestFile(filepath.ToSlash(rel), string(b), globals) {
-			return nil
+		if compliance.IsTestFile(filepath.ToSlash(rel), string(b), globals) {
+			files = append(files, filepath.ToSlash(rel))
 		}
-		s, c := CountTestCalls(string(b))
-		u.Files, u.Suites, u.Cases = u.Files+1, u.Suites+s, u.Cases+c
 		return nil
 	})
-	return u, err
+	return files, err
 }
