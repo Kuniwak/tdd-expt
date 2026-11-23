@@ -2,6 +2,7 @@
 
 計画 3.3 の予備実験を、ハーネスで実行する手順。
 仮定は `harness-assumptions.md`（とくに A20）と `assumptions-goal2.md` にある。
+コマンドは bash で動かす（`bash` を起動してから打つ）。zsh は `recs=$(...)` の後の `$recs` を語に分けず、記録のパスの一覧を 1 つの引数として渡すので、道具が記録を見つけられない（3 回目の独立した監査の後に、合成の記録で確かめた）。
 
 ## 準備（1 回だけ）
 
@@ -13,11 +14,54 @@
    `go run ./cmd/pregen -dir ../runs/samples -first-pair 1 -last-pair 14 -last-stage 5 -scorings 10 -phase pilot`
 6. 故障注入テストを動かす（`freeze-procedure.md` 3 章）：`bash scripts/fault-inject.sh ../runs/faults-6 <トークンのファイル> | tee ../runs/faults-6.txt`。すべてのシナリオが PASS であることを確かめる。故障注入テストと次の試運転を予備実験 b より先に置くのは、ハーネスの故障で b の試行を無駄にしないためである。
 7. 連続 10 試行の試運転を動かす：`caffeinate -dims scripts/pairs.sh shakedown 1 5 ../runs/shakedown/batch12 <トークンのファイル>`。5 組がハーネス側の故障なく受け入れられ、健全性チェックに合格すること、各 attempt の `groups.tsv` のモードが 600 であること（`stat -f %Lp ../runs/shakedown/batch12/pair*/attempt*/groups.tsv | sort -u` が 600 だけを出す。中身は開かない）を確かめる。その記録で、試行の後のツール（「受け入れた組が 5 組（と 10 組）になった後の判定」と「すべての試行の後の計測」の節のコマンドの `../runs/pilot` を `../runs/shakedown/batch12` に替えたもの。`cmd/testability` は 1 試行の段階 3 だけ）が最後まで動くことを確かめる。出力の値は見ない。
+   あわせて、読んだ割合の道具と TypeScript の印の道具を、この記録で確かめる（G85、G86）。下の「試運転の記録での読んだ割合と TypeScript の印」の節の手順で行う。
+   試運転の後に、自動要約の出来事の形を確かめ、テストのフィクスチャにする（G86）。下の「自動要約の出来事の形の確認」の節の手順で行う。
 8. 段階を削った列を、本物のエージェントで 1 試行だけ動かす（DR-109 の決定 1、G79、G82）。試運転は段階 3 までで段階 42 に届かず、削った後のモードと削除の段階は、これまで偽の被験者の結合テストでしか通していないためである。下の「段階を削った列の実物の試行」の節の手順で行う。
 9. 予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、DR-108 の追記の 1（段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする）に合わせて直してある（G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなければ、`pilot-b-plan.md` 8.4 節の既定のとおり、題材を強くする案を 1 つだけ試し、それで差が出たら a と本実験の手順を決め直す。それでも差が見えなければ、今の題材のまま進み、限界として書く（DR-108 の追記「独立した監査の後の決定」の 4）。題材を強くする案を試すかは、b の判定の日に `cmd/paircount -deadline-test` で決める（`pilot-b-plan.md` 8.4 節、DR-110 の追記「2 回目の独立した監査の後の決定」の 2）。
    段階 42 の上限の 3 倍の安全網（計画 1.11 の手順 5）は、本実験に残す（DR-108 の追記の 2）。`cmd/caps` は 3 倍を掛けた上限を出すので、手順は変わらない。
 10. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。
 11. 凍結したコミットで動かす：`git checkout pilot-freeze`（`runs/` は git の外にあるので、標本はそのまま残る）。凍結の後にハーネスの故障を直したら、`docs/freeze.md` の最後に書かれたコミットで動かす。
+
+### 試運転の記録での読んだ割合と TypeScript の印（準備の手順 7）
+
+```sh
+recs=$(bash scripts/accepted.sh ../runs/shakedown/batch12)
+time go run ./cmd/replay -harness . $recs           # 各記録に replay.jsonl と replay-summary.json（TypeScript の印）を書く
+time go run ./cmd/reading ../runs/shakedown/batch12  # 各記録に reading.tsv を書く
+for r in $recs; do jq -s -r -f scripts/read-ranges.jq "$r/transcript.jsonl"; done | awk '{n += $1; ok += $2} END {print n, ok}'
+cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest \
+  Rscript run_reading.R /runs/shakedown/batch12 /runs/shakedown/batch12-reading pooled && cd harness
+```
+
+- `read-ranges.jq` は、記録ごとに、主のエージェントの答えのあった Read の呼び出しの数と、そのうち `reading` が仮定した範囲（offset の行から最大 limit 行。limit がなければ 2000 行）の行番号が結果に表示された数を出す。awk で両群をまとめた 2 つの数だけを出す。2 つが等しければ、Read の範囲の仮定は実物と合っている。違えば、`reading.Seen.Read` の仮定が実物と合わないので、利用者に伝え、直してから進む。中身と行番号は出さない。
+- `cmd/reading` と `run_reading.R` は、最後まで動くことと、`run_reading.R` の `rows:` の行（行の数と組の数）と所要時間だけを見る。`batch12-reading/` の表は開かない。`cmd/reading` が組ごとに出す「スナップショットのない記録の数」の行は見てよい。
+- `cmd/replay` は、最後まで動くことと所要時間だけを見る。`replay-summary.json` は開かない（本実験の `run_primary.R` が `runs=` で読み、TypeScript の印の付いた組を除いた感度分析を出す。計画 3.6）。
+
+### 自動要約の出来事の形の確認（準備の手順 7 の後半）
+
+`cmd/observe`、`cmd/compliance`、`cmd/reading` は、自動要約を「`type` が `system` で `subtype` に `compact` を含む出来事」として数える（G25）。この形は、文書と手で作ったテストでしか確かめていない。試行に使うイメージの Claude Code で、短いセッションに自動要約を起こし、出来事の形を確かめて、テストのフィクスチャにする。予備実験の記録ではないので、値を見てよい。
+
+```sh
+mkdir -p ../runs/compact-check
+CLAUDE_CODE_OAUTH_TOKEN=$(cat <トークンのファイル>) docker run --rm -e CLAUDE_CODE_OAUTH_TOKEN \
+  -e CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000 -e CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=30 --entrypoint sh tdd-expt-agent:latest -c \
+  'cd "$HOME" && seq 1 10000 > big.txt && claude --strict-mcp-config -p --output-format stream-json --verbose --include-partial-messages --model claude-opus-5-5 --dangerously-skip-permissions -- "Read big.txt with the Read tool in chunks of 2000 lines (offset 1, 2001, 4001, 6001, 8001), one call at a time, then reply with its last line."' \
+  > ../runs/compact-check/stream.jsonl
+jq -c 'select(.type == "system") | [.subtype, .compact_metadata.trigger, .parent_tool_use_id]' ../runs/compact-check/stream.jsonl | sort | uniq -c
+```
+
+トークンは環境変数で渡し、コマンドの引数に出さない。自動要約の窓を 10 万トークン（下限）に、発火の割合を 30% にして、約 3 万トークンで要約が起きるようにする（Claude Code の文書の `CLAUDE_CODE_AUTO_COMPACT_WINDOW` と `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`）。1 回の Read は約 1.5 万トークンなので、5 回の Read の間に 1 回以上起きる見込みである。利用枠は数ドル分を見込む。
+
+- 最後の行の出力に `["compact_boundary","auto",null]` があれば、文書のとおりの形である。次のコマンドでフィクスチャにし、テストが SKIP ではなく PASS になることを確かめて、コミットする。
+  ```sh
+  mkdir -p cmd/observe/testdata
+  jq -c 'if .type == "assistant" then {type, parent_tool_use_id, message: {id: .message.id, usage: .message.usage}} elif .type == "system" then . elif .type == "result" then {type, subtype} else empty end' \
+    ../runs/compact-check/stream.jsonl > cmd/observe/testdata/compact-auto.jsonl
+  go test -v -run TestScanTranscript_shouldCountTheCapturedAutomaticCompaction ./cmd/observe
+  ```
+  フィクスチャには、出来事の種類、usage、system の出来事だけを残し、文面を落とす。テストは、`cmd/observe` と `compliance.Compactions`（`cmd/compliance` が使う）が同じ数の要約を数え、要約の後に文脈が説明なく半分未満に落ちないことを確かめる。
+- `compact_boundary` が出ず、別の `subtype` の出来事が要約を示すなら、テストは落ちる。凍結の前に、3 つの道具の数え方をその形に合わせて TDD で直し、テストを通してから進む。
+- 要約の出来事が 1 つも出ないとき（窓や割合の環境変数が効かなかったとき）は、形を確かめられなかったこととして利用者に伝える。凍結の後は、`cmd/observe` が、要約の出来事なしに主のエージェントの文脈が最大の半分未満に落ちた回数と、ほかの `system` の `subtype` を注記に出す（G86）。予備実験で `automatic compactions: 0` に注記が付いたら、「0 件」ではなく「形が違って数えられない」おそれがあるので、利用者に伝える。
 
 ### 段階を削った列の実物の試行（準備の手順 8）
 
@@ -55,7 +99,7 @@ JSDuck も削る列（段階 1〜28、42）を確かめるときは、上の 31 
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
 - **試行のディレクトリ（`runs/pilot/pair*/attempt*/`）の下は、何も開かない**（許可リストの規則。2 回目の独立した監査の A1）。記録のディレクトリ（`<記録の名前>/`。DR-109 より前の記録では `T/` と `C/`）とその中のすべて、attempt のディレクトリの `groups.tsv`、`<記録の名前>.out`（前の記録では `T.out` と `C.out`）、`health.txt` が対象である。「開く」には、中身を表示すること（`cat`、`less`、`head`、エディタ、`grep`、`jq`）のほか、中を列挙すること（`ls`、`find`、`tree`）、数えること（`ls ... | wc -l`、`du`）、時刻や大きさを見ること（`ls -l`、`stat`）を含む。前の規則は開かないファイルを名前で並べていたが、その一覧から、群が分かるもの（T 群だけ `work/CLAUDE.md` が入る `probe.json` の `files`、`scoring/*/subject/`、`work/`、`claude-home/`）と、結果を含むもの（`turns.jsonl`、`scoring/` のディレクトリの数）が抜けていた。名前で並べる形では、ファイルが足されるたびに抜けうるので、許すものを並べる形に改めた。
 - 試行のディレクトリの下に触れてよいのは、次の 2 つだけである。
-  - **決められた道具**：この手順書にコマンドとして書いた道具に、記録のパスか runs のディレクトリを渡して動かすこと。`scripts/pairs.sh`、`scripts/accepted.sh`、`scripts/records.sh`、`scripts/check-snapshots.sh`、`scripts/drop-pair.sh`、`cmd/classify`（下の「ハーネスの故障を盲検のまま調べる」の形で）、`cmd/compliance`、`cmd/delta`、`cmd/observe`、`cmd/hostmon-report`、`cmd/metrics`、`cmd/testability`、`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit`、`cmd/dataset`、`cmd/missing`、`cmd/caps`、`cmd/paircount`、テストフレームワークの数え直しの `framework-survey.mjs` と `grep -rlE ... | wc -l`、`analysis/` の `run_mde.R` と `check_inference.R`。見てよいのは、各節で見てよいとした出力（`cmd/delta` の φ、Δ、判定、両群をまとめた量、ハーネスの健全さに関わる量）だけである。道具が記録に書くファイル（`compliance.json`、`design.tsv` など）は開かない。群の列を持つ `runs/pilot/cost.tsv` も開かず、`cmd/caps` と `run_mde.R` に渡すだけにする。
+  - **決められた道具**：この手順書にコマンドとして書いた道具に、記録のパスか runs のディレクトリを渡して動かすこと。`scripts/pairs.sh`、`scripts/accepted.sh`、`scripts/records.sh`、`scripts/check-snapshots.sh`、`scripts/drop-pair.sh`、`cmd/classify`（下の「ハーネスの故障を盲検のまま調べる」の形で）、`cmd/compliance`、`cmd/delta`、`cmd/observe`、`cmd/hostmon-report`、`cmd/metrics`、`cmd/testability`、`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit`、`cmd/replay`、`cmd/reading`、`cmd/dataset`、`cmd/missing`、`cmd/caps`、`cmd/paircount`、テストフレームワークの数え直しの `framework-survey.mjs` と `grep -rlE ... | wc -l`、Read の範囲の確かめの `scripts/read-ranges.jq`（上の awk で両群をまとめた形で）、`analysis/` の `run_mde.R`、`check_inference.R`、`run_reading.R`（`pooled` の形だけ）。見てよいのは、各節で見てよいとした出力（`cmd/delta` の φ、Δ、判定、両群をまとめた量、ハーネスの健全さに関わる量）だけである。道具が記録に書くファイル（`compliance.json`、`design.tsv` など）は開かない。群の列を持つ `runs/pilot/cost.tsv` も開かず、`cmd/caps` と `run_mde.R` に渡すだけにする。
   - **`host-versions.json`**：オラクルのホストの版。判定の節のコマンドで、受け入れた組の両群をまとめて重複を除いた形でだけ見る。
 - 試行のディレクトリより上（`runs/pilot/` の `pairs.log`、`types.txt`、`done.txt`、`missing.txt`、`gate.json`、`hostmon/`）は、群の分からないものなので開いてよい。組と attempt の数を確かめるときは、`ls -d ../runs/pilot/pair*/attempt* | wc -l` のように attempt の数までにする。
 - 記録の仕組みに言及した試行を読むこと（G25）は、予備実験の判定（`cmd/delta`）とパラメータの決定（上限、組の数、MDE）の後に回す。予備実験の間は、`cmd/observe` の件数だけを見る（`cmd/observe` は既定で件数だけを出す。試行の名前は、判定とパラメータの決定の後に `-list-mentions` で出す）。
@@ -183,12 +227,16 @@ go run ./cmd/testability -token-file <トークンのファイル> $recs        
 go run ./cmd/stageend -harness . -samples ../runs/samples-stageend ../runs/pilot   # 段階の終わりの不一致率と残っている欠陥の率（stage-end.tsv、residual.tsv。A16）
 go run ./cmd/subjecttests -harness . $recs                                  # 被験者のテストのカバレッジと期待値の正しさ（subject-tests.jsonl。DR-106 の指標 2、G64）
 go run ./cmd/overfit -harness . $recs                                       # 反例の決め打ちの検出（overfit.tsv、overfit-matches.tsv。DR-106 の指標 3、G64）
+go run ./cmd/replay -harness . $recs                                        # 各スナップショットでのテストの再実行と TypeScript の印（replay.jsonl、replay-summary.json。計画 3.6、DR-090）
+go run ./cmd/reading ../runs/pilot                                         # 読んだ割合（reading.tsv。計画 2.9、G85）
 go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ（内訳、差し戻し、段階の終わりの値の列を含む。G72）
 go run ./cmd/missing ../runs/pilot                                         # 上の 3 つの欠測の数（両群と組をまとめて。G72）
 go run ./cmd/dataset -unrecovered -pooled ../runs/pilot                     # 送り直しても回復しなかったターンの件数（エラーの種類ごと、両群をまとめて。DR-093、計画 2.6）
 ```
 
 並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（G37）。
+読んだ割合は、両群をまとめた形でだけ動かし、最後まで動くことと行の数と所要時間だけを見る（計画 2.9、G85）：
+`cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest Rscript run_reading.R /runs/pilot /runs/pilot/reading pooled && cd harness`
 上の出力のうち、見てよいのは両群をまとめた量と、費用と時間だけである。`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit` は、両群をまとめて欠測の多さ（`cmd/missing` の出力）と所要時間だけを確かめる（計画 2.6、G56、G64、G72）。計画 2.6 の副次的な結果（`analysis/run_secondary.R`）は群ごとの値を出すので、予備実験では動かさない。
 
 ## 上限（計画 1.11、G13、G22、G34）
@@ -231,14 +279,17 @@ go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json 
 
 ```sh
 go run ./cmd/dataset ../runs/calibration > ../runs/calibration/cost.tsv
-cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs:ro -e ANALYSIS_DIR=/analysis -w /analysis \
-  tdd-expt-analysis:latest Rscript run_mde.R /runs/pilot/cost.tsv /runs/calibration/cost.tsv <|P|> && cd harness
+cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest \
+  Rscript run_mde.R /runs/pilot/cost.tsv /runs/calibration/cost.tsv <|P|> 200 seed=1 stage_plan=/runs/main/stage-plan.txt out=/runs/main/mde.tsv && cd harness
+cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest \
+  Rscript run_mde.R /runs/pilot/cost.tsv /runs/calibration/cost.tsv 10 200 seed=1 stage_plan=/runs/main/stage-plan.txt out=/runs/main/mde-10.tsv && cd harness
 ```
 
 群を 0 にしてばらつきを推定するので、群の効果は出ない。
-`<|P|>` の後に `200 stage_plan=/runs/main/stage-plan.txt` を足し、`cmd/paircount` が選んだ段階の列の $n$ と節目で模擬する（全段階なら足さなくても同じ）。中心と節目は計画 3.4 の表の値になる（G75、G79）。シードは 1 に固定している（計画 7 章）。
+`stage_plan=` で、`cmd/paircount` が選んだ段階の列の $n$ と節目で模擬する（全段階でも渡す）。中心と節目は計画 3.4 の表の値になる（G75、G79）。シードは 1 に固定している（計画 7 章）。
+`out=` は MDE を `metric`、`param`、`mde`、`pairs` の表に書く（G86）。`mde.tsv`（目標の |P|）を本実験の `run_primary.R` の `mde=` に渡し、4.1 節の文の MDE にする。`mde-10.tsv`（10 組）は報告に並べる。
 `<|P|>` には、`cmd/paircount` の `decision` が使った組の数を渡す。リセットを使わずに 10 組以上なら `pairs` を渡す。7 日間の枠のリセットを使った場合（`decision` が「use the reset of the seven-day window」を含む場合。段階を削った場合も含む）は、選ばれた削り方の `pairs_with_reset` を渡す。目標の |P| の `pairs` はリセットを含めないためである（DR-108 の追記「独立した監査の後の決定」の 1）。
-`<|P|>` を 10 にしてもう一度動かし、両方の MDE を報告する。`cmd/paircount` の |P| は多めに出るからである（G40）。
+2 つ目のコマンドで `<|P|>` を 10 にして動かし、両方の MDE を報告する。`cmd/paircount` の |P| は多めに出るからである（G40）。
 
 ## 本実験の開始
 
@@ -257,6 +308,56 @@ caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トーク
 - 試行の後のツール（`cmd/stageend`、`cmd/compliance`、`cmd/testability`、`cmd/subjecttests`、`cmd/missing`、`cmd/dataset`）は、記録の `stage-plan.txt` を読む。引数は変わらない。テストのしやすさを各流派の最後の段階で測るときは、`-stages` に残った流派の最後の段階を元の番号で渡す（TypeScript を削れば `19,28,32`、さらに JSDuck を削れば `19,28`）。
 - `cmd/dataset` は段階を走らせる順に振り直して書く（モードの段階は 33 か 29）。解析の記録の読み込み（`design.R`、`compliance.R`、`prior.R`）も記録の `stage-plan.txt` で振り直す。
 - 上限の表は `go run ./cmd/caps -caps ../runs/caps.json -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps.tsv` で作る。
-- 解析のスクリプトには `stage_plan=/runs/main/stage-plan.txt` を渡す（`run_primary.R`、`run_secondary.R`、`run_mde.R`、`run_design.R`、`run_compliance.R`、`run_prior.R`）。`n=` と `milestones=` は一緒に渡さない。
+- 解析のスクリプトには `stage_plan=/runs/main/stage-plan.txt` を渡す（`run_primary.R`、`run_secondary.R`、`run_mde.R`、`run_design.R`、`run_compliance.R`、`run_prior.R`）。`n=` と `milestones=` は一緒に渡さない。段階を削らないときも同じく渡す（下の「本実験の後の計測と解析」のコマンドは、どちらの場合もそのまま使える）。
 
 計画 4.2 の設計の文は、`run_primary.R` の後に、`run_secondary.R` に `primary=/runs/main/primary/primary.tsv` を渡して出す（`models=1` が要る）。条件ごとの判定は `design-conditions.tsv`、文は `design.txt` に出る。条件 3 の比は、打ち切られた試行を判定する向きに不利な側に倒した値で、2.6 節の `secondary-trials.tsv` の `final_tok` と `final_time` とは違いうる（DR-110、G72）。
+
+## 本実験の後の計測と解析
+
+本実験の試行がすべて終わってから（期限に達して止めた後を含む）、ホストの負荷が試行に影響しないときに、次の順に動かす（計画 2 章、3.6 節、3.7 節、7 章）。本実験では盲検の規則は解け、群ごとの値を見てよい。
+
+### 試行の後の計測（harness で動かす）
+
+```sh
+recs=$(bash scripts/accepted.sh ../runs/main)
+go run ./cmd/hostmon-report ../runs/main > ../runs/main/hostmon-report.tsv   # ホストのメモリの印（G45）。run_primary.R の hostmon=
+go run ./cmd/compliance -harness . ../runs/main                          # 遵守と遵守の内訳（compliance.json、compliance-secondary.json）
+go run ./cmd/observe ../runs/main                                        # 文脈の長さ、自動要約（注記があれば利用者に伝える。G86）ほか
+go run ./cmd/metrics -harness . $recs                                    # 設計の指標（design.tsv）
+go run ./cmd/testability -token-file <トークンのファイル> $recs           # F5（testability.jsonl）。各流派の最後の段階だけで測るときは -stages（上の節）
+go run ./cmd/stageend -harness . -samples ../runs/samples-main-stageend ../runs/main   # stage-end.tsv、counterexamples.tsv、residual.tsv
+go run ./cmd/subjecttests -harness . $recs                               # subject-tests.jsonl
+go run ./cmd/overfit -harness . $recs                                    # overfit.tsv、overfit-matches.tsv
+go run ./cmd/replay -harness . $recs                                     # replay.jsonl、replay-summary.json（TypeScript の印。run_primary.R の runs=）
+go run ./cmd/reading ../runs/main                                        # reading.tsv（計画 2.9）
+go run ./cmd/dataset ../runs/main > ../runs/main/cost.tsv                 # 解析用のデータ
+go run ./cmd/missing ../runs/main                                        # 欠測の数
+go run ./cmd/dataset -unrecovered ../runs/main                           # 送り直しても回復しなかったターン（群ごと。DR-093）
+go run ./cmd/caps -caps ../runs/caps.json -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps.tsv   # 打ち切りの感度分析の上限（run_secondary.R の caps=）
+for h in 0 2 5 15; do                                                    # 人の時間を含めた時間の上限 B^h_k（計画 2.6。run_secondary.R の human=）
+  go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration -human-minutes $h -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps-h$h.tsv
+done
+```
+
+2 つのコード化（計画 2.6 の指標 3 と 8、G64）は、`cmd/style blind -scheme overfit -seed 1 -out ../runs/main/style-overfit $recs` と `cmd/style blind -scheme testform -seed 1 -out ../runs/main/style-testform $recs` の後に、それぞれ `code`（反例への過剰適合は `review` と `agree` も）を済ませる。`key.tsv` は、コード化と読み直しが済むまで開かない（G51）。
+
+### 解析（リポジトリの根で動かす）
+
+```sh
+cd ..
+an() { docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest Rscript "$@"; }
+plan=stage_plan=/runs/main/stage-plan.txt
+an run_primary.R /runs/main/cost.tsv /runs/main/primary seed=1 $plan runs=/runs/main hostmon=/runs/main/hostmon-report.tsv mde=/runs/main/mde.tsv
+an run_secondary.R /runs/main/cost.tsv /runs/main/secondary seed=1 $plan caps=/runs/main/caps.tsv \
+  human=0:/runs/main/caps-h0.tsv,2:/runs/main/caps-h2.tsv,5:/runs/main/caps-h5.tsv,15:/runs/main/caps-h15.tsv primary=/runs/main/primary/primary.tsv
+an run_design.R /runs/main /runs/main/cost.tsv /runs/main/design - 1000 $plan
+an run_compliance.R /runs/main /runs/main/compliance - 1000 $plan
+an run_prior.R /runs/main /runs/main/cost.tsv /runs/main/prior groups 1000 /runs/main/style-overfit /runs/main/style-testform $plan
+an run_reading.R /runs/main /runs/main/reading groups 1000
+cd harness
+```
+
+- `run_primary.R`：主要な表と 4.1 節の文（`primary.tsv`、`primary.txt`）。`runs=` と `hostmon=` で、印の付いた組を除いた感度分析（`primary-without-host`、`-typescript`、`-both`）と `marks.tsv` を出し、印の数を標準出力に出す。`mde=` は「MDE の算出」の節の `mde.tsv` である。
+- `run_secondary.R`：2.6 節の副次的な結果、関数形の感度分析（`secondary-form.tsv`、`form-note.txt`。後半だけの比較で除いた試行の数を群ごとに添える。G84-5、G86）、4.2 節の条件と文（`design-conditions.tsv`、`design.txt`、`form-agreement.tsv`）。`run_primary.R` の後に動かす。
+- `run_design.R`、`run_compliance.R`、`run_prior.R`、`run_reading.R` はシードの引数を持たず、1 に固定している。1000 は $B_{	ext{boot}}$ である（G24）。`run_reading.R` は段階の列の引数を持たず、記録の `stage-plan.txt` で段階を振り直す。
+- 合成の記録（8 組、段階を削らない列）で、このコマンドの並びを $B$ を小さくして通し、すべての表と図が出ることを確かめた（G86）。`cmd/style blind` は記録を `../runs/main/...` の形で `key.tsv` に書くので、解析のコンテナの中（`-w /analysis`）でも `/runs/main/...` として読める。記録の一覧を絶対パスで渡さない。

@@ -1457,3 +1457,34 @@ DR-112 は、「変更の前に本体のどれだけを読んだか」を transc
 この節は、まだ利用者の判定を受けていない。
 
 （2026-11-23 追記）この節は DR-113 の追記で、判断ごとに分けて（G85-1〜G85-8）判定済みである（すべて OK）。上の文は書いた時点の記述として残す。
+
+## G86. 3 回目の独立した監査の対応の細部（判断ごとに分けた）
+
+3 回目の独立した監査の指摘のうち、利用者の判断が要らないものを直したときに、決まっていない細部を、TDD の指示あり／なしの ITT の比較と、現実の vibe coding への忠実さに照らして、Claude が次のとおり置いた。どれも被験者に届くものは変えない。判断ごとに番号を分けた。
+
+**G86-1. 要約の出来事が 0 件のときの見分け方**：主のエージェント（`parent_tool_use_id` のない出来事）の 1 回の API 呼び出しの入力（`input_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens` の和）が、試行の始めか直前の要約の出来事からの最大の半分未満に落ちたら、「要約の出来事なしに文脈が落ちた」と数える。1 つのセッションを続ける試行では、文脈は要約のほかでは減らないと読んだ。半分は、要約の前後の大きさの差（数十万トークンから数万トークン）に比べて十分に緩い。サブエージェントの呼び出しは自分の小さな文脈から始まるので除く。ターンの送り直しで新しいセッションが始まる場合などは、要約でなくても数えうる（注記が出るだけで、数は変えない）。
+
+**G86-2. 注記を出す道具**：注記は `cmd/observe` だけが出す（要約の数の行に続けて、落ちた回数、その試行の数、要約と `init` のほかの `system` の `subtype` とその数）。`cmd/compliance`（自動要約の前後の遵守）と `cmd/reading`（要約で忘れる）の数え方は変えない。3 つの道具は同じ形を数えるので、`cmd/observe` の注記で形の違いが分かれば、3 つとも同じく直すことになるためである。注記は両群をまとめた数だけで、群は出ない。
+
+**G86-3. 自動要約の起こし方**：凍結の前に、試行に使うイメージの Claude Code を、ハーネスの網（プロキシと許可リスト）を通さずに `docker run` で直接動かし、`CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` と `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=30` で約 3 万トークンで要約が起きるようにし、1 万行のファイルを 2,000 行ずつ 5 回 Read させる。オプションは試行と同じもの（`-p --output-format stream-json --verbose --include-partial-messages --model claude-opus-5-5 --dangerously-skip-permissions`）にした。環境変数は Claude Code の文書にあるもので、効くかは動かすまで分からない。起きなければ、形を確かめられなかったとして利用者に伝える（手動の `/compact` に替えない。`trigger` が `manual` の出来事は、自動要約の形の確かめにならないため）。
+
+**G86-4. フィクスチャの中身と、それまでのテストの扱い**：フィクスチャ（`cmd/observe/testdata/compact-auto.jsonl`）には、出来事の種類、主とサブエージェントの別、usage、`system` の出来事、`result` の種類だけを残し、文面を落とす。テスト（`TestScanTranscript_shouldCountTheCapturedAutomaticCompaction`）は、フィクスチャがない間は SKIP とし、置いた後は `cmd/observe` と `compliance.Compactions` が同じ数（1 以上）の要約を数え、説明のない落ちが 0 であることを求める。SKIP にしたのは、凍結の前の実行まで Claude Code を動かさないためである。
+
+**G86-5. Read の範囲の確かめ方**：試運転の記録で、主のエージェントの答えのあった Read の呼び出しごとに、結果に表示された最初と最後の行番号（`<n><タブ>` と `<n>→` の両方の形）が、`reading.Seen.Read` の仮定（`max(offset, 1)` から始まり、最大 limit 行。limit がなければ 2,000 行）に合うかを `scripts/read-ranges.jq` で数える。出すのは両群をまとめた呼び出しの数と合った数の 2 つだけで、中身と行番号は出さない。試運転の記録は予備実験の記録ではないが、群の記録なので、値は出さない形にした。行番号のない結果（空のファイル）は数えない。1 行が長くて切り詰められた場合は、行番号が合うので合ったと数える。
+
+**G86-6. 後半だけの比較で除いた試行の数え方**：段階 4〜$n$ に行がある試行のうち、段階 20〜$n$ に行がない試行を、群ごとに数える（`secondary-form.tsv` の `dropped_T`、`dropped_C`。後半だけの比較の行にだけ値を入れ、段階数をそのまま使うモデルの行は NA）。打ち切りのほかの理由（欠測）で行がない試行も同じく数える。比較から除かれたことに変わりはないためである。数は `form-note.txt`（と標準出力）に、関数形の注記と並べて出す。
+
+**G86-7. 4.1 節の文の MDE**：`run_mde.R` に `out=` を足し、MDE を `metric`、`param`（`group` を `gamma`、`group_l` を `delta`）、`mde`、`pairs` の表に書く。本実験の `run_primary.R` の `mde=` には、目標の |P|（`cmd/paircount` の `decision` が使った組の数）で求めた `mde.tsv` を渡し、実際に受け入れた組の数では求め直さない。MDE は予備実験の後、本実験の前に決める量（計画 3.5、7 章）で、結果を見た後に求め直さないためである。10 組の MDE（`mde-10.tsv`）は報告に並べる。
+
+**G86-8. 人の時間の $h = 0$**：計画 2.6 の $h \in \{0, 2, 5, 15\}$ のうち、$h = 0$ も同じコマンド（`cmd/caps -human-minutes 0 -table`）で上限を作り、`human=0:...` で渡す。$h = 0$ の上限は `cmd/caps -caps caps.json -table` と同じ値になる（合成の記録で、両者の出力が一致することを確かめた）。
+
+**G86-9. 本実験の後のコマンドの細部**：出力先の名前を、`runs/main/hostmon-report.tsv`、`runs/main/caps.tsv`、`runs/main/caps-h<h>.tsv`、`runs/main/mde.tsv`、`runs/main/mde-10.tsv`、`runs/main/style-overfit/`、`runs/main/style-testform/`、`runs/samples-main-stageend/`、解析の出力を `runs/main/<primary | secondary | design | compliance | prior | reading>/` とした。段階を削らない場合も `stage_plan=` を渡し、計画 7 章の `n=` を `stage_plan=` に揃えた（`stage-plan.txt` は削らないときも全段階の列が書かれるので、結果は `n=43` と同じ）。本実験では、送り直しても回復しなかったターンの件数を群ごとに出し（`-pooled` を付けない）、`cmd/observe` も動かして要約の注記を確かめる。$B_{\text{boot}}$ は既定の 1,000 を明示した。
+
+**G86-10. 手順書のシェル**：手順書のコマンドは bash で動かすと書いた。zsh は `recs=$(...)` の後の `$recs` を語に分けないので、記録の一覧が 1 つの引数になり、`cmd/replay` が記録を見つけられずに止まることを、合成の記録で確かめた（既存の `cmd/metrics` などの行も同じ形である）。コマンドの形を変えるより、シェルを決めるほうが既存の行を変えずに済むためである。
+
+**G86-11. 予備実験での読んだ割合と TypeScript の印**：予備実験の「すべての試行の後の計測」に `cmd/replay` と `cmd/reading` を足し、`run_reading.R` は `pooled` でだけ動かして、最後まで動くことと行の数と所要時間だけを見ることにした（計画 2.9、G56 と同じ扱い）。`replay-summary.json` と `reading.tsv` は開かない。許可リストには、`cmd/replay`、`cmd/reading`、`scripts/read-ranges.jq`（awk で両群をまとめた形で）、`run_reading.R`（`pooled` の形だけ）を足した。
+
+**確かめたこと**：`go test ./...`、`cmd/observe` と `cmd/reading` のミューテーションテスト、`check_secondary.R`、`check_mde.R`、合成の記録での `cmd/replay`（2 記録、一方が `typescript` を import する。`replay-summary.json` の `imports_typescript` が true と false になった）、合成の予備実験と較正の記録での `cmd/caps`（`-human-minutes 0, 2, 5, 15`）、`exclude.R` がその `replay-summary.json` を読んで組に TypeScript の印を付けること、合成の本実験の記録（8 組、段階を削らない列、旧と新の記録の形、打ち切り 3 試行、TypeScript の印 1 組）で `cmd/hostmon-report`（実物で `vm-mem` の印 1 組）と runbook の「本実験の後の計測と解析」の解析の 6 つのコマンドを $B$ を小さくして通し、主要な表と 3 つの感度分析、`marks.tsv`、副次的な結果と `form-note.txt`（段階 20 の前に終わった試行 T 1、C 0）、4.2 節の条件と文、設計の指標、遵守の内訳、先行研究の指標と 2 つのコード化の表、読んだ割合の表がすべて出ること。合成の記録の記録ごとのファイル（`design.tsv`、`compliance-secondary.json`、`stage-end.tsv` ほか）は、Go の道具ではなく、読み手の形に合わせて手で作った。
+**確かめていないこと**：本物の Claude Code の自動要約の出来事の形（凍結の前の実行で確かめる）、環境変数で要約が早く起きるか、Read の結果の行番号の形（試運転で確かめる）、本物の記録での `cmd/replay` と `cmd/reading` の所要時間。
+
+この節は、まだ利用者の判定を受けていない。
