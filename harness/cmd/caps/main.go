@@ -5,6 +5,7 @@
 //	caps -pilot <runs dir> -calibration <runs dir> > caps.json
 //	caps -pilot ... -calibration ... -human-minutes h [-table] > caps-h.json
 //	caps -caps caps.json -table [-n 43 | -stage-plan stage-plan.txt] > caps.tsv
+//	caps -synthetic > caps.json
 //
 // -human-minutes computes the caps B^h_k of the time with the person's time,
 // c^h = c^time + h f_r(k), from the pilot and the calibration by the same
@@ -13,7 +14,9 @@
 // analysis/secondary.R; with -caps it reads caps already computed. With
 // -stage-plan (after a cut of formal-plan.md 3.4) the table lists the
 // plan's stages numbered in the order they run, the k of the analysis, with
-// the caps the trials of the plan run under (cost.Caps.Plan).
+// the caps the trials of the plan run under (cost.Caps.Plan). -synthetic
+// prints caps that truncate a trial at its first turn of stage 2, for the
+// check of the main experiment's path with a real agent before the freeze.
 package main
 
 import (
@@ -41,7 +44,15 @@ func main() {
 	capsFile := flag.String("caps", "", "with -table: caps.json to print instead of computing the caps")
 	n := flag.Int("n", stage.Count, "with -table: the last stage")
 	planFile := flag.String("stage-plan", "", "with -table: the plan of stages (stage-plan.txt of cmd/paircount) instead of -n")
+	synthetic := flag.Bool("synthetic", false, "print synthetic caps instead, for the check of the main experiment's path before the freeze (pilot-runbook.md): stage 1 at 100 dollars and 10 hours, every later stage at almost nothing, so that a trial is truncated at its first turn of stage 2. Takes no other flag")
 	flag.Parse()
+	if *synthetic {
+		if flag.NFlag() != 1 || flag.NArg() != 0 {
+			fail(fmt.Errorf("-synthetic takes no other flag or argument"))
+		}
+		writeSynthetic(os.Stdout)
+		return
+	}
 	var caps cost.Caps
 	if *capsFile != "" {
 		b, err := os.ReadFile(*capsFile)
