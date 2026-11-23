@@ -461,20 +461,30 @@ func (t tool) record(rec string, pair uint64) error {
 			unjudgeable = compliance.Unjudgeable(out)
 		}
 	}
-	compactions, inits, err := compliance.Compactions(filepath.Join(rec, "transcript.jsonl"))
+	summary := map[string]any{"events": results, "rho_plus": plus, "rho_minus": minus,
+		"did_tdd_plus": plus >= 0.5, "did_tdd_minus": minus >= 0.5, "unjudgeable": unjudgeable}
+	sec, err := t.secondaryResults(rec, gitDir, scratch, pair, turns, ordered, byStage, testChange, events, judgments)
 	if err != nil {
 		return err
+	}
+	for k, v := range sec {
+		summary[k] = v
+	}
+	out, _ := json.MarshalIndent(summary, "", "  ")
+	return os.WriteFile(filepath.Join(rec, "compliance.json"), out, 0o644)
+}
+
+// secondaryResults returns the secondary results of DR-106 metrics 4 to 7
+// (assumption G63); they do not enter rho, phi, or the decision.
+func (t tool) secondaryResults(rec, gitDir, scratch string, pair uint64, turns []compliance.Turn, ordered []compliance.Snapshot, byStage map[int][]input, testChange map[string]bool, events []compliance.Event, judgments []compliance.Judgment) (map[string]any, error) {
+	compactions, inits, err := compliance.Compactions(filepath.Join(rec, "transcript.jsonl"))
+	if err != nil {
+		return nil, err
 	}
 	b := breakdown(events, judgments, compactions, inits, len(turns))
 	gran, ref, err := t.secondary(rec, gitDir, scratch, pair, turns, ordered, byStage, testChange)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	summary := map[string]any{"events": results, "rho_plus": plus, "rho_minus": minus,
-		"did_tdd_plus": plus >= 0.5, "did_tdd_minus": minus >= 0.5, "unjudgeable": unjudgeable,
-		// Secondary results of DR-106 (assumption G63); they do not enter
-		// rho, phi, or the decision.
-		"kinds": b.Kinds, "by_stage": b.ByStage, "compaction": b.Compaction, "granularity": gran, "refactoring": ref}
-	out, _ := json.MarshalIndent(summary, "", "  ")
-	return os.WriteFile(filepath.Join(rec, "compliance.json"), out, 0o644)
+	return map[string]any{"kinds": b.Kinds, "by_stage": b.ByStage, "compaction": b.Compaction, "granularity": gran, "refactoring": ref}, nil
 }
