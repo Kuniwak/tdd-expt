@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,9 +31,10 @@ import (
 var machinery = []string{".harness", "snap.git", "hook-times", "snapshot.sh", "PostToolUse"}
 
 type event struct {
-	Type    string `json:"type"`
-	Subtype string `json:"subtype"`
-	Message struct {
+	Type            string  `json:"type"`
+	Subtype         string  `json:"subtype"`
+	ParentToolUseID *string `json:"parent_tool_use_id"`
+	Message         struct {
 		ID    string `json:"id"`
 		Usage *struct {
 			Input       int64 `json:"input_tokens"`
@@ -64,7 +66,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	contexts, compactions, trials, o := r.contexts, r.compactions, r.trials, r.o
+	contexts, trials, o := r.contexts, r.trials, r.o
 	sort.Slice(contexts, func(i, j int) bool { return contexts[i] < contexts[j] })
 	q := func(p float64) int64 {
 		if len(contexts) == 0 {
@@ -74,7 +76,7 @@ func main() {
 	}
 	fmt.Printf("trials %d, turns %d\n", trials, len(contexts))
 	fmt.Printf("largest input of one API call per turn (tokens): median %d, 90%% %d, max %d\n", q(0.5), q(0.9), q(1))
-	fmt.Printf("automatic compactions: %d\n", compactions)
+	fmt.Println(compactionLines(r))
 	fmt.Println(mentionLine(r, *listMentions))
 	o.print()
 }
@@ -96,7 +98,12 @@ type pooled struct {
 	contexts                      []int64
 	compactions, mentions, trials int
 	mentionTrials                 []string
-	o                             others
+	// drops counts the falls of the main agent's context to below half
+	// its peak without a compaction event, in dropTrials trials; subtypes
+	// counts the system events other than init and the compactions.
+	drops, dropTrials int
+	subtypes          map[string]int
+	o                 others
 }
 
 // collect reads both trials of each accepted pair.
@@ -129,6 +136,16 @@ func (r *pooled) add(rec, name string) error {
 	defer tf.Close()
 	t, _ := scanTranscript(tf) // as before, a transcript is read as far as it can be
 	r.compactions += t.compactions
+	r.drops += t.drops
+	if t.drops > 0 {
+		r.dropTrials++
+	}
+	for k, n := range t.subtypes {
+		if r.subtypes == nil {
+			r.subtypes = map[string]int{}
+		}
+		r.subtypes[k] += n
+	}
 	r.contexts = append(r.contexts, t.contexts...)
 	found := t.mention
 	if found {
@@ -144,7 +161,16 @@ type transcript struct {
 	contexts    []int64 // the largest input of one API call per turn
 	compactions int
 	mention     bool // the recording machinery is mentioned
+	// drops counts the API calls of the main agent whose input fell to
+	// below half the peak since the start or the last compaction event: a
+	// compaction whose event has another shape than the one counted
+	// (assumption G86). subtypes counts the other system events.
+	drops    int
+	subtypes map[string]int
 }
+
+// isDrop tells a fall of the context to below half its peak.
+func isDrop(ctx, peak int64) bool { return 2*ctx < peak }
 
 // scanTranscript reads a stream-json transcript. Errors of reading are
 // returned; a line that is not JSON is skipped.
@@ -152,7 +178,8 @@ func scanTranscript(tf io.Reader) (transcript, error) {
 	var t transcript
 	sc := bufio.NewScanner(tf)
 	sc.Buffer(make([]byte, 1<<20), 1<<28)
-	var turnMax int64
+	var turnMax, peak int64
+	t.subtypes = map[string]int{}
 	for sc.Scan() {
 		var e event
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
@@ -161,9 +188,20 @@ func scanTranscript(tf io.Reader) (transcript, error) {
 		switch {
 		case e.Type == "system" && strings.Contains(e.Subtype, "compact"):
 			t.compactions++
+			peak = 0
+		case e.Type == "system" && e.Subtype != "init":
+			t.subtypes[e.Subtype]++
 		case e.Type == "assistant" && e.Message.Usage != nil:
 			u := e.Message.Usage
-			turnMax = max(turnMax, u.Input+u.CacheRead+u.CacheCreate)
+			ctx := u.Input + u.CacheRead + u.CacheCreate
+			turnMax = max(turnMax, ctx)
+			if e.ParentToolUseID == nil {
+				if isDrop(ctx, peak) {
+					t.drops++
+					peak = ctx
+				}
+				peak = max(peak, ctx)
+			}
 			for _, c := range e.Message.Content {
 				text := c.Text + string(c.Input)
 				for _, m := range machinery {
@@ -178,6 +216,27 @@ func scanTranscript(tf io.Reader) (transcript, error) {
 		}
 	}
 	return t, sc.Err()
+}
+
+// compactionLines reports the automatic compactions and tells a count of 0
+// from a compaction whose event was not recognized: the context of the
+// main agent falling to below half its peak without a compaction event.
+func compactionLines(r pooled) string {
+	line := fmt.Sprintf("automatic compactions: %d", r.compactions)
+	if r.drops == 0 {
+		if r.compactions == 0 {
+			line += " (no fall of the context to below half its peak either)"
+		}
+		return line
+	}
+	keys := slices.Sorted(maps.Keys(r.subtypes))
+	seen := make([]string, len(keys))
+	for i, k := range keys {
+		seen[i] = fmt.Sprintf("%s %d", k, r.subtypes[k])
+	}
+	return line + fmt.Sprintf("\nnote: the context fell to below half its peak without a compaction event %d time(s) in %d trial(s); "+
+		"a compaction may have an event of another shape than a system subtype containing \"compact\" and is then not counted here, "+
+		"in cmd/compliance or in cmd/reading. Other system subtypes seen: [%s]", r.drops, r.dropTrials, strings.Join(seen, ", "))
 }
 
 // others pools the observations that come from the records besides the
