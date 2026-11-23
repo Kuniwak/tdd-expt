@@ -550,3 +550,26 @@ DR-114 の反映で変えたパッケージを、これまでと同じ方法（`
 - `scripts/pairs.sh` と `scripts/fault-inject.sh` はコメントだけを変えた。故障注入テストは動かしていない。凍結の手順 3 章のとおり、凍結の前の実行（runbook の準備の手順 6）で動かす。
 
 閾値（A17）を課す cost と fault は、どちらも 80% を超えた。
+
+## DR-114 の決定 3 と 4（Q1、Q3、G63-3）の反映の後の測定（2026-11-23）
+
+遵守の内訳の 3 つの指標（`compliance`、`cmd/compliance`、`cmd/replay`）と、予備実験 b の強めた題材（`pilotb`、`trial`、`cmd/runtrial`）を変えた後に、同じ方法（同じ `gremlins` のバイナリ、`HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2`、パッケージごとに 1 つずつ）で測った。
+測った版は 8b5aff8（`git archive` で書き出した木。別の作業の未コミットの変更を含まない）で、pilotb だけはテストを足した後（d99ac7f。本番のコードは同じ）でも測った。強さは殺した ÷（殺した + 生き残った）で、時間切れは殺したに数えない。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| compliance | 280（時間切れ 8） | 17 | 117 | 94.28% | 合格 |
+| cmd/compliance | 26 | 0 | 65 | 100% | 対象外 |
+| cmd/replay | 6 | 0 | 22 | 100% | 対象外 |
+| pilotb | 68（初回 67） | 8（初回 9） | 5 | 89.47%（初回 88.16%） | 対象外 |
+| trial | 25 | 2 | 1 | 92.59% | 対象外 |
+| cmd/runtrial | 100 | 0 | 86 | 100% | 対象外 |
+
+- compliance の生き残り 17 件のうち、今回足した行のものは `verify.go:543`（`narrowed` の pnpm と yarn の `run` を外す条件の `len(args) > 0` の境界と否定）の 2 件だけである。境界の変異は空の引数で添字が範囲外になるが、`pnpm` と `yarn` だけの呼び出しはテストの実行に分類されず `narrowed` に届かないので等価である。否定の変異は `run` を残したまま次の語を見るが、`run` はスクリプトの名前にもファイルにもならず、残りの引数が同じ規則で見られるので結果が同じで、等価である。残りの 15 件は前からある行（`splitShell` の字句の境界、`sampleSD`、`record.go:125`、`refactor.go:51`、`delta.go` の 0.2 − ε と 0.1 + ε の境界）である。今回足した `ByKind`、`RedInWindows`、`Red.Share`、`WholeTestRun`、`narrows`、`dropRedirections`、`Judgment.Window` の変異は、生き残りなく殺した。ただし `narrowed` と `dropRedirections` の `switch` の `case` の式（`verify.go:538`〜`:550`、`:611`、`:613`）の変異は、gremlins が `case` の行を覆いに数えないので「覆わない」に入った（前の記録の cost と同じ）。これらの式は `TestWholeTestRun` の表（`npm test` の後の引数、`npm run` と `pnpm` のスクリプト、`bun test`、リダイレクトとその行き先）で確かめている。時間切れ 8 件は `verify.go` のループの増分で、終わらなくなる変異である。
+- pilotb の初回の生き残り 9 件のうち 8 件は `merge.go:24`（`CheckMerge` の条件）だった。境界のテスト（`{11, 12}`、`{39, 40}`、`{9, 10}`、`{41, 42}` など）を足して 1 件を殺した。残る 7 件は等価である。`(first-takeover)%2` と `(last-first+1)%2` の加減と符号の変異は偶奇を変えない。`last > stage.LastSyntax` の境界は、段階 11 から 2 つずつのまとまりが偶数の段階で終わり、段階 41 で終わるまとまりがないので区別できない。`last <= first` の境界は、`last == first` を偶奇の条件が先に拒むので区別できない。残る 1 件の `pilotb.go:116` は前の記録と同じ（打ち切られた段階が等しい場合を前の `case` が除く）。
+- trial の生き残り 2 件は、上の DR-114 の測定と同じ（`ResendPause` の境界と採点の回数の数え方）で、今回足した `Config.Next` の変異は殺した。
+- cmd/compliance、cmd/replay、cmd/runtrial の覆わない変異は、オラクル、採点のコンテナ、再実行のコンテナ、Claude Code の起動を使う部分である。今回足した `testFirstWindows`、`byKind`、`redSummary`、`pairScore`、`-merge` の検査の変異は殺した。
+- `cmd/pilotb` は単体テストがないので測っていない（見出しの段階の名前を変えただけで、主な量は `pilotb` で確かめた）。`scripts/pilot-b.sh` の `PILOT_B_MERGE` は、偽の `runtrial` を使う `TestPilotBScript_shouldMergeStagesWhenAsked` で確かめた。
+- `analysis/compliance.R` と `analysis/lambda.R` は gremlins の対象外で、`check_compliance.R` と `check_lambda.R` で確かめた。
+
+閾値（A17）を課す compliance は 80% を超えた。
