@@ -206,9 +206,10 @@ func (c Caps) TimeCap(k int) time.Duration {
 	return time.Duration(stageFactor(k) * float64(c.ordinaryTimeCap(k)))
 }
 
-// WaitBudget returns the budget of the pauses before resending a turn that
-// ended with an error over a whole trial of the main experiment: the sum of
-// B^time_k over the stages of the plan (DR-115, decision 2).
+// WaitBudget returns the budget of the turns that ended with an error and
+// the pauses before resending them over a whole trial of the main
+// experiment: the sum of B^time_k over the stages of the plan (DR-115,
+// decision 2; DR-116, decision 1).
 func (c Caps) WaitBudget() time.Duration {
 	var sum time.Duration
 	for _, k := range c.Plan.Stages() {

@@ -623,7 +623,8 @@ func TestRun_shouldShortenThePauseToTheTimeLeftAndStopAfterIt(t *testing.T) {
 
 func TestRun_shouldStopWhenThePausesUseUpTheWaitBudget(t *testing.T) {
 	// setup: every turn ends with an error after a second; the wait budget
-	// is 2 minutes, so the second pause (2 minutes) would pass it (DR-115)
+	// is 2 minutes, so the second pause (2 minutes) would pass it (DR-115).
+	// The errored turns count toward the budget too (DR-116, decision 1).
 	f := &fake{turns: failing(nil, 0, 20, "api_error: invalid_request")}
 	cfg := f.config(never)
 	cfg.WaitBudget = 2 * time.Minute
@@ -631,15 +632,16 @@ func TestRun_shouldStopWhenThePausesUseUpTheWaitBudget(t *testing.T) {
 	// execute
 	sum, err := cfg.Run()
 
-	// assert: a minute, then the minute left of the budget; the trial stops
-	// after the pause at the stage it is at, as a truncation while resending
+	// assert: a minute, then the 58 seconds left of the budget after the
+	// two errored turns; the trial stops after the pause at the stage it is
+	// at, as a truncation while resending
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []time.Duration{time.Minute, time.Minute}; !slices.Equal(f.paused, want) {
+	if want := []time.Duration{time.Minute, 58 * time.Second}; !slices.Equal(f.paused, want) {
 		t.Errorf("want pauses %v, got %v", want, f.paused)
 	}
-	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || !sum.TruncatedAtError || len(f.messages) != 2 || sum.Resends != 1 || sum.ResendWait != 2*time.Minute {
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || !sum.TruncatedAtError || len(f.messages) != 2 || sum.Resends != 1 || sum.ErrorTime+sum.ResendWait != 2*time.Minute {
 		t.Errorf("want truncation at stage 1 once the budget is used up, got %+v after %d messages", sum, len(f.messages))
 	}
 }
@@ -655,11 +657,12 @@ func TestRun_shouldSpendTheWaitBudgetOverTheWholeTrial(t *testing.T) {
 	// execute
 	sum, err := cfg.Run()
 
-	// assert: at stage 2 only the minute left is paused
+	// assert: at stage 2 only what is left is paused: the budget less the
+	// pause and the two errored turns of a second (DR-116, decision 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []time.Duration{time.Minute, time.Minute}; !slices.Equal(f.paused, want) {
+	if want := []time.Duration{time.Minute, 58 * time.Second}; !slices.Equal(f.paused, want) {
 		t.Errorf("want pauses %v, got %v", want, f.paused)
 	}
 	if sum.Outcome != trial.TruncatedAt || sum.Stage != 2 || !sum.TruncatedAtError {

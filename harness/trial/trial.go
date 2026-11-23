@@ -50,12 +50,13 @@ type TimeLeft func(k int, spent cost.Cost, run time.Duration) time.Duration
 // Truncated decides whether the trial is truncated at stage k, given the
 // per-stage cost so far, the trial's run time, and the send-backs at k
 // (formal-plan.md 1.11: cost caps for the main experiment, run time and
-// send-backs for the pilot). The time of spent includes the time of the
-// stage's turns that ended with an error, and run that of all of them and
-// of the pauses before resending them, which the time cost leaves out, so
-// that a trial resending them stops at the limits on the wall clock
-// (DR-114, addendum; DR-115). The pauses are not in spent: in the main
-// experiment, Config.WaitBudget bounds them.
+// send-backs for the pilot). run includes the time of the turns that ended
+// with an error and of the pauses before resending them, which the time
+// cost leaves out, so that a trial resending them stops at the run time on
+// the wall clock (DR-114, addendum; DR-115). Without a wait budget, the
+// time of spent also includes the time of the stage's turns that ended
+// with an error; in the main experiment, Config.WaitBudget bounds them and
+// the pauses instead, and spent has neither (DR-115; DR-116, decision 1).
 type Truncated func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool
 
 // Config holds the dependencies of a trial. Every field but Plan is required.
@@ -74,12 +75,13 @@ type Config struct {
 	Truncated Truncated
 	TimeLeft  TimeLeft
 	TokLeft   TokLeft
-	// WaitBudget, when positive, bounds the pauses before resending over the
-	// whole trial: each pause is cut to what is left of it, and the trial is
-	// truncated at its stage once the pauses use it up (the main
-	// experiment: the sum of the stages' time caps, DR-115). When zero, the
-	// pauses are bounded only by the run time, as in the pilot and the
-	// calibration.
+	// WaitBudget, when positive, bounds the time of the turns that ended
+	// with an error and the pauses before resending them over the whole
+	// trial: each pause is cut to what is left of it, and the trial is
+	// truncated at its stage once they use it up (the main experiment: the
+	// sum of the stages' time caps; DR-115, DR-116 decision 1). Neither
+	// then counts toward the stage's time cap. When zero, they are bounded
+	// by the run time, as in the pilot and the calibration.
 	WaitBudget time.Duration
 	// FirstStage and FirstMessage start the trial: stage 1 with its request,
 	// or, in the pilot b, a later stage of an existing project with the
@@ -137,9 +139,10 @@ type Summary struct {
 	// Resends counts the turns sent again after ending with an error;
 	// ErrorTime is the time of the turns that ended with an error and
 	// ResendWait the pauses before sending them again, both excluded from
-	// the time cost. ErrorTime counts toward the limits; ResendWait toward
-	// the run time, and in the main experiment toward the wait budget
-	// instead of the stages' time caps (DR-093, DR-114, DR-115).
+	// the time cost. Both count toward the run time, and in the main
+	// experiment toward the wait budget instead of the stages' time caps;
+	// without a budget, ErrorTime also counts toward the stage's limits
+	// (DR-093, DR-114, DR-115, DR-116).
 	Resends    int
 	ErrorTime  time.Duration
 	ResendWait time.Duration
@@ -175,13 +178,18 @@ func (c Config) Run() (Summary, error) {
 	// lost is the time of the turns that ended with an error at each stage.
 	lost := map[int]time.Duration{}
 	// used returns what the limits are checked against at stage k: the
-	// per-stage cost with the time of the stage's turns that ended with an
-	// error, and the trial's run time with the time of all of them and of
-	// the pauses before resending them, which the time cost leaves out
-	// (DR-114, addendum; G92, DR-115). The usage-limit waits are in neither.
+	// per-stage cost, and the trial's run time with the time of the turns
+	// that ended with an error and of the pauses before resending them,
+	// which the time cost leaves out (DR-114, addendum; G92, DR-115).
+	// Without a wait budget, the per-stage cost also has the time of the
+	// stage's turns that ended with an error; with one, that time counts
+	// toward the budget instead (DR-116, decision 1). The usage-limit waits
+	// are in neither.
 	used := func() (cost.Cost, time.Duration) {
 		spent := sum.PerStage[k]
-		spent.Time += lost[k]
+		if c.WaitBudget <= 0 {
+			spent.Time += lost[k]
+		}
 		return spent, run + sum.ErrorTime + sum.ResendWait
 	}
 	failures := 0
@@ -240,13 +248,13 @@ func (c Config) Run() (Summary, error) {
 			// time, would truncate the trial; the trial then stops without
 			// sending the turn again (DR-115).
 			spent, ran := used()
-			e.ResendWait = min(ResendPause(failures), c.pauseLeft(k, spent, ran, sum.ResendWait))
+			e.ResendWait = min(ResendPause(failures), c.pauseLeft(k, spent, ran, sum.ErrorTime+sum.ResendWait))
 			c.Pause(e.ResendWait)
 			sum.ResendWait += e.ResendWait
 			if err := c.Log(e); err != nil {
 				return sum, err
 			}
-			budgetUsed := c.WaitBudget > 0 && sum.ResendWait >= c.WaitBudget
+			budgetUsed := c.WaitBudget > 0 && sum.ErrorTime+sum.ResendWait >= c.WaitBudget
 			if spent, ran := used(); budgetUsed || c.Truncated(k, spent, ran, sum.SendBacks[k]) {
 				sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, true
 				return sum, nil
@@ -291,10 +299,11 @@ func (c Config) Run() (Summary, error) {
 }
 
 // pauseLeft is the longest the next pause before resending may be: what is
-// left of the wait budget, or without one the time left at the stage.
+// left of the wait budget after the errored turns and the pauses so far
+// (waited), or without one the time left at the stage.
 func (c Config) pauseLeft(k int, spent cost.Cost, run, waited time.Duration) time.Duration {
 	if c.WaitBudget > 0 {
-		return c.WaitBudget - waited
+		return max(c.WaitBudget-waited, 0)
 	}
 	return c.TimeLeft(k, spent, run)
 }

@@ -110,50 +110,86 @@ func TestResend_shouldStopAtTheRunTimeLimitOfEachPhaseWithoutCostCaps(t *testing
 	}
 }
 
-func TestResend_shouldStopInTheMainExperimentAtTheStagesTimeCapOrOnceTheWaitBudgetIsUsedUp(t *testing.T) {
+func TestResend_shouldStopAnErrorThatNeverRecoversInTheMainExperimentOnceTheWaitBudgetIsUsedUp(t *testing.T) {
 	// setup: c^time = 10 minutes at every stage, 10 minutes at stage 1, so
 	// B^time_k is 50 minutes, 100 at a milestone and 300 at the stage of
-	// the modes; the wait budget is their sum over the 43 stages
+	// the modes; the wait budget is their sum over the 43 stages. The turns
+	// that end with an error and the pauses both count toward the budget,
+	// not toward the stage's time cap (DR-116, decision 1).
 	caps := &cost.Caps{Tok: cost.Extrapolation{Intercept: 0}, Time: cost.Extrapolation{Intercept: math.Log(600)},
 		Stage1: cost.Cost{Tok: 1, Time: 10 * time.Minute}}
 	budget := caps.WaitBudget()
-	for _, c := range []struct {
-		k          int
-		errorAfter time.Duration
-		atBudget   bool
-	}{
-		// Errors after a second: the pauses (30 minutes each) use up the
-		// budget long before the turns reach the stage's time cap.
-		{stage.FirstJSDoc, fastError, true},
-		{4, fastError, true},
-		{stage.Mode, fastError, true},
-		// Errors after a minute: the turns themselves reach the stage's
-		// time cap first, except at the stage of the modes, whose cap of
-		// 300 turns takes longer than the budget of pauses.
-		{stage.FirstJSDoc, slowError, false},
-		{4, slowError, false},
-		{stage.Mode, slowError, true},
-	} {
-		t.Run(fmt.Sprintf("stage %d, errors after %v", c.k, c.errorAfter), func(t *testing.T) {
-			r := &run{phase: "main", caps: caps}
+	for _, k := range []int{stage.FirstJSDoc, 4, stage.Mode} {
+		for _, errorAfter := range []time.Duration{slowError, fastError} {
+			t.Run(fmt.Sprintf("stage %d, errors after %v", k, errorAfter), func(t *testing.T) {
+				r := &run{phase: "main", caps: caps}
 
-			// execute
-			sum, clock := resendForever(t, r, c.k, stage.Count, c.errorAfter)
+				// execute
+				sum, clock := resendForever(t, r, k, stage.Count, errorAfter)
 
-			// assert
-			if sum.ErrorTime+sum.ResendWait != clock {
-				t.Errorf("want the clock to be the turns and the pauses, got %v, %v and %v", clock, sum.ErrorTime, sum.ResendWait)
-			}
-			if c.atBudget {
-				if sum.ResendWait != budget || sum.ErrorTime >= caps.TimeCap(c.k) {
-					t.Errorf("want to stop once the pauses use up the budget %v, got %v paused and %v lost", budget, sum.ResendWait, sum.ErrorTime)
+				// assert: it stops once the turns and the pauses use up the
+				// budget, long after the turns alone would reach the
+				// stage's time cap, the last turn at most overrunning it
+				if sum.ErrorTime+sum.ResendWait != clock {
+					t.Errorf("want the clock to be the turns and the pauses, got %v, %v and %v", clock, sum.ErrorTime, sum.ResendWait)
 				}
-				return
+				if clock < budget || clock > budget+errorAfter {
+					t.Errorf("want to stop once the turns and the pauses use up the budget %v, got %v lost and %v paused", budget, sum.ErrorTime, sum.ResendWait)
+				}
+				// The turns of a minute alone would reach the cap of 50
+				// minutes, though not the cap of 300 at the stage of the
+				// modes within the budget.
+				if errorAfter == slowError && k != stage.Mode && sum.ErrorTime <= caps.TimeCap(k) {
+					t.Errorf("want the turns not to stop at the stage's time cap %v, got %v lost", caps.TimeCap(k), sum.ErrorTime)
+				}
+			})
+		}
+	}
+}
+
+func TestResend_shouldNotTruncateAnEarlyStageOfTheMainExperimentForAnErrorOfSeveralMinutes(t *testing.T) {
+	// setup: B^time_1 is 5 minutes. The first turn ends with an error after
+	// 4 minutes (Claude Code retried the API inside it), and the turn sent
+	// again completes after 3 minutes. With the errored turn in the stage's
+	// time, the stage would reach its cap of 5 minutes (DR-116, decision 1).
+	caps := &cost.Caps{Tok: cost.Extrapolation{Intercept: 0}, Time: cost.Extrapolation{Intercept: math.Log(60)},
+		Stage1: cost.Cost{Tok: 1, Time: time.Minute}}
+	r := &run{phase: "main", caps: caps}
+	turns := 0
+	cfg := trial.Config{
+		Type: stage.TypeA, Prices: cost.Opus55,
+		Turn: func(_, _ string, maxWall time.Duration, _ float64) (session.Turn, error) {
+			turns++
+			if turns == 1 {
+				return session.Turn{SessionID: "s", Error: "api_error: overloaded", Wall: min(4*time.Minute, maxWall)}, nil
 			}
-			if limit := caps.TimeCap(c.k); sum.ErrorTime < limit || sum.ErrorTime > limit+time.Second || sum.ResendWait >= budget {
-				t.Errorf("want to stop once the turns reach the time cap %v, got %v lost and %v paused", limit, sum.ErrorTime, sum.ResendWait)
-			}
-		})
+			return session.Turn{SessionID: "s", Completed: true, Wall: min(3*time.Minute, maxWall)}, nil
+		},
+		Score:        func(int, protocol.Scope, int) (protocol.Result, error) { return protocol.Result{}, nil },
+		HookTime:     func() time.Duration { return 0 },
+		Sleep:        func(time.Time) {},
+		Pause:        func(time.Duration) {},
+		Check:        func() error { return nil },
+		Truncated:    r.truncated,
+		TimeLeft:     r.timeLeft,
+		TokLeft:      r.tokLeft,
+		WaitBudget:   r.waitBudget(),
+		FirstStage:   stage.FirstJSDoc,
+		FirstMessage: "request",
+		LastStage:    stage.FirstJSDoc,
+		Scope:        protocol.ScopeOf,
+		Log:          func(trial.Entry) error { return nil },
+	}
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: stage 1 passes, its time cost the completed turn only
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.Completed || sum.ErrorTime != 4*time.Minute || sum.PerStage[stage.FirstJSDoc].Time != 3*time.Minute {
+		t.Errorf("want stage 1 to pass after the errored turn of 4 minutes, got %+v", sum)
 	}
 }
 
