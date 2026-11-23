@@ -122,3 +122,15 @@ func TestStopped_shouldStopAtOrAfterTheStopTimeOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestPairOf_shouldReadThePairNumberOrMinusOne(t *testing.T) {
+	for rec, want := range map[string]int{
+		"runs/main/pair1001/attempt2/aaaaaaaaaaaa": 1001,
+		"runs/calibration/T":                       -1,
+		"r/pair99999999999999999999/attempt1/a":    -1,
+	} {
+		if got := pairOf(rec); got != want {
+			t.Errorf("pairOf(%q): want %d, got %d", rec, want, got)
+		}
+	}
+}
