@@ -381,3 +381,57 @@ func TestMeasure42Script_shouldStopBothTrialsOnceTheyUsedTheSevenDayWindow(t *te
 		t.Errorf("want the stop logged with the pooled use, got:\n%s", log)
 	}
 }
+
+// runStarts runs scripts/measure42-starts.py with args and returns its
+// output.
+func runStarts(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("python3", append([]string{"-I", "../../scripts/measure42-starts.py"}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("measure42-starts.py %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func TestMeasure42Starts_shouldCopyTheLastScoringOfAGivenStage(t *testing.T) {
+	// setup: two trials with scorings at stages 31 and 41; the last scoring
+	// of stage 31 is 31-002 (the start of a cut plan's run at stage 32,
+	// freeze-procedure.md 1)
+	skipUnlessScripts(t)
+	attempt := calibration(t)
+	for _, trial := range []string{"P", "Q"} {
+		for _, n := range []string{"001", "002"} {
+			writeFile(t, filepath.Join(attempt, trial, "scoring", "31-"+n, "subject", "src", "index.ts"), "// 31-"+n+"\n")
+		}
+	}
+	out := filepath.Join(t.TempDir(), "starts")
+
+	// execute
+	runStarts(t, "make", attempt, out, "31")
+
+	// assert
+	for _, s := range []string{"S1", "S2"} {
+		b, err := os.ReadFile(filepath.Join(out, s, "src", "index.ts"))
+		if err != nil || string(b) != "// 31-002\n" {
+			t.Errorf("%s: want the subject of 31-002, got %q, %v", s, b, err)
+		}
+	}
+	if got := strings.TrimSpace(runStarts(t, "check", attempt, "31")); got != "both trials have a usable start" {
+		t.Errorf("want both usable at stage 31, got %q", got)
+	}
+}
+
+func TestMeasure42Starts_shouldCopyTheLastScoringOfStage41ByDefault(t *testing.T) {
+	skipUnlessScripts(t)
+	attempt := calibration(t)
+	writeFile(t, filepath.Join(attempt, "P", "scoring", "31-001", "subject", "src", "index.ts"), "// 31\n")
+	out := filepath.Join(t.TempDir(), "starts")
+
+	runStarts(t, "make", attempt, out)
+
+	for _, s := range []string{"S1", "S2"} {
+		if b, err := os.ReadFile(filepath.Join(out, s, "src", "index.ts")); err != nil || string(b) != "export function parse() {}\n" {
+			t.Errorf("%s: want the subject of 41-003, got %q, %v", s, b, err)
+		}
+	}
+}
