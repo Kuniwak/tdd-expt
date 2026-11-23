@@ -154,7 +154,7 @@ kind_label <- function(kind) switch(kind, count = "log((T + 1) / (C + 1))", diff
 # The figures: the trial-level differences of every pair with the median
 # and interval, then, per stage-level metric, every pair at the time points
 # and every pair's course over the stages with the median of the stage.
-plot_compliance <- function(td, sd, pd, summary, file) {
+plot_compliance <- function(td, sd, pd, summary, file, points = milestones) {
   pdf(file, width = 11, height = 4.5)
   on.exit(dev.off())
   par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
@@ -170,7 +170,7 @@ plot_compliance <- function(td, sd, pd, summary, file) {
   for (m in names(stage_kinds)) {
     label <- kind_label(stage_kinds[[m]])
     p <- pd[pd$metric == m, ]
-    pts <- unique(c("last", paste0("M", milestones)))
+    pts <- unique(c("last", paste0("M", points)))
     pts <- pts[pts %in% p$point]
     if (length(pts) > 0 && any(!is.na(p$diff))) {
       x <- match(p$point, pts)

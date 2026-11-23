@@ -106,6 +106,7 @@ check(identical(v$measure, c("sd_centre", "top10")) && !v$exact[1] && all(v$p > 
       "variation without the model: two ratios with permutation p values")
 check(v$ratio[v$measure == "sd_centre"] > 1, "the wider T trials have the larger SD at the centre stage")
 check(centre_stage(43) == 20, "the stage nearest l_k = 0 is 20 for n = 43")
+check(centre_stage(34) == centre_stage(34, stage_plan(34)$center) && centre_stage(34, 2.5) == 12, "the centre stage follows the centre of l_k (G75)")
 vs <- variation_stats(sim, "tok", n = 12, with_model = TRUE)
 check(all(c("var_u0", "var_u1") %in% names(vs)) && vs[["var_u0"]] > 0, "the T trials' intercept variance is the larger")
 

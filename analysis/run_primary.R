@@ -7,7 +7,10 @@
 #   marks.tsv            the marks of every pair and their counts
 #
 # Usage: Rscript run_primary.R <cost.tsv> <out dir> [key=value ...]
-#   B_perm=2000 B_boot=1000 se=model|boot seed=1 n=43
+#   B_perm=2000 B_boot=1000 se=model|boot seed=1
+#   n=43 center=<centre of l_k> milestones=<k,k,...>   the stages after a cut
+#                        of 3.4 (stages 4..n; the centre and milestones of
+#                        that cut unless given; G35, G75)
 #   mde=<tsv with metric, param, mde>   the MDE of 3.5 for the sentences
 #   runs=<runs dir> hostmon=<hostmon-report TSV>   enable the sensitivity sets
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "primary.R"))
@@ -15,16 +18,18 @@ source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "exclude.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) stop("usage: run_primary.R <cost.tsv> <out dir> [key=value ...]")
-opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1", n = "43")
+opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1")
 for (a in args[-(1:2)]) { kv <- strsplit(a, "=", fixed = TRUE)[[1]]; opt[[kv[1]]] <- paste(kv[-1], collapse = "=") }
 out <- args[2]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 tsv <- read.delim(args[1], colClasses = c(pair = "character", trial = "character", type = "character", metric = "character"))
 mdes <- if (!is.null(opt$mde)) read.delim(opt$mde, colClasses = c(metric = "character", param = "character")) else NULL
-n <- as.integer(opt$n)
+plan <- plan_from_options(opt)
+n <- plan$n
 
 run <- function(data, suffix) {
-  tab <- primary_table(data, B_perm = as.integer(opt$B_perm), B_boot = as.integer(opt$B_boot), se = opt$se, seed = as.integer(opt$seed))
+  tab <- primary_table(data, B_perm = as.integer(opt$B_perm), B_boot = as.integer(opt$B_boot), se = opt$se, seed = as.integer(opt$seed),
+                       stages = plan$stages, center = plan$center, milestones = plan$milestones)
   write.table(tab, file.path(out, paste0("primary", suffix, ".tsv")), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
   writeLines(statements(tab, mdes, n), file.path(out, paste0("primary", suffix, ".txt")))
 }

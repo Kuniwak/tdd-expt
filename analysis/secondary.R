@@ -266,8 +266,15 @@ model_rows <- function(analysis, tab, extra = "") {
 # tok_nocw and tok_nocr, the truncation sensitivity analysis (with caps)
 # and the time with the person's time (human: a named list "<h>" = caps).
 # p values are those of 2.3, unadjusted.
-secondary_models <- function(tsv, n = last_stage, caps = NULL, human = list(), B_perm = 2000, B_boot = 1000, se = "model", seed = 1) {
-  run <- function(data, metric, stages = first_stage:n) primary_metric(data, metric, B_perm = B_perm, B_boot = B_boot, se = se, seed = seed, stages = stages)
+# plan is the stage plan (stages.R): its centre for stages first_stage..n,
+# the mean of log k over 2..n for the model on stages 2..n, its milestones
+# for both (G75).
+secondary_models <- function(tsv, n = last_stage, caps = NULL, human = list(), B_perm = 2000, B_boot = 1000, se = "model", seed = 1,
+                             plan = stage_plan(n, strict = FALSE)) {
+  run <- function(data, metric, stages = first_stage:n) {
+    center <- if (identical(stages, plan$stages)) plan$center else mean(log(stages))
+    primary_metric(data, metric, B_perm = B_perm, B_boot = B_boot, se = se, seed = seed, stages = stages, center = center, milestones = plan$milestones)
+  }
   out <- list()
   for (m in c("tok", "time")) out[[length(out) + 1]] <- model_rows("stages 2..n", run(tsv, m, 2:n))
   for (m in intersect(c("tok_nocw", "tok_nocr"), unique(tsv$metric))) out[[length(out) + 1]] <- model_rows(m, run(tsv, m))
@@ -307,18 +314,19 @@ group_variances <- function(d) {
   c(u0 = NA_real_, u1 = NA_real_)
 }
 
-# The stage whose l_k is nearest 0 among first_stage..n (20 for n = 43).
-centre_stage <- function(n = last_stage) {
+# The stage whose l_k is nearest 0 among first_stage..n (20 for n = 43),
+# l_k being centred on center.
+centre_stage <- function(n = last_stage, center = mean(log(first_stage:n))) {
   k <- first_stage:n
-  k[which.min(abs(log(k) - mean(log(k))))]
+  k[which.min(abs(log(k) - center))]
 }
 
 # The log ratios T / C of the variation measures of 2.6: the variances of
 # u0 and u1 (with_model), the between-trial SD of log c(k*) at the centre
 # stage, and the 90th percentile of the final cumulative cost.
-variation_stats <- function(tsv, metric, n = last_stage, with_model = TRUE) {
-  d <- primary_data(tsv, metric, first_stage:n)
-  k <- centre_stage(n)
+variation_stats <- function(tsv, metric, n = last_stage, with_model = TRUE, plan = stage_plan(n, strict = FALSE)) {
+  d <- primary_data(tsv, metric, plan$stages, plan$center, plan$milestones)
+  k <- centre_stage(n, plan$center)
   tf <- trial_frame(tsv, n)
   final <- tf[[paste0("final_", metric)]]
   out <- c(
@@ -341,9 +349,9 @@ flip_pairs <- function(tsv, flip) {
 # value of its log (2.3's relabelling within pairs; the log ratio itself is
 # the statistic, not studentized; G72). A statistic that cannot be computed
 # counts against the hypothesis.
-variation_table <- function(tsv, metric, n = last_stage, B_perm = 2000, with_model = TRUE, seed = 1) {
+variation_table <- function(tsv, metric, n = last_stage, B_perm = 2000, with_model = TRUE, seed = 1, plan = stage_plan(n, strict = FALSE)) {
   set.seed(seed)
-  obs <- variation_stats(tsv, metric, n, with_model)
+  obs <- variation_stats(tsv, metric, n, with_model, plan)
   pairs <- unique(tsv$pair)
   b <- numeric(length(obs))
   count <- function(z) { z[is.na(z)] <- Inf; as.numeric(abs(z) >= abs(obs)) }
@@ -351,15 +359,15 @@ variation_table <- function(tsv, metric, n = last_stage, B_perm = 2000, with_mod
   if (exact) {
     for (m in 0:(2^length(pairs) - 1)) {
       flip <- pairs[bitwAnd(m, bitwShiftL(1L, seq_along(pairs) - 1L)) != 0]
-      b <- b + count(variation_stats(flip_pairs(tsv, flip), metric, n, with_model))
+      b <- b + count(variation_stats(flip_pairs(tsv, flip), metric, n, with_model, plan))
     }
     p <- b / 2^length(pairs)
   } else {
-    for (i in seq_len(B_perm)) b <- b + count(variation_stats(flip_pairs(tsv, pairs[runif(length(pairs)) < 0.5]), metric, n, with_model))
+    for (i in seq_len(B_perm)) b <- b + count(variation_stats(flip_pairs(tsv, pairs[runif(length(pairs)) < 0.5]), metric, n, with_model, plan))
     p <- (b + 1) / (B_perm + 1)
   }
   data.frame(metric = metric, measure = names(obs), ratio = exp(unname(obs)), p = p, exact = exact,
-             centre_stage = centre_stage(n), stringsAsFactors = FALSE)
+             centre_stage = centre_stage(n, plan$center), stringsAsFactors = FALSE)
 }
 
 # ---- figures ----

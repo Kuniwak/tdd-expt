@@ -3,14 +3,24 @@
 # pooled without group terms, then the MDE of gamma and delta for |P| pairs.
 # The pilot's stage 5 is a temporary milestone (formal-plan.md 3.3).
 #
-# Usage: Rscript run_mde.R <pilot cost.tsv> <calibration cost.tsv> <|P|> [reps]
+# Usage: Rscript run_mde.R <pilot cost.tsv> <calibration cost.tsv> <|P|> [reps] [key=value ...]
+#   n=43 center=<centre of l_k> milestones=<k,k,...>   the simulated stages
+#   4..n after a cut of 3.4 (the centre and milestones of that cut unless
+#   given; G35, G75). The variance components come from every stage of the
+#   pilot and the calibration, as without a cut.
+#   seed=1   the simulations use seed + r for replicate r
 # It prints no group estimate: the group column is set to 0 before fitting.
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "mde.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3) stop("usage: run_mde.R <pilot cost.tsv> <calibration cost.tsv> <|P|> [reps]")
 n_pairs <- as.integer(args[3])
-reps <- if (length(args) >= 4) as.integer(args[4]) else 200
+rest <- args[-(1:3)]
+kv <- grepl("=", rest, fixed = TRUE)
+reps <- if (any(!kv)) as.integer(rest[!kv][1]) else 200
+opt <- list(seed = "1")
+for (a in rest[kv]) { x <- strsplit(a, "=", fixed = TRUE)[[1]]; opt[[x[1]]] <- paste(x[-1], collapse = "=") }
+plan <- plan_from_options(opt)
 
 # Rows of one metric for the pooled fit; source names the pairs apart.
 pooled_rows <- function(path, metric, source, temporary_milestone) {
@@ -28,6 +38,7 @@ for (metric in c("tok", "time")) {
   cat(sprintf("%s: rows %d, sv %.3f, su0 %.3f, su1 %.3f, rho %.2f, se %.3f, phi %.2f, components %s\n",
               metric, nrow(d), vc$sv, vc$su0, vc$su1, vc$rho, vc$se, vc$phi, paste(names(vc$flags)[vc$flags == 1], collapse = " ")))
   for (which in c("group", "group_l")) {
-    cat(sprintf("  MDE of %s with %d pairs: %.2f\n", which, n_pairs, mde(vc, n_pairs, which, reps = reps)))
+    cat(sprintf("  MDE of %s with %d pairs over stages %d..%d: %.2f\n", which, n_pairs, first_stage, plan$n,
+                mde(vc, n_pairs, which, reps = reps, plan = plan, seed = as.integer(opt$seed))))
   }
 }

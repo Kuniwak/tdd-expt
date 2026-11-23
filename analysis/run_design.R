@@ -7,26 +7,27 @@
 #                        its limits (G9 as DR-107 revised it, G8 as DR-108)
 #   design-prediction.tsv  the coefficients of 2.8 (unless <cost.tsv> is "-")
 #
-# Usage: Rscript run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B]
+# Usage: Rscript run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B] [milestones]
 # n is the last stage (43 unless stages were cut, 3.4); B the bootstrap
-# replicates (B_boot of assumption G24). The milestones are those of 1.2;
-# change `milestones` in design.R when stages are cut.
+# replicates (B_boot of assumption G24); milestones "k,k,..." (those of
+# the cut with this n unless given; stages.R, G75).
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "design.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3) stop("usage: run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B]")
 n <- if (length(args) >= 4) as.integer(args[4]) else 43
 B <- if (length(args) >= 5) as.integer(args[5]) else 1000
+plan <- stage_plan(n, milestones = if (length(args) >= 6) as.numeric(strsplit(args[6], ",", fixed = TRUE)[[1]]) else NULL)
 out <- args[3]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 
 design <- read_design(args[1])
 sd <- stage_diffs(design)
-pd <- point_diffs(sd, milestones[milestones <= n])
+pd <- point_diffs(sd, plan$milestones)
 summary <- design_summary(pd, B = B)
 write.table(sd, file.path(out, "design-pairs.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
 write.table(summary, file.path(out, "design-summary.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
-plot_design(sd, pd, summary, file.path(out, "design.pdf"))
+plot_design(sd, pd, summary, file.path(out, "design.pdf"), points = plan$milestones)
 plot_f5(design, file.path(out, "f5.pdf"))
 write.table(f5_limit_hits(design), file.path(out, "f5-limits.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
 if (args[2] != "-") {

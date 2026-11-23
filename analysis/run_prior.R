@@ -7,7 +7,7 @@
 #   codes-<scheme>.tsv  per coding directory: items per group, time point and category
 #   codes-<scheme>-pairs.tsv  the T and C categories of each pair at a stage
 #
-# Usage: Rscript run_prior.R <runs dir> <cost.tsv | -> <out dir> <groups | pooled> [B] [coding dir]...
+# Usage: Rscript run_prior.R <runs dir> <cost.tsv | -> <out dir> <groups | pooled> [B] [coding dir]... [milestones=k,k,...]
 # "pooled" drops the group labels (the pilot, G56): no pair differences,
 # every table and figure pools both groups. B is the bootstrap replicates
 # (B_boot of assumption G24). A coding directory is one of harness/cmd/style,
@@ -20,6 +20,11 @@ out <- args[3]
 pooled <- args[4] == "pooled"
 B <- if (length(args) >= 5) as.integer(args[5]) else 1000
 codings <- if (length(args) >= 6) args[6:length(args)] else character()
+# milestones=k,k,... among the trailing arguments: the milestones after a
+# cut of 3.4 (stages.R, G75); the time points of every table below.
+opts <- grepl("^milestones=", codings)
+if (any(opts)) milestones <- as.numeric(strsplit(sub("^milestones=", "", codings[opts][1]), ",", fixed = TRUE)[[1]])
+codings <- codings[!opts]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 write_tsv <- function(d, name) write.table(d, file.path(out, name), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
 

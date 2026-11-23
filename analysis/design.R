@@ -185,14 +185,14 @@ design_summary <- function(pd, B = 1000, seed = 1, kinds = all_kinds) {
 # The figures of 3.7, one page per metric: every pair's difference at each
 # time point with the median and interval, and every pair's course over the
 # stages with the median of the stage.
-plot_design <- function(sd, pd, summary, file, kinds = all_kinds) {
+plot_design <- function(sd, pd, summary, file, kinds = all_kinds, points = milestones) {
   pdf(file, width = 11, height = 4.5)
   on.exit(dev.off())
   for (m in intersect(names(kinds), unique(sd$metric))) {
     par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
     label <- switch(kinds[[m]], ratio = "log(T / C)", count = "log((T + 1) / (C + 1))", diff = "T - C")
     p <- pd[pd$metric == m, ]
-    pts <- unique(c("last", paste0("M", milestones)))
+    pts <- unique(c("last", paste0("M", points)))
     pts <- pts[pts %in% p$point]
     if (length(pts) > 0 && any(!is.na(p$diff))) {
       x <- match(p$point, pts)

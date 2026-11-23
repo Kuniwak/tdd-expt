@@ -21,13 +21,16 @@ variance_components <- function(d) {
 }
 
 # Power for an effect on gamma or delta.
-power_at <- function(vc, n_pairs, effect, which = c("group", "group_l"), reps = 200, alpha = 0.0125, stages = first_stage:last_stage, seed = 1) {
+# plan is the stage plan (stages.R): the simulated stages, the centre of
+# l_k and the milestones (G75).
+power_at <- function(vc, n_pairs, effect, which = c("group", "group_l"), reps = 200, alpha = 0.0125, plan = stage_plan(), seed = 1) {
   which <- match.arg(which)
   beta <- c(intercept = 0, l = vc$beta[["l"]], group = 0, group_l = 0, type_b = 0, type_c = 0, milestone = if ("milestone" %in% names(vc$beta)) vc$beta[["milestone"]] else 0)
   beta[[which]] <- effect
   hits <- 0
   for (r in seq_len(reps)) {
-    d <- simulate_data(n_pairs, beta, vc$sv, vc$su0, vc$su1, vc$rho, vc$se, vc$phi, stages = stages, seed = seed + r)
+    d <- simulate_data(n_pairs, beta, vc$sv, vc$su0, vc$su1, vc$rho, vc$se, vc$phi, stages = plan$stages,
+                       center = plan$center, milestones = plan$milestones, seed = seed + r)
     f <- fit_simplified(d)
     if (!is.null(f) && is.finite(f$se[[which]]) && abs(f$beta[[which]] / f$se[[which]]) >= qnorm(1 - alpha / 2)) hits <- hits + 1
   }

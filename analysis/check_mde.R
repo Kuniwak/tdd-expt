@@ -20,5 +20,15 @@ m5 <- identical(unname(design(d5)$X[, "milestone"]), c(0, 1))
 m6 <- identical(unname(design(d5[, names(d5) != "milestone"])$X[, "milestone"]), c(0, 0))
 cat(sprintf("  milestone column: given %s, derived %s\n", m5, m6))
 ok <- ok && m5 && m6
+# After a cut of 3.4 the simulation runs over stages 4..n with the cut's
+# centre and milestones (G75).
+p29 <- stage_plan(29)
+d29 <- simulate_data(2, c(intercept = 0, l = 0.8, group = 0, group_l = 0, type_b = 0, type_c = 0, milestone = 0.5), 0.3, 0.4, 0.2, 0.3, 0.5, 0.4,
+                     stages = p29$stages, center = p29$center, milestones = p29$milestones, seed = 4)
+c29 <- max(d29$stage) == 29 && all(d29$center == p29$center) && identical(d29$milestone == 1, d29$stage %in% c(19, 28, 29)) &&
+  isTRUE(all.equal(unname(design(d29)$X[, "l"]), log(d29$stage) - mean(log(4:29))))
+pw29 <- power_at(vc, 10, 1.5, "group", reps = 5, plan = p29)
+cat(sprintf("  cut to n = 29: simulated stages, centre and milestones %s; power at gamma 1.5 %.2f\n", c29, pw29))
+ok <- ok && c29 && pw29 >= 0 && pw29 <= 1
 if (!ok) { cat("FAIL\n"); quit(status = 1) }
 cat("all checks passed\n")

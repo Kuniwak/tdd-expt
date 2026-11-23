@@ -19,8 +19,9 @@ practical_band <- function(param, n = last_stage) {
 # value (2.3) for gamma and
 # delta. The interval comes from the bootstrap of the statistics when se =
 # "boot", otherwise from B_boot replicates of its own (4.1).
-primary_metric <- function(tsv, metric, B_perm = 2000, B_boot = 1000, se = "model", seed = 1, stages = first_stage:last_stage) {
-  d <- primary_data(tsv, metric, stages)
+primary_metric <- function(tsv, metric, B_perm = 2000, B_boot = 1000, se = "model", seed = 1, stages = first_stage:last_stage,
+                           center = mean(log(stages)), milestones = get("milestones", envir = globalenv())) {
+  d <- primary_data(tsv, metric, stages, center, milestones)
   pt <- permutation_test(d, B_perm = B_perm, se = se, B_boot = B_boot, seed = seed)
   boot <- pt$observed$boot
   if (is.null(boot) && !anyNA(pt$observed$est[c("group", "group_l")])) { set.seed(seed + 1); boot <- bootstrap(d, B_boot) }

@@ -44,5 +44,39 @@ txt <- statements(tab, data.frame(metric = "time", param = "gamma", mde = 0.4))
 check(length(txt) == 4 && grepl("MDE は 0.400", txt[3]), "a sentence per hypothesis, with the MDE where given")
 cat(txt, sep = "\n")
 
+# ---- stages cut by 3.4 (G35, G75): n, the centre of l_k and the milestones ----
+p43 <- stage_plan(43); p34 <- stage_plan(34); p29 <- stage_plan(29)
+check(identical(p43$milestones, c(19, 28, 32, 41, 42, 43)) && identical(p34$milestones, c(19, 28, 32, 33, 34)) && identical(p29$milestones, c(19, 28, 29)),
+      "the milestones of each cut of 3.4")
+check(abs(p43$center - log_stage_mean) < 1e-12 && abs(p34$center - mean(log(4:34))) < 1e-12 && identical(p29$stages, 4:29), "the centre and the stages follow n")
+check(inherits(tryCatch(stage_plan(30), error = function(e) e), "error") && identical(stage_plan(30, milestones = c(19, 30))$milestones, c(19, 30)),
+      "another n needs its milestones")
+check(stage_plan(34, center = 2.5)$center == 2.5, "the centre can be given")
+cut_tsv <- function(gamma, delta, metric, seed) {
+  beta <- c(intercept = 0, l = 0.8, group = gamma, group_l = delta, type_b = 0.1, type_c = 0.2, milestone = 0.5)
+  d <- simulate_data(10, beta, sv = 0.3, su0 = 0.4, su1 = 0.2, rho = 0.3, se = 0.5, phi = 0.4, stages = 1:34,
+                     center = p34$center, milestones = p34$milestones, seed = seed)
+  data.frame(pair = d$pair, trial = d$trial, group = d$group, type = d$type, stage = d$stage, metric = metric, cost = exp(d$y), cens = d$cens)
+}
+ctsv <- rbind(cut_tsv(-1.0, -0.5, "tok", 21), cut_tsv(0, 0, "time", 22))
+pd34 <- primary_data(ctsv, "tok", p34$stages, p34$center, p34$milestones)
+check(min(pd34$stage) == 4 && max(pd34$stage) == 34 && all(pd34$center == p34$center) && identical(pd34$milestone == 1, pd34$stage %in% c(19, 28, 32, 33, 34)),
+      "primary data of a cut: stages 4..n, its centre and milestones")
+ctab <- primary_table(ctsv, B_perm = 19, B_boot = 10, stages = p34$stages, center = p34$center, milestones = p34$milestones)
+cg <- ctab[ctab$metric == "tok" & ctab$param == "gamma", ]
+check(nrow(ctab) == 4 && cg$estimate < -0.5 && cg$lo < cg$estimate, "the chain runs on a cut")
+# run_primary.R takes n, centre and milestones (run on the synthetic data)
+dir <- tempfile(); dir.create(dir)
+write.table(ctsv, file.path(dir, "cost.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
+status <- system2("Rscript", c(file.path(model_dir, "run_primary.R"), file.path(dir, "cost.tsv"), file.path(dir, "out"), "B_perm=19", "B_boot=10", "n=34"),
+                  stdout = FALSE, stderr = FALSE)
+rp <- if (status == 0) read.delim(file.path(dir, "out", "primary.tsv")) else NULL
+check(!is.null(rp) && isTRUE(all.equal(rp$estimate, ctab$estimate)),
+      "run_primary.R with n=34 gives the same estimates")
+status2 <- system2("Rscript", c(file.path(model_dir, "run_primary.R"), file.path(dir, "cost.tsv"), file.path(dir, "out2"), "B_perm=19", "B_boot=10", "n=34", "center=2.5", "milestones=19,28"),
+                   stdout = FALSE, stderr = FALSE)
+rp2 <- if (status2 == 0) read.delim(file.path(dir, "out2", "primary.tsv")) else NULL
+check(!is.null(rp2) && !isTRUE(all.equal(rp2$estimate, rp$estimate)), "run_primary.R passes the centre and the milestones on")
+
 if (length(failures) > 0) quit(status = 1)
 cat("all checks passed\n")

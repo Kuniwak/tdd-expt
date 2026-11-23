@@ -17,6 +17,8 @@
 #
 # Usage: Rscript run_secondary.R <cost.tsv> <out dir> [key=value ...]
 #   n=43 B_perm=2000 B_boot=1000 se=model seed=1
+#   center=<centre of l_k> milestones=<k,k,...>   after a cut of 3.4 (the
+#                               centre and milestones of that cut unless given; G75)
 #   caps=<TSV of cmd/caps -caps caps.json -table>        truncation sensitivity
 #   human=<h>:<TSV of cmd/caps -human-minutes h -table>,...  the person's time
 #   models=1 variation=1   0 skips the model fits (they take the longest)
@@ -24,12 +26,13 @@ source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "secondary.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) stop("usage: run_secondary.R <cost.tsv> <out dir> [key=value ...]")
-opt <- list(n = "43", B_perm = "2000", B_boot = "1000", se = "model", seed = "1", models = "1", variation = "1")
+opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1", models = "1", variation = "1")
 for (a in args[-(1:2)]) { kv <- strsplit(a, "=", fixed = TRUE)[[1]]; opt[[kv[1]]] <- paste(kv[-1], collapse = "=") }
 out <- args[2]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 write_tsv <- function(d, name) write.table(d, file.path(out, name), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
-n <- as.integer(opt$n); B_perm <- as.integer(opt$B_perm); B_boot <- as.integer(opt$B_boot); seed <- as.integer(opt$seed)
+plan <- plan_from_options(opt)
+n <- plan$n; B_perm <- as.integer(opt$B_perm); B_boot <- as.integer(opt$B_boot); seed <- as.integer(opt$seed)
 
 tsv <- read.delim(args[1], colClasses = c(pair = "character", trial = "character", type = "character", metric = "character"))
 tsv <- tsv[tsv$stage <= n, ]
@@ -44,11 +47,11 @@ write_tsv(reached_table(tf), "secondary-reached.tsv")
 plot_trials(tp, ts, file.path(out, "secondary-trials.pdf"))
 
 sd <- stage_diffs(stage_frame(tsv), stage_kinds)
-pd <- point_diffs(sd, milestones[milestones <= n])
+pd <- point_diffs(sd, plan$milestones)
 ss <- design_summary(pd, B = B_boot, seed = seed, kinds = stage_kinds)
 write_tsv(sd, "secondary-stage-pairs.tsv")
 write_tsv(ss, "secondary-stages.tsv")
-plot_design(sd, pd, ss, file.path(out, "secondary-stages.pdf"), kinds = stage_kinds)
+plot_design(sd, pd, ss, file.path(out, "secondary-stages.pdf"), kinds = stage_kinds, points = plan$milestones)
 
 read_caps <- function(path) read.delim(path)
 if (opt$models == "1") {
@@ -58,9 +61,9 @@ if (opt$models == "1") {
     hp <- strsplit(x, ":", fixed = TRUE)[[1]]
     human[[hp[1]]] <- read_caps(paste(hp[-1], collapse = ":"))
   }
-  write_tsv(secondary_models(tsv, n, caps, human, B_perm = B_perm, B_boot = B_boot, se = opt$se, seed = seed), "secondary-models.tsv")
+  write_tsv(secondary_models(tsv, n, caps, human, B_perm = B_perm, B_boot = B_boot, se = opt$se, seed = seed, plan = plan), "secondary-models.tsv")
 }
 if (opt$variation == "1") {
-  write_tsv(do.call(rbind, lapply(c("tok", "time"), function(m) variation_table(tsv, m, n, B_perm = B_perm, seed = seed))), "secondary-variation.tsv")
+  write_tsv(do.call(rbind, lapply(c("tok", "time"), function(m) variation_table(tsv, m, n, B_perm = B_perm, seed = seed, plan = plan))), "secondary-variation.tsv")
 }
 cat("The residual defect rate is compressed by the pass criterion; its difference is understated and is not a claim about quality (formal-plan.md 2.6).\n")
