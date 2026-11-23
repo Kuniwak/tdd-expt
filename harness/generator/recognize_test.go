@@ -7,6 +7,7 @@ import (
 
 	"github.com/Kuniwak/tdd-expt/harness/generator"
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
 func TestRecognize_shouldRecoverUseOfGeneratedInputs(t *testing.T) {
@@ -56,6 +57,12 @@ func TestRecognize(t *testing.T) {
 		"empty":                      {input: "", ok: false},
 		"leading zero":               {input: "01", ok: false},
 		"unknown alone":              {input: "?", ok: true, use: []requirement.Element{28}},
+		// Long "/" unions whose first operands could also read as one module
+		// path: the trees that split "module:a/a/a" into operands are not in
+		// the language, and must not crowd out the tree that is.
+		"module path then slash operands": {input: "module:a/a/a?/a/a", ok: true, use: []requirement.Element{1, 15, 21, 31}},
+		"generated long slash union 1":    {input: "module:f3FX7pq2/iQZtaS7Q/x0MYP!/event:event/event:y15aeijm", ok: true, use: []requirement.Element{15, 17, 22, 31}},
+		"generated long slash union 2":    {input: "?/module:event/N.event:Gc/external:nNlREi/module:HkC3/kZ8t6k/v8", ok: true, use: []requirement.Element{2, 15, 16, 17, 28, 31}},
 	}
 
 	for name, tc := range testCases {
@@ -69,4 +76,82 @@ func TestRecognize(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRecognize_shouldRecoverLongUnionsWithModulePaths(t *testing.T) {
+	// Completeness where the search has the most readings to sort out: "|" and
+	// "/" unions of many operands, with module paths whose "/" could also
+	// separate operands, nested unions that print alike, and modifiers that
+	// close a module path before the next "/".
+	rng := rand.New(rand.NewPCG(13, 17))
+	for i := 0; i < 1000; i++ {
+		k := generator.FunctionNameStage + rng.IntN(stage.Mode-generator.FunctionNameStage+1)
+		tree := longUnion(rng, k, 1)
+		if !generator.InLanguage(tree) {
+			t.Fatalf("setup: %q is not in the language", tree.Print(generator.Compact))
+		}
+		for _, s := range []generator.Style{generator.Compact, generator.Spaced} {
+			x := tree.Print(s)
+
+			// execute
+			use, ok := generator.Recognize(x)
+
+			// assert
+			if !ok || !slices.Equal(use, tree.Use()) {
+				t.Fatalf("%q: want %v, got %v %v", x, tree.Use(), use, ok)
+			}
+		}
+	}
+}
+
+// longUnion builds a "|" or "/" union of 2 to 9 operands at stage k. An
+// operand is a module path (bare, or closed by a modifier or a member), a
+// generated tree, or, up to nesting levels deep, another long union. A
+// non-last "/" operand that the language forbids there is parenthesized.
+func longUnion(rng *rand.Rand, k, nesting int) *generator.Node {
+	kind := generator.SlashUnion
+	if rng.IntN(3) == 0 {
+		kind = generator.Union
+	}
+	m := 2 + rng.IntN(8)
+	u := n(kind, "")
+	for j := 0; j < m; j++ {
+		var op *generator.Node
+		switch c := rng.IntN(6); {
+		case c == 0 && nesting > 0:
+			op = longUnion(rng, k, nesting-1)
+		case c <= 2:
+			op = modulePath(rng)
+			switch rng.IntN(5) {
+			case 0:
+				op = n(generator.PostfixNonNull, "", op)
+			case 1:
+				op = n(generator.PostfixNullable, "", op)
+			case 2:
+				op = n(generator.InnerMember, "", op, name("a"))
+			case 3:
+				op = n(generator.ArrayPostfix, "", op)
+			}
+		default:
+			op = generator.Generate(rng, k, 1+rng.IntN(4), 1+rng.IntN(3))
+		}
+		u.Children = append(u.Children, op)
+	}
+	if kind == generator.SlashUnion {
+		for j, op := range u.Children[:m-1] {
+			if !generator.InLanguage(n(generator.SlashUnion, "", op, name("a"))) {
+				u.Children[j] = n(generator.Paren, "", op)
+			}
+		}
+	}
+	return u
+}
+
+func modulePath(rng *rand.Rand) *generator.Node {
+	segs := []string{"a", "b", "module", "event", "c1"}
+	path := segs[rng.IntN(len(segs))]
+	for range rng.IntN(3) {
+		path += "/" + segs[rng.IntN(len(segs))]
+	}
+	return n(generator.Module, path)
 }

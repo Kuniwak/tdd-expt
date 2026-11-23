@@ -15,13 +15,17 @@ import (
 // that the subject's tests pass to parse (formal-plan.md 3.7, F5).
 //
 // Every tree it returns is checked by printing, so it never recognizes a
-// string outside the language. It may miss a string in the language (it
-// keeps at most maxParses trees per span); a missed string is treated as
-// outside the generator's range, so Req_k gives reject or none for it.
+// string outside the language. It does not miss a string in the language
+// either: the search keeps, for every span and role, one tree per reading
+// (see reading), and drops no reading, so every use set of a tree in the
+// language that prints to x is found (unions are built from two operands,
+// see kind). The search has no bound on the trees it keeps; their number per
+// span is bounded by the readings, and the time grows about as the cube of
+// the number of separators in the longest list or union.
 func Recognize(x string) ([]requirement.Element, bool) {
 	var uses [][]requirement.Element
 	for _, s := range []Style{Compact, Spaced} {
-		p := &recognizer{x: x, style: s, memo: map[span][]*Node{}}
+		p := newRecognizer(x, s)
 		for _, t := range p.parse(typeRole, 0, len(x)) {
 			if InLanguage(t) && textsOK(t) && t.Print(s) == x {
 				uses = append(uses, t.Use())
@@ -56,35 +60,145 @@ func subset(a, b []requirement.Element) bool {
 	return true
 }
 
-// maxParses bounds the trees kept per span and role.
-const maxParses = 16
-
+// span names the trees of role r for x[i:j]; with atom, only those whose
+// kind is not a union.
 type span struct {
 	r    role
 	i, j int
+	atom bool
+}
+
+// reading is what the language checks of the ancestors of a tree can tell
+// about it: its kind, the elements it uses, and the facts wellFormed asks of
+// an operand. Two trees of a span and role with the same reading are
+// interchangeable in any parent, so the search keeps only the first. Their
+// number per span is bounded by the kinds and use sets, which is what bounds
+// the search without dropping a tree of the language.
+//
+// The checks on the compact string (endsWithModulePath in wellFormed, "*/" in
+// InLanguage) need no field: every tree the search builds for a span prints
+// to that span in the recognizer's style, and the compact string is a
+// function of it (the spaced style only adds the spaces of ", ", ": ", " | ",
+// and " => ", whose other characters no quoted text contains).
+type reading struct {
+	kind                Kind
+	use                 uint64
+	leftOpen, rightOpen bool
+	unknownInside       bool // innermost(n).Kind == Unknown
 }
 
 type recognizer struct {
 	x     string
 	style Style
 	memo  map[span][]*Node
+	lists map[listKey][]*listEntry
+	uses  map[*Node]uint64
+	// spans holds the span of each tree kept in memo, and known whether a
+	// tree fills a role, so that wellFormed asks of an operand only once.
+	spans map[*Node]span
+	known map[nodeRole]bool
+	check checker
 }
 
+type nodeRole struct {
+	n *Node
+	r role
+}
+
+func newRecognizer(x string, s Style) *recognizer {
+	p := &recognizer{x: x, style: s, memo: map[span][]*Node{}, lists: map[listKey][]*listEntry{},
+		uses: map[*Node]uint64{}, spans: map[*Node]span{}, known: map[nodeRole]bool{}}
+	p.check = checker{in: p.inRole, modulePathEnd: p.modulePathEnd}
+	return p
+}
+
+func (p *recognizer) inRole(n *Node, r role) bool {
+	key := nodeRole{n, r}
+	if v, ok := p.known[key]; ok {
+		return v
+	}
+	v := slices.Contains(kindsOf[r], n.Kind) && p.check.wellFormed(n, r)
+	p.known[key] = v
+	return v
+}
+
+// modulePathEnd reads the end of the span of a tree kept in memo, which has
+// the same end as its compact string (see reading).
+func (p *recognizer) modulePathEnd(n *Node) bool {
+	if sp, ok := p.spans[n]; ok {
+		return endsWithModulePath(p.x[sp.i:sp.j])
+	}
+	return compactEndsWithModulePath(n)
+}
+
+// use returns use(n) as a bit set, cached for the trees the search shares.
+func (p *recognizer) use(n *Node) uint64 {
+	if u, ok := p.uses[n]; ok {
+		return u
+	}
+	u := uint64(1) << element[n.Kind]
+	if n.Kind == Quoted && strings.ContainsRune(n.Text, '\\') {
+		u |= 1 << escapeElement
+	}
+	for _, c := range n.Children {
+		u |= p.use(c)
+	}
+	p.uses[n] = u
+	return u
+}
+
+func (p *recognizer) reading(n *Node) reading {
+	return reading{
+		kind:          n.Kind,
+		use:           p.use(n),
+		leftOpen:      leftOpen(n),
+		rightOpen:     rightOpen(n),
+		unknownInside: innermost(n).Kind == Unknown,
+	}
+}
+
+// parse returns one well-formed tree of role r for x[i:j] per reading.
+//
+// Every production parses only spans shorter than its own, so a call on a
+// span already being parsed never happens.
 func (p *recognizer) parse(r role, i, j int) []*Node {
-	key := span{r, i, j}
+	return p.trees(span{r, i, j, false})
+}
+
+// atoms returns one well-formed tree of a kind other than a union for x[i:j]
+// per reading: the first operands of a union (see kind).
+func (p *recognizer) atoms(i, j int) []*Node {
+	return p.trees(span{typeRole, i, j, true})
+}
+
+func (p *recognizer) trees(key span) []*Node {
 	if v, ok := p.memo[key]; ok {
 		return v
 	}
-	p.memo[key] = nil // a left-recursive call on the same span finds nothing
+	p.memo[key] = nil
 	var out []*Node
-	add := func(n *Node) {
-		if len(out) < maxParses && wellFormed(n, r) {
+	seen := map[reading]bool{}
+	keep := func(n *Node) {
+		if rd := p.reading(n); !seen[rd] {
+			seen[rd] = true
 			out = append(out, n)
 		}
 	}
-	for _, k := range kindsOf[r] {
-		for _, n := range p.kind(k, r, i, j) {
-			add(n)
+	if !key.atom && key.r == typeRole {
+		for _, n := range p.atoms(key.i, key.j) {
+			keep(n)
+		}
+	}
+	for _, k := range kindsOf[key.r] {
+		if key.r == typeRole && key.atom == (k == Union || k == SlashUnion) {
+			continue
+		}
+		for _, n := range p.kind(k, key.r, key.i, key.j) {
+			if p.check.wellFormed(n, key.r) {
+				p.spans[n] = key
+				p.known[nodeRole{n, key.r}] = true
+				keep(n)
+			}
 		}
 	}
 	p.memo[key] = out
@@ -106,31 +220,78 @@ func (p *recognizer) has(i int, tok string) bool {
 	return i >= 0 && i+len(tok) <= len(p.x) && p.x[i:i+len(tok)] == tok
 }
 
-// list parses x[i:j] as at least min elements of role r separated by sep.
-func (p *recognizer) list(r role, i, j int, sep string, min int) [][]*Node {
+// list parses x[i:j] as at least least (0 or 1) elements of role r
+// separated by sep. The parents of a list check nothing of its elements but
+// their role and the elements they use, so list returns one list per use set.
+func (p *recognizer) list(r role, i, j int, sep string, least int) [][]*Node {
 	var out [][]*Node
-	if min == 0 && i == j {
+	if least == 0 && i == j {
 		out = append(out, nil)
 	}
-	var rec func(i int, acc []*Node)
-	rec = func(i int, acc []*Node) {
-		if len(out) >= maxParses {
-			return
-		}
-		for _, t := range p.parse(r, i, j) {
-			if len(acc)+1 >= max(min, 1) {
-				out = append(out, append(slices.Clone(acc), t))
-			}
-		}
-		for _, m := range p.occurrences(sep, i, j) {
-			for _, t := range p.parse(r, i, m) {
-				rec(m+len(sep), append(slices.Clone(acc), t))
-			}
-		}
-	}
 	if i < j {
-		rec(i, nil)
+		for _, e := range p.rest(listKey{r, i, j, sep}) {
+			out = append(out, e.nodes())
+		}
 	}
+	return out
+}
+
+// listKey names the lists of one or more elements of role r in x[a:j]
+// separated by sep.
+type listKey struct {
+	r    role
+	a, j int
+	sep  string
+}
+
+// listEntry is a list of elements, kept as its first element and the rest.
+type listEntry struct {
+	head *Node
+	tail *listEntry
+	use  uint64
+}
+
+func (e *listEntry) nodes() []*Node {
+	var out []*Node
+	for ; e != nil; e = e.tail {
+		out = append(out, e.head)
+	}
+	return out
+}
+
+// rest returns one list per use set of the lists of key: dynamic
+// programming over the start of the list, shared by every list ending at j.
+func (p *recognizer) rest(key listKey) []*listEntry {
+	if v, ok := p.lists[key]; ok {
+		return v
+	}
+	var out []*listEntry
+	seen := map[uint64]bool{}
+	add := func(head *Node, tail *listEntry) {
+		u := p.use(head)
+		if tail != nil {
+			u |= tail.use
+		}
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, &listEntry{head: head, tail: tail, use: u})
+		}
+	}
+	for _, t := range p.parse(key.r, key.a, key.j) {
+		add(t, nil)
+	}
+	for _, m := range p.occurrences(key.sep, key.a+1, key.j) {
+		tails := p.rest(listKey{key.r, m + len(key.sep), key.j, key.sep})
+		if len(tails) == 0 {
+			continue
+		}
+		for _, t := range p.parse(key.r, key.a, m) {
+			for _, tail := range tails {
+				add(t, tail)
+			}
+		}
+	}
+	p.lists[key] = out
 	return out
 }
 
@@ -206,12 +367,27 @@ func (p *recognizer) kind(k Kind, r role, i, j int) []*Node {
 			}
 		}
 	case Union, SlashUnion:
+		// The operands of nested unions, read from the left, are the trees
+		// of kinds other than a union, separated by "|" and "/". The union
+		// of the first of them and of the union of the rest prints alike,
+		// uses the same elements, and is in the language too, since the
+		// operand before each "/" is now the shortest one that ends there.
+		// Its reading may differ only in the kind of union, which no parent
+		// tells apart. So the search builds unions of two operands, the
+		// first of which is not a union; the second may be any tree.
 		sep := "/"
 		if k == Union {
 			sep = s.around("|")
 		}
-		for _, cs := range p.list(typeRole, i, j, sep, 2) {
-			out = append(out, &Node{Kind: k, Children: cs})
+		for _, m := range p.occurrences(sep, i+1, j) {
+			if k == SlashUnion && endsWithModulePath(p.text(i, m)) {
+				continue
+			}
+			for _, a := range p.atoms(i, m) {
+				for _, b := range p.parse(typeRole, m+len(sep), j) {
+					out = append(out, &Node{Kind: k, Children: []*Node{a, b}})
+				}
+			}
 		}
 	case Paren:
 		unary(typeRole, "(", ")", "")

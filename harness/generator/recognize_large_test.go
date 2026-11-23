@@ -15,9 +15,9 @@ func TestRecognize_shouldRecoverLargeTreesQuickly(t *testing.T) {
 	}
 	rng := rand.New(rand.NewPCG(3, 5))
 	var worst time.Duration
-	for i := 0; i < 500; i++ {
+	for i := 0; i < 2000; i++ {
 		k := 1 + rng.IntN(43)
-		tree := generator.Generate(rng, k, 9+rng.IntN(12), 3+rng.IntN(5))
+		tree := generator.Generate(rng, k, 9+rng.IntN(52), 3+rng.IntN(8))
 		x := tree.Print(generator.Spaced)
 		start := time.Now()
 		use, ok := generator.Recognize(x)
