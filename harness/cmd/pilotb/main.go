@@ -78,5 +78,5 @@ func view(c pilotb.Comparison) map[string]any {
 // decisionText is the decision of docs/pilot-b-plan.md 8 for the output.
 func decisionText(differs bool) string {
 	return map[bool]string{true: "the subject shows the styles apart in cost: go on to pilot a",
-		false: "no difference seen: more repetitions or a stronger subject (the owner decides)"}[differs]
+		false: "no difference seen: go on to pilot a with the same subject and report it as a limitation (DR-115 decision 3)"}[differs]
 }
