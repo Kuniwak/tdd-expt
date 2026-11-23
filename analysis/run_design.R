@@ -3,6 +3,8 @@
 #   design-pairs.tsv     every pair's T, C and difference per metric and stage
 #   design-summary.tsv   median and pair bootstrap interval per metric and time point
 #   design.pdf           the figures of 3.7
+#   f5.pdf, f5-limits.tsv  F5 against the fixed agent's cost and the stops at
+#                        its limits (G9 as DR-107 revised it, G8 as DR-108)
 #   design-prediction.tsv  the coefficients of 2.8 (unless <cost.tsv> is "-")
 #
 # Usage: Rscript run_design.R <runs dir> <cost.tsv | -> <out dir> [n] [B]
@@ -25,6 +27,8 @@ summary <- design_summary(pd, B = B)
 write.table(sd, file.path(out, "design-pairs.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
 write.table(summary, file.path(out, "design-summary.tsv"), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
 plot_design(sd, pd, summary, file.path(out, "design.pdf"))
+plot_f5(design, file.path(out, "f5.pdf"))
+write.table(f5_limit_hits(design), file.path(out, "f5-limits.tsv"), sep = "\t", quote = FALSE, row.names = FALSE)
 if (args[2] != "-") {
   cost <- read.delim(args[2], colClasses = c(pair = "character", trial = "character", type = "character", metric = "character"))
   tab <- prediction_table(design, cost, n = n, B = B)

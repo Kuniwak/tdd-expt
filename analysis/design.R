@@ -32,8 +32,8 @@ metric_kinds <- c(
   # Test units against named functions
   TestFiles = "count", TestSuites = "count", TestCases = "count",
   TestFilesGrowth = "diff", TestSuitesGrowth = "diff", TestCasesGrowth = "diff", NamedFunctionsGrowth = "diff",
-  # F5
-  Coverage = "diff", Quality = "diff", Fragility = "diff"
+  # F5; the fixed agent's cost and hours (G9 as DR-107 revised it)
+  Coverage = "diff", Quality = "diff", Fragility = "diff", FixedAgentCost = "ratio", FixedAgentWall = "ratio"
 )
 
 # Metrics measured on the change of a stage, also reported as their mean
@@ -77,8 +77,14 @@ with_means <- function(d) {
 # Coverage = branches covered / total, Quality = agreed / judged calls,
 # Fragility = broken / passing tests. The last line of a stage wins; a rate
 # without a measurement or a denominator is NA.
+#
+# DR-107 (G9) drops the fixed budget as the speed axis: the coverage and the
+# quality reached are shown against what the fixed agent spent, so the
+# rows also carry FixedAgentCost (reported dollars), FixedAgentWall (hours)
+# and LimitHit (1 when the agent stopped at a limit of G8, 0 otherwise).
 f5_rates <- function(path) {
-  empty <- data.frame(stage = integer(), Coverage = numeric(), Quality = numeric(), Fragility = numeric())
+  empty <- data.frame(stage = integer(), Coverage = numeric(), Quality = numeric(), Fragility = numeric(),
+                      FixedAgentCost = numeric(), FixedAgentWall = numeric(), LimitHit = integer())
   if (!file.exists(path)) return(empty)
   rows <- lapply(readLines(path), jsonlite::fromJSON)
   if (length(rows) == 0) return(empty)
@@ -90,7 +96,10 @@ f5_rates <- function(path) {
     stage = as.integer(r$stage),
     Coverage = if (isTRUE(r$coverage_observed)) rate(r, "branches_covered", "branches_total") else NA_real_,
     Quality = rate(r, "quality_agreed", "quality_judged"),
-    Fragility = rate(r, "fragile_broken", "fragile_passing"))))
+    Fragility = rate(r, "fragile_broken", "fragile_passing"),
+    FixedAgentCost = as.numeric(r$reported_cost %||% NA),
+    FixedAgentWall = as.numeric(r$agent_wall_s %||% NA) / 3600,
+    LimitHit = if (is.null(r$reported_cost) && is.null(r$limit_hit)) NA_integer_ else as.integer(nzchar(r$limit_hit %||% "")))))
   out[!duplicated(out$stage, fromLast = TRUE), ]
 }
 
@@ -203,6 +212,47 @@ plot_design <- function(sd, pd, summary, file) {
     } else plot.new()
   }
   invisible(file)
+}
+
+# ---- F5 against the fixed agent's cost (G9 as DR-107 revised it) ----
+
+# The measurements of F5 and how many stopped at a limit of G8 (DR-108).
+f5_limit_hits <- function(design) {
+  x <- design$LimitHit[!is.na(design$LimitHit)]
+  data.frame(measured = length(x), hit = sum(x))
+}
+
+# The points of the F5 scatter: a row per trial, stage and axis (Coverage,
+# Quality) where both the rate and the fixed agent's cost are known.
+f5_points <- function(design) {
+  out <- list()
+  for (a in c("Coverage", "Quality")) {
+    if (!a %in% names(design)) next
+    d <- design[!is.na(design[[a]]) & !is.na(design$FixedAgentCost), , drop = FALSE]
+    if (nrow(d) == 0) next
+    out[[a]] <- data.frame(pair = d$pair, group = d$group, trial = d$trial, stage = d$stage, axis = a,
+                           value = d[[a]], cost = d$FixedAgentCost, stringsAsFactors = FALSE)
+  }
+  if (length(out) == 0) return(data.frame(pair = character(), group = integer(), trial = character(), stage = integer(),
+                                          axis = character(), value = numeric(), cost = numeric()))
+  do.call(rbind, unname(out))
+}
+
+# The F5 figure: per axis and stage, the rate reached against the fixed
+# agent's cost (log), T and C in their own marks and the two trials of a
+# pair joined by a line. The within-pair differences are in stage_diffs.
+plot_f5 <- function(design, file) {
+  pts <- f5_points(design)
+  grDevices::pdf(file, width = 7, height = 5)
+  on.exit(grDevices::dev.off())
+  if (nrow(pts) == 0) { plot.new(); title("F5: no measurement"); return(invisible()) }
+  for (a in unique(pts$axis)) for (k in sort(unique(pts$stage[pts$axis == a]))) {
+    p <- pts[pts$axis == a & pts$stage == k, ]
+    plot(p$cost, p$value, log = "x", pch = ifelse(p$group == 1, 19, 1), ylim = c(0, 1),
+         xlab = "fixed agent's cost (dollars, log)", ylab = a, main = sprintf("F5 %s at stage %d", a, k))
+    for (q in unique(p$pair)) { s <- p[p$pair == q, ]; if (nrow(s) == 2) lines(s$cost, s$value, col = "grey") }
+    legend("bottomright", legend = c("T", "C"), pch = c(19, 1), bty = "n")
+  }
 }
 
 # ---- 2.8: does a metric predict the cost of the next five stages? ----

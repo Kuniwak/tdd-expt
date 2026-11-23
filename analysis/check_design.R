@@ -29,6 +29,12 @@ r <- read_trial(rec)
 check(identical(r$stage, c(4L, 5L)) && r$SLOC[2] == 12 && is.na(r$McCabeSum[2]), "design.tsv rows and NA")
 check(r$Coverage[1] == 0.75 && r$Quality[1] == 0.9 && r$Fragility[1] == 0.2, "F5 rates from the last line of a stage")
 check(is.na(r$Coverage[2]) && is.na(r$Quality[2]) && is.na(r$Fragility[2]), "F5 is NA without a measurement or denominator")
+# G9 as DR-107 revised it: the fixed agent's cost goes next to the rates.
+writeLines('{"stage":4,"branches_covered":3,"branches_total":4,"coverage_observed":true,"reported_cost":2.5,"agent_wall_s":1800,"limit_hit":"budget"}', file.path(rec, "testability.jsonl"))
+r <- read_trial(rec)
+check(r$FixedAgentCost[1] == 2.5 && r$FixedAgentWall[1] == 0.5 && r$LimitHit[1] == 1 && is.na(r$FixedAgentCost[2]), "the fixed agent's cost, hours and limit stop")
+writeLines('{"stage":4,"reported_cost":1,"agent_wall_s":60,"limit_hit":""}', file.path(rec, "testability.jsonl"))
+check(read_trial(rec)$LimitHit[1] == 0, "no limit stop is 0")
 unlink(file.path(rec, "testability.jsonl"))
 check(all(is.na(read_trial(rec)$Coverage)), "F5 is NA without testability.jsonl")
 
@@ -83,6 +89,20 @@ check(median_interval(c(NA, NA), B = 10)[["n"]] == 0, "no pairs: n = 0 and NA")
 pdf_file <- tempfile(fileext = ".pdf")
 plot_design(sd, pd, summ, pdf_file)
 check(file.exists(pdf_file) && file.size(pdf_file) > 1000, "the figures are drawn")
+
+# ---- F5 against the fixed agent's cost (G9 as DR-107 revised it) ----
+f5 <- data.frame(pair = c("1", "1", "2", "2"), group = c(1L, 0L, 1L, 0L), trial = c("1-T", "1-C", "2-T", "2-C"), stage = 19L,
+                 Coverage = c(0.9, 0.6, NA, 0.5), Quality = c(0.8, 0.7, 0.9, 0.9), FixedAgentCost = c(2, 4, 3, 3),
+                 FixedAgentWall = c(1, 2, 1, 1), LimitHit = c(0L, 1L, 0L, 0L))
+lim <- f5_limit_hits(f5)
+check(lim$measured == 4 && lim$hit == 1, "the stops at the fixed agent's limits are counted")
+pts <- f5_points(f5)
+check(nrow(pts) == 7 && !any(pts$trial == "2-T" & pts$axis == "Coverage") && setequal(unique(pts$axis), c("Coverage", "Quality")),
+      "scatter points: one per trial, axis and stage with both values")
+f5_pdf <- tempfile(fileext = ".pdf")
+plot_f5(f5, f5_pdf)
+check(file.exists(f5_pdf) && file.size(f5_pdf) > 1000, "the F5 scatter is drawn")
+check(metric_kinds[["FixedAgentCost"]] == "ratio" && metric_kinds[["FixedAgentWall"]] == "ratio", "the fixed agent's cost differs as a log ratio")
 
 # ---- 2.8: prediction of the cost of the next five stages ----
 # 20 pairs, stages 1..43; a metric z with a true standardized effect of 0.4
