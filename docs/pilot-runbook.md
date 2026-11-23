@@ -225,6 +225,8 @@ go run ./cmd/observe ../runs/pilot                   # 計画 3.3 の観測（�
 
 `cmd/observe` の `API retries (RetryWait, G115)` の行は、Claude Code の API の再試行の時間（時間コストから除いた時間）の分布を、両群をまとめて出す：再試行のあったターンの数、ターンごとと試行ごとの分位点、合計と、ターンの壁時計の時間に占める割合。試行ごとの再試行の時間は、その試行の時間コストから除いたエージェントの作業の時間の上限である（G115 への追記）。予備実験と本実験の後に件数と割合を記録し、割合が 5% を超えるか、試行ごとの最大が 1 時間を超えたら、利用者に伝える。群ごとには出さない。
 
+`cmd/observe` の `usage limits without a reset time (G127)` の行は、解除の時刻の分からない利用上限で止まったターンの数と、利用上限の後に「続けてください。」で再開したターンの数（合計と試行ごとの最大）を、両群をまとめて出す。解除の時刻が分からないと、1 時間ごとに「続けてください。」が会話に積もりうる（G127 への追記）。予備実験と本実験の後に、この 3 つの数を記録する。群ごとには出さない。
+
 オラクルのホストの版が凍結の記録（`docs/freeze.md`）と同じかを、群のラベルなしで確かめる（G41）：`bash scripts/accepted.sh ../runs/pilot | sed 's|$|/host-versions.json|' | xargs cat | sort -u`。受け入れた組の記録を、`T`、`C` の名前の形と乱数の名前の形の両方で読み、重複を除いた行だけを出す。違っていれば利用者に伝える。
 
 `cmd/delta` は、本実験に進むか進まないかの最終の判定が出たとき、その日付と判定を `../runs/pilot/gate.json` に書く（10 組に広げる判定は書かない）。すでにあれば書き換えず、最初の日付を残す。本実験の開始日は、この日付の翌日に決まる（DR-110 の追記「2 回目の独立した監査の後の決定」の 1。下の「本実験の組の数」）。`gate.json` は手で書き換えたり消したりしない。
@@ -400,7 +402,7 @@ recs=$(bash scripts/accepted.sh ../runs/main)
 go run ./cmd/testability -token-file <トークンのファイル> -stop-on 2026-12-18 $recs   # F5（testability.jsonl）。組の番号の順に測り、期限の 3 日前に止める。最初に動かす。各流派の最後の段階だけで測るときは -stages（上の節）
 go run ./cmd/hostmon-report ../runs/main > ../runs/main/hostmon-report.tsv   # ホストのメモリの印（G45）。run_primary.R の hostmon=
 go run ./cmd/compliance -harness . ../runs/main                          # 遵守と遵守の内訳（compliance.json、compliance-secondary.json）
-go run ./cmd/observe ../runs/main                                        # 文脈の長さ、自動要約（注記があれば利用者に伝える。G86）、API の再試行の時間の分布（G115 への追記）ほか
+go run ./cmd/observe ../runs/main                                        # 文脈の長さ、自動要約（注記があれば利用者に伝える。G86）、利用上限の後の再開の数（G127 への追記）、API の再試行の時間の分布（G115 への追記）ほか
 go run ./cmd/metrics -harness . $recs                                    # 設計の指標（design.tsv）
 go run ./cmd/stageend -harness . -samples ../runs/samples-main-stageend ../runs/main   # stage-end.tsv、counterexamples.tsv、residual.tsv
 go run ./cmd/subjecttests -harness . $recs                               # subject-tests.jsonl

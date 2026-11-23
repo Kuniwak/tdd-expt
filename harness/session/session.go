@@ -71,6 +71,9 @@ type Turn struct {
 	// (G126); an hour after its result event when the error has no reset time
 	// (G127).
 	LimitedUntil *time.Time
+	// ResetUnknown is true when LimitedUntil is the hour's guess for an
+	// error without its reset time (G127).
+	ResetUnknown bool
 	// Completed is true when Claude Code reported the turn as finished.
 	Completed bool
 	// ResultSubtype is the subtype of the turn's result event, such as
@@ -341,7 +344,7 @@ func read(r io.Reader, transcript io.Writer, w *watch, b *budget, clk *clock) (T
 			}
 			if e.APIError == usageLimitReached && t.LimitedUntil == nil {
 				reset := time.Now().Add(UnknownResetWait)
-				t.LimitedUntil = &reset
+				t.LimitedUntil, t.ResetUnknown = &reset, true
 			}
 			t.Tokens = map[string]cost.Tokens{}
 			t.ReportedCost, t.SessionTotal = 0, e.TotalCostUSD

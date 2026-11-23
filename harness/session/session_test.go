@@ -107,7 +107,7 @@ func TestRun_shouldNoticeAUsageLimitReportedAsAnAPIError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.LimitedUntil == nil || !got.LimitedUntil.Equal(time.Unix(1795315800, 0)) || got.Completed || got.EndedWithError() {
+	if got.LimitedUntil == nil || !got.LimitedUntil.Equal(time.Unix(1795315800, 0)) || got.ResetUnknown || got.Completed || got.EndedWithError() {
 		t.Errorf("want a turn limited until the reset, got %+v", got)
 	}
 }
@@ -124,7 +124,7 @@ func TestRun_shouldWaitAnHourForAUsageLimitWithoutItsReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.LimitedUntil == nil || got.LimitedUntil.Before(before.Add(session.UnknownResetWait)) || got.LimitedUntil.After(time.Now().Add(session.UnknownResetWait)) || got.EndedWithError() {
+	if got.LimitedUntil == nil || !got.ResetUnknown || got.LimitedUntil.Before(before.Add(session.UnknownResetWait)) || got.LimitedUntil.After(time.Now().Add(session.UnknownResetWait)) || got.EndedWithError() {
 		t.Errorf("want a turn limited for an hour, got %+v", got)
 	}
 	if session.UnknownResetWait != time.Hour {

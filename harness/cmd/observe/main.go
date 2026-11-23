@@ -2,7 +2,7 @@
 // formal-plan.md 3.3 that come from the records (assumptions-goal2.md G25):
 // context length per turn, automatic compactions, mentions of the recording
 // machinery, denied npm fetches, snapshot hook times, interventions, usage
-// limits, Claude Code's API retries, the time of one call of parse, and the
+// limits and the resumes after them, Claude Code's API retries, the time of one call of parse, and the
 // peak work directory. It prints no group labels and no costs.
 // Usage: observe [-list-mentions] <runs dir>
 package main
@@ -24,6 +24,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 	"github.com/Kuniwak/tdd-expt/harness/layout"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
 )
 
 // machinery are the names of the recording machinery visible inside the
@@ -243,8 +244,12 @@ func compactionLines(r pooled) string {
 // transcript.
 type others struct {
 	denied, interventions, limits int
-	hooks, parses                 []time.Duration
-	peakKB, peakInodes            int64
+	// unknownResets and resumes pool the usage limits without a reset
+	// time and the resumes after a usage limit, and maxResumes is the most
+	// resumes of one trial (G127).
+	unknownResets, resumes, maxResumes int
+	hooks, parses                      []time.Duration
+	peakKB, peakInodes                 int64
 	// turns and wall pool the turns and their wall-clock time; retries
 	// holds the retry time of each turn with retries, and trialRetries
 	// the retry time of each trial (G115).
@@ -257,6 +262,9 @@ type others struct {
 func (o *others) addTurns(s turnStats) {
 	o.interventions += s.interventions
 	o.limits += s.limits
+	o.unknownResets += s.unknownResets
+	o.resumes += s.resumes
+	o.maxResumes = max(o.maxResumes, s.resumes)
 	o.turns += s.turns
 	o.wall += s.wall
 	o.retries = append(o.retries, s.retries...)
@@ -283,6 +291,15 @@ func (o *others) retryLine() string {
 	return fmt.Sprintf("API retries (RetryWait, G115): %d of %d turns; per turn with retries median %v, 90%% %v, max %v; per trial median %v, max %v; total %v, %.1f%% of the turns' wall time",
 		len(o.retries), o.turns, quantile(o.retries, 0.5), quantile(o.retries, 0.9), quantile(o.retries, 1),
 		quantile(o.trialRetries, 0.5), quantile(o.trialRetries, 1), total, share)
+}
+
+// resumeLine reports, pooled over both groups, the usage limits without a
+// reset time and the turns resumed after a usage limit, whose messages pile
+// up in the conversation while a limit of unknown reset is waited for an
+// hour at a time (G127).
+func (o *others) resumeLine() string {
+	return fmt.Sprintf("usage limits without a reset time (G127): %d turns; turns resumed with %s: %d, per trial max %d",
+		o.unknownResets, protocol.Resume, o.resumes, o.maxResumes)
 }
 
 func (o *others) add(rec string) error {
@@ -339,6 +356,7 @@ func (o *others) print() {
 	fmt.Printf("denied npm fetches: %d\n", o.denied)
 	fmt.Printf("snapshot hooks: %d, time median %v, 90%% %v, max %v\n", len(o.hooks), quantile(o.hooks, 0.5), quantile(o.hooks, 0.9), quantile(o.hooks, 1))
 	fmt.Printf("60-second interventions: %d, turns stopped by the usage limit: %d\n", o.interventions, o.limits)
+	fmt.Println(o.resumeLine())
 	fmt.Println(o.retryLine())
 	fmt.Printf("calls of parse: %d, time median %v, 99%% %v, max %v\n", len(o.parses), quantile(o.parses, 0.5), quantile(o.parses, 0.99), quantile(o.parses, 1))
 	fmt.Printf("largest work directory: %d KB, %d inodes\n", o.peakKB, o.peakInodes)

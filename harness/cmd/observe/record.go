@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/scorer"
 )
 
@@ -64,8 +65,10 @@ func hookDurations(r io.Reader) ([]time.Duration, error) {
 // turnStats is what observe reads from the turns of a trial (turns.jsonl).
 type turnStats struct {
 	// interventions counts the 60-second interventions, and limits the
-	// turns the usage limit stopped.
-	interventions, limits int
+	// turns the usage limit stopped; unknownResets counts those without
+	// the reset time (session.Turn.ResetUnknown), and resumes the turns
+	// sent with protocol.Resume after a usage limit (G127).
+	interventions, limits, unknownResets, resumes int
 	// turns counts the turns, and wall sums their wall-clock time; retries
 	// holds the time of Claude Code's API retries (session.Turn.RetryWait)
 	// of each turn that had any (G115).
@@ -79,9 +82,11 @@ func turnCounts(r io.Reader) (turnStats, error) {
 	var s turnStats
 	err := lines(r, func(b []byte) error {
 		var e struct {
+			Message     string
 			Interrupted bool
 			Turn        struct {
 				LimitedUntil    *time.Time
+				ResetUnknown    bool
 				Wall, RetryWait time.Duration
 			}
 		}
@@ -93,6 +98,12 @@ func turnCounts(r io.Reader) (turnStats, error) {
 		}
 		if e.Turn.LimitedUntil != nil {
 			s.limits++
+		}
+		if e.Turn.ResetUnknown {
+			s.unknownResets++
+		}
+		if e.Message == protocol.Resume {
+			s.resumes++
 		}
 		s.turns++
 		s.wall += e.Turn.Wall

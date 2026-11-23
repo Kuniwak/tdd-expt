@@ -143,3 +143,35 @@ func TestRetryLine_shouldPoolTheRetryTimeOverTurnsAndTrials(t *testing.T) {
 		t.Errorf("want %q, got %q", want, got)
 	}
 }
+
+func TestTurnCounts_shouldCountTheResumesAndTheLimitsWithoutAResetTime(t *testing.T) {
+	// setup: a usage limit without its reset time, an hour's wait, and two
+	// resumes, the first limited again (G127)
+	turns := `{"Stage":3,"Message":"x","Turn":{"LimitedUntil":"2026-11-22T12:00:00Z","ResetUnknown":true}}
+{"Stage":3,"Message":"続けてください。","Turn":{"LimitedUntil":"2026-11-22T13:00:00Z","ResetUnknown":true}}
+{"Stage":3,"Message":"続けてください。","Turn":{}}
+`
+	// execute
+	got, err := turnCounts(strings.NewReader(turns))
+
+	// assert
+	if err != nil || got.limits != 2 || got.unknownResets != 2 || got.resumes != 2 {
+		t.Errorf("got %+v, %v; want 2 limits, 2 without a reset time, and 2 resumes", got, err)
+	}
+}
+
+func TestResumeLine_shouldPoolTheResumesOverTrials(t *testing.T) {
+	// setup: two trials with 3 and 1 resumes, one limit without a reset time
+	var o others
+	o.addTurns(turnStats{turns: 5, limits: 3, unknownResets: 1, resumes: 3})
+	o.addTurns(turnStats{turns: 2, limits: 1, resumes: 1})
+
+	// execute
+	got := o.resumeLine()
+
+	// assert: no group, only pooled counts (G127)
+	want := "usage limits without a reset time (G127): 1 turns; turns resumed with 続けてください。: 4, per trial max 3"
+	if got != want {
+		t.Errorf("want %q, got %q", want, got)
+	}
+}
