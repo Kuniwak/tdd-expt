@@ -2,7 +2,10 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,12 +19,12 @@ func TestSchedule_shouldMeasureTheRecordsInTheOrderOfTheirPairs(t *testing.T) {
 	var measured []string
 
 	// execute
-	left, err := schedule(recs, time.Time{}, time.Now, func(rec string) error { measured = append(measured, rec); return nil })
+	left, failed := schedule(recs, time.Time{}, time.Now, func(rec string) error { measured = append(measured, rec); return nil })
 
 	// assert
 	want := []string{recs[3], recs[1], recs[2], recs[0]}
-	if err != nil || len(left) != 0 || !slices.Equal(measured, want) {
-		t.Errorf("want %v measured, got %v, %v left, %v", want, measured, left, err)
+	if len(failed) != 0 || len(left) != 0 || !slices.Equal(measured, want) {
+		t.Errorf("want %v measured, got %v, %v left, %v failed", want, measured, left, failed)
 	}
 }
 
@@ -34,27 +37,34 @@ func TestSchedule_shouldNotStartARecordAtOrAfterTheStopTime(t *testing.T) {
 	var measured []string
 
 	// execute
-	left, err := schedule(recs, start.Add(10*time.Hour), func() time.Time { return clock },
+	left, failed := schedule(recs, start.Add(10*time.Hour), func() time.Time { return clock },
 		func(rec string) error { measured = append(measured, rec); clock = clock.Add(8 * time.Hour); return nil })
 
 	// assert: the second record starts at 8 hours, before the stop; the
 	// third would start at 16 hours
-	if err != nil || !slices.Equal(measured, recs[:2]) || !slices.Equal(left, recs[2:]) {
-		t.Errorf("want %v measured and %v left, got %v and %v, %v", recs[:2], recs[2:], measured, left, err)
+	if len(failed) != 0 || !slices.Equal(measured, recs[:2]) || !slices.Equal(left, recs[2:]) {
+		t.Errorf("want %v measured and %v left, got %v and %v, %v failed", recs[:2], recs[2:], measured, left, failed)
 	}
 }
 
-func TestSchedule_shouldStopAtTheFirstError(t *testing.T) {
-	// setup
+func TestSchedule_shouldGoOnAfterAnErrorAndReturnTheRecordsThatFailed(t *testing.T) {
+	// setup: the record of pair 1 fails; it is missing for its pair, and
+	// the measurement goes on to pair 2
 	recs := []string{"r/pair1/attempt1/a", "r/pair2/attempt1/b"}
-	n := 0
+	var measured []string
 
 	// execute
-	_, err := schedule(recs, time.Time{}, time.Now, func(string) error { n++; return errors.New("broken") })
+	left, failed := schedule(recs, time.Time{}, time.Now, func(rec string) error {
+		measured = append(measured, rec)
+		if rec == recs[0] {
+			return errors.New("broken")
+		}
+		return nil
+	})
 
 	// assert
-	if err == nil || n != 1 {
-		t.Errorf("want the first error after one record, got %v after %d", err, n)
+	if !slices.Equal(measured, recs) || len(left) != 0 || !slices.Equal(failed, recs[:1]) {
+		t.Errorf("want both measured and %v failed, got %v measured, %v left, %v failed", recs[:1], measured, left, failed)
 	}
 }
 
@@ -91,7 +101,7 @@ func TestSchedule_shouldLeaveARecordStoppedWithinItsStages(t *testing.T) {
 	n := 0
 
 	// execute
-	left, err := schedule(recs, time.Time{}, time.Now, func(string) error {
+	left, failed := schedule(recs, time.Time{}, time.Now, func(string) error {
 		n++
 		if n == 2 {
 			return errStopped
@@ -100,8 +110,8 @@ func TestSchedule_shouldLeaveARecordStoppedWithinItsStages(t *testing.T) {
 	})
 
 	// assert
-	if err != nil || !slices.Equal(left, recs[1:]) || n != 2 {
-		t.Errorf("want %v left after 2 records, got %v after %d, %v", recs[1:], left, n, err)
+	if len(failed) != 0 || !slices.Equal(left, recs[1:]) || n != 2 {
+		t.Errorf("want %v left after 2 records, got %v after %d, %v failed", recs[1:], left, n, failed)
 	}
 }
 
@@ -140,7 +150,7 @@ func TestStepAt_shouldSkipAStageOutsideTheGivenStages(t *testing.T) {
 	at := time.Date(2026, 12, 18, 0, 0, 0, 0, time.Local)
 
 	// execute
-	got := stepAt(5, []int{19, 28}, at.Add(time.Hour), at)
+	got := stepAt(5, []int{19, 28}, nil, at.Add(time.Hour), at)
 
 	// assert
 	if got != skipStage {
@@ -161,7 +171,7 @@ func TestStepAt_shouldStopTheRecordAtOrAfterTheStopTime(t *testing.T) {
 		{[]int{19}, at, stopRecord},
 	} {
 		// execute
-		got := stepAt(19, c.only, c.now, at)
+		got := stepAt(19, c.only, nil, c.now, at)
 
 		// assert
 		if got != c.want {
@@ -172,10 +182,139 @@ func TestStepAt_shouldStopTheRecordAtOrAfterTheStopTime(t *testing.T) {
 
 func TestStepAt_shouldMeasureEveryStageWithoutAStopTime(t *testing.T) {
 	// execute
-	got := stepAt(43, nil, time.Date(2030, 1, 1, 0, 0, 0, 0, time.Local), time.Time{})
+	got := stepAt(43, nil, nil, time.Date(2030, 1, 1, 0, 0, 0, 0, time.Local), time.Time{})
 
 	// assert
 	if got != measureStage {
 		t.Errorf("want stage 43 measured, got %v", got)
+	}
+}
+
+func TestOnce_shouldKeepTheErrorOfARecordAndNotMeasureItAgain(t *testing.T) {
+	// setup: a record whose measurement fails; a second run of the tool
+	// leaves it missing instead of measuring it again
+	rec := filepath.Join(t.TempDir(), "pair1001", "attempt1", "0a1b2c3d4e5f")
+	if err := os.MkdirAll(rec, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	measure := func(string) error { n++; return errors.New("open " + rec + "/x: broken") }
+
+	// execute
+	first := once(rec, measure)
+	second := once(rec, measure)
+
+	// assert
+	if first == nil || second == nil || n != 1 {
+		t.Errorf("want two errors after one measurement, got %v, %v after %d", first, second, n)
+	}
+	b, err := os.ReadFile(filepath.Join(rec, errorFile))
+	if err != nil || strings.Contains(string(b), rec) || !strings.Contains(string(b), "broken") {
+		t.Errorf("want the error kept without the record's path, got %q, %v", b, err)
+	}
+}
+
+func TestOnce_shouldNotKeepAStop(t *testing.T) {
+	// setup
+	rec := t.TempDir()
+
+	// execute
+	err := once(rec, func(string) error { return errStopped })
+
+	// assert
+	if !errors.Is(err, errStopped) {
+		t.Errorf("want the stop, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(rec, errorFile)); !os.IsNotExist(err) {
+		t.Errorf("want no error kept for a stop, got %v", err)
+	}
+}
+
+func TestReport_shouldCountTheFailedAndLeftRecordsWithoutNames(t *testing.T) {
+	// setup
+	var b strings.Builder
+	stop := time.Date(2026, 12, 18, 0, 0, 0, 0, time.Local)
+
+	// execute
+	report(&b, stop, []string{"r/pair1003/attempt1/c", "r/pair1003/attempt1/d"}, []string{"r/pair1001/attempt1/a", "r/pair1001/attempt1/b", "r/pair1002/attempt1/e"})
+
+	// assert
+	got := b.String()
+	want := "testability: 3 records of 2 pairs failed with an error (missing)\n" +
+		"testability: stopped at 2026-12-18: 2 records of 1 pairs not measured (missing)\n"
+	if got != want {
+		t.Errorf("want %q, got %q", want, got)
+	}
+}
+
+func TestReport_shouldPrintNothingWhenAllWereMeasured(t *testing.T) {
+	// setup
+	var b strings.Builder
+
+	// execute
+	report(&b, time.Time{}, nil, nil)
+
+	// assert
+	if b.Len() != 0 {
+		t.Errorf("want nothing, got %q", b.String())
+	}
+}
+
+func TestMeasuredStages_shouldReadTheStagesOfTheRowsWritten(t *testing.T) {
+	// setup: two stages measured before the tool stopped; the last line
+	// was cut while it was written
+	path := filepath.Join(t.TempDir(), "testability.jsonl")
+	if err := os.WriteFile(path, []byte(`{"stage":4,"framework":"vitest"}`+"\n"+`{"stage":19}`+"\n"+`{"stage":28,"fra`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	got, err := measuredStages(path)
+
+	// assert
+	if err != nil || len(got) != 2 || !got[4] || !got[19] {
+		t.Errorf("want stages 4 and 19, got %v, %v", got, err)
+	}
+}
+
+func TestMeasuredStages_shouldBeEmptyWithoutTheFile(t *testing.T) {
+	// execute
+	got, err := measuredStages(filepath.Join(t.TempDir(), "testability.jsonl"))
+
+	// assert
+	if err != nil || len(got) != 0 {
+		t.Errorf("want no stage, got %v, %v", got, err)
+	}
+}
+
+func TestStepAt_shouldSkipAStageMeasuredBefore(t *testing.T) {
+	// execute
+	got := stepAt(19, nil, map[int]bool{19: true}, time.Now(), time.Time{})
+
+	// assert
+	if got != skipStage {
+		t.Errorf("want stage 19 skipped, got %v", got)
+	}
+}
+
+func TestOpenRows_shouldStartANewLineAfterALineCutWhileWritten(t *testing.T) {
+	// setup
+	path := filepath.Join(t.TempDir(), "testability.jsonl")
+	if err := os.WriteFile(path, []byte(`{"stage":4}`+"\n"+`{"stage":28,"fra`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	f, err := openRows(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"stage":28}` + "\n")
+	f.Close()
+
+	// assert
+	got, err := measuredStages(path)
+	if err != nil || !got[4] || !got[28] {
+		t.Errorf("want stages 4 and 28, got %v, %v", got, err)
 	}
 }

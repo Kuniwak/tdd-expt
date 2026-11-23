@@ -11,6 +11,12 @@
 // unmeasured are counted on the standard error: they are missing (DR-116,
 // decision 2: three days before the main experiment's deadline). A record
 // reaching that day between its stages stops there and is counted too.
+// A record whose measurement fails with an error is missing for its pair:
+// the error is kept in testability-error.txt of the record, the
+// measurement goes on to the next record, and the records and pairs that
+// failed are counted on the standard error. Run again, the tool skips the
+// stages already in testability.jsonl and the records that failed, so that
+// it resumes where it stopped (assumptions G118, G119).
 //
 // Run it only while no trial runs: it uses the host's CPU and the plan's
 // usage (formal-plan.md 3.6).
@@ -18,7 +24,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -28,7 +33,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
@@ -88,29 +92,19 @@ func main() {
 		}
 	}
 	t.stopAt = stopAt
-	if err := t.run(flag.Args(), only); err != nil {
-		fail(err)
-	}
+	t.run(flag.Args(), only)
 }
 
-// run measures the records in the order of their pairs (schedule) and
-// stops at the first error. Records left at the stop time are counted on
-// the standard error, without their names or groups.
-func (t tool) run(recs []string, only []int) error {
-	left, err := schedule(recs, t.stopAt, time.Now, func(rec string) error {
-		err := t.record(rec, only)
-		if err != nil && !errors.Is(err, errStopped) {
-			return blind.Error(rec, err) // blinding, G42
-		}
-		return err
+// run measures the records in the order of their pairs (schedule). A
+// record whose measurement fails is missing for its pair, and the
+// measurement goes on (G118). The records that failed or were left at the
+// stop time are counted on the standard error, without their names or
+// groups.
+func (t tool) run(recs []string, only []int) {
+	left, failed := schedule(recs, t.stopAt, time.Now, func(rec string) error {
+		return once(rec, func(rec string) error { return t.record(rec, only) })
 	})
-	if err != nil {
-		return err
-	}
-	if len(left) > 0 {
-		fmt.Fprintf(os.Stderr, "testability: stopped at %s: %d records of %d pairs not measured (missing)\n", t.stopAt.Format("2006-01-02"), len(left), unmeasuredPairs(left))
-	}
-	return nil
+	report(os.Stderr, t.stopAt, left, failed)
 }
 
 func fail(err error) {
@@ -157,13 +151,18 @@ func (t tool) record(rec string, only []int) error {
 		return err
 	}
 	defer os.RemoveAll(scratch)
-	out, err := os.OpenFile(filepath.Join(rec, "testability.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	rows := filepath.Join(rec, "testability.jsonl")
+	measured, err := measuredStages(rows)
+	if err != nil {
+		return err
+	}
+	out, err := openRows(rows)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
 	for i, k := range stages {
-		switch stepAt(k, only, time.Now(), t.stopAt) {
+		switch stepAt(k, only, measured, time.Now(), t.stopAt) {
 		case skipStage:
 			continue
 		case stopRecord:

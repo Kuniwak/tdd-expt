@@ -12,8 +12,9 @@ func TestRun_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
 	// independent audit).
 	rec := filepath.Join(t.TempDir(), "pair3", "attempt1", "T")
 
-	// execute
-	err := tool{}.run([]string{rec}, nil)
+	// execute: the record's error cannot be kept either, as the record's
+	// directory does not exist
+	err := once(rec, func(rec string) error { return tool{}.record(rec, nil) })
 
 	// assert
 	if err == nil || strings.Contains(err.Error(), "/T") || !strings.Contains(err.Error(), "pair 3 attempt1") {
