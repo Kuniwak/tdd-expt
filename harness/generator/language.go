@@ -17,16 +17,33 @@ func inRole(n *Node, r role) bool {
 	return slices.Contains(kindsOf[r], n.Kind) && wellFormed(n, r)
 }
 
-func allIn(nodes []*Node, r role) bool {
+func wellFormed(n *Node, r role) bool {
+	return checker{in: inRole, modulePathEnd: compactEndsWithModulePath}.wellFormed(n, r)
+}
+
+func compactEndsWithModulePath(n *Node) bool {
+	return endsWithModulePath(n.Print(Compact))
+}
+
+// checker decides wellFormed with the checks it asks of the operands: in
+// tells whether an operand fills a role, and modulePathEnd whether the
+// compact string of an operand ends with a module path. The recognizer gives
+// checks that remember their answers for the trees it shares.
+type checker struct {
+	in            func(n *Node, r role) bool
+	modulePathEnd func(n *Node) bool
+}
+
+func (k checker) allIn(nodes []*Node, r role) bool {
 	for _, c := range nodes {
-		if !inRole(c, r) {
+		if !k.in(c, r) {
 			return false
 		}
 	}
 	return true
 }
 
-func wellFormed(n *Node, r role) bool {
+func (k checker) wellFormed(n *Node, r role) bool {
 	c := n.Children
 	switch n.Kind {
 	case Name, Module, External, Event, Quoted, StringLiteral, NumberLiteral, Import, All, Unknown, FunctionName:
@@ -36,54 +53,54 @@ func wellFormed(n *Node, r role) bool {
 			return false
 		}
 		if r == plainNameRole {
-			return inRole(c[0], plainNameRole) && c[1].Kind == Name && len(c[1].Children) == 0
+			return k.in(c[0], plainNameRole) && c[1].Kind == Name && len(c[1].Children) == 0
 		}
-		return inRole(c[0], nameRole) && (n.Kind == StaticMember || c[0].Kind != Import) && inRole(c[1], memberRole)
+		return k.in(c[0], nameRole) && (n.Kind == StaticMember || c[0].Kind != Import) && k.in(c[1], memberRole)
 	case Union:
-		return len(c) >= 2 && allIn(c, typeRole)
+		return len(c) >= 2 && k.allIn(c, typeRole)
 	case SlashUnion:
-		if len(c) < 2 || !allIn(c, typeRole) {
+		if len(c) < 2 || !k.allIn(c, typeRole) {
 			return false
 		}
 		for _, op := range c[:len(c)-1] {
-			if endsWithModulePath(op.Print(Compact)) {
+			if k.modulePathEnd(op) {
 				return false
 			}
 		}
 		return true
 	case Paren:
-		return len(c) == 1 && inRole(c[0], typeRole)
+		return len(c) == 1 && k.in(c[0], typeRole)
 	case ArrayPostfix, PrefixNullable, PrefixNonNull, PrefixVariadic, PostfixOptional, PostfixNullable, PostfixNonNull, PostfixVariadic:
-		return len(c) == 1 && inRole(c[0], typeRole) && modifierOperandOK(n.Kind, c[0])
+		return len(c) == 1 && k.in(c[0], typeRole) && modifierOperandOK(n.Kind, c[0])
 	case Typeof:
-		return len(c) == 1 && inRole(c[0], plainNameRole)
+		return len(c) == 1 && k.in(c[0], plainNameRole)
 	case DotApply, Apply:
-		return len(c) >= 2 && inRole(c[0], nameRole) && c[0].Kind != Import && allIn(c[1:], typeRole)
+		return len(c) >= 2 && k.in(c[0], nameRole) && c[0].Kind != Import && k.allIn(c[1:], typeRole)
 	case Record:
-		return len(c) >= 1 && allIn(c, entryRole)
+		return len(c) >= 1 && k.allIn(c, entryRole)
 	case Field:
-		return len(c) <= 1 && allIn(c, typeRole)
+		return len(c) <= 1 && k.allIn(c, typeRole)
 	case OptionalField, Param, OptionalParam, RestParam, FunctionThis, FunctionNew:
-		return len(c) == 1 && inRole(c[0], typeRole)
+		return len(c) == 1 && k.in(c[0], typeRole)
 	case IndexSignature:
-		return len(c) == 2 && allIn(c, typeRole)
+		return len(c) == 2 && k.allIn(c, typeRole)
 	case Arrow, MethodSignature, ConstructSignature:
-		return len(c) >= 1 && allIn(c[:len(c)-1], paramRole) && inRole(c[len(c)-1], typeRole)
+		return len(c) >= 1 && k.allIn(c[:len(c)-1], paramRole) && k.in(c[len(c)-1], typeRole)
 	case Function:
 		for i, a := range c {
 			if i == 0 && (a.Kind == FunctionThis || a.Kind == FunctionNew) {
-				if !wellFormed(a, funcArgRole) {
+				if !k.wellFormed(a, funcArgRole) {
 					return false
 				}
 				continue
 			}
-			if !inRole(a, typeRole) {
+			if !k.in(a, typeRole) {
 				return false
 			}
 		}
 		return true
 	case FunctionReturn:
-		return len(c) == 2 && c[0].Kind == Function && wellFormed(c[0], typeRole) && inRole(c[1], typeRole)
+		return len(c) == 2 && c[0].Kind == Function && k.wellFormed(c[0], typeRole) && k.in(c[1], typeRole)
 	}
 	return false
 }
