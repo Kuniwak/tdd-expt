@@ -39,10 +39,7 @@ func Judge(turns []Turn, ordered []Snapshot, events []Event, inputs [][]string, 
 			}
 		}
 		var after []Observed
-		for _, s := range ordered {
-			if s.Turn < e.Turn || turns[s.Turn].Stage != e.Stage {
-				continue
-			}
+		for _, s := range After(turns, ordered, e) {
 			ev, err := eval(s, e.Stage)
 			if err != nil {
 				return nil, err
@@ -52,6 +49,19 @@ func Judge(turns []Turn, ordered []Snapshot, events []Event, inputs [][]string, 
 		classes = append(classes, ClassifyEvent(baseline, after))
 	}
 	return classes, nil
+}
+
+// After returns the snapshots after event e, up to the end of its stage, in
+// order: those of its turn and the later turns at its stage, where the
+// implementation point is looked for (formal-plan.md 1.12).
+func After(turns []Turn, ordered []Snapshot, e Event) []Snapshot {
+	var out []Snapshot
+	for _, s := range ordered {
+		if s.Turn >= e.Turn && turns[s.Turn].Stage == e.Stage {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // restrict keeps the agreed inputs that are in S of one event.
