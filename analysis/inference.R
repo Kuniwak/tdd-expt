@@ -7,11 +7,12 @@
 
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "model.R"))
 
-# Rows of one metric for the primary model: stages first_stage..n, log cost.
+# Rows of one metric for the primary model: stages first_stage..n, log cost,
+# with l_k centred on the mean of log k over the stages.
 primary_data <- function(tsv, metric, stages = first_stage:last_stage) {
   d <- tsv[tsv$metric == metric & tsv$stage %in% stages, ]
   data.frame(pair = as.character(d$pair), trial = as.character(d$trial), group = d$group, type = d$type,
-             stage = d$stage, y = log(d$cost), cens = d$cens)
+             stage = d$stage, y = log(d$cost), cens = d$cens, center = rep(mean(log(stages)), nrow(d)))
 }
 
 # The estimates of gamma and delta, or NA when nothing converges (2.1).
