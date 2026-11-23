@@ -112,7 +112,8 @@ type input struct {
 
 func (i input) key() string { return fmt.Sprintf("%d\x00%s", i.mode, i.in) }
 
-// eventInputs returns S of an event (assumptions-goal2.md G17, G19).
+// eventInputs returns S of an event (assumptions-goal2.md G17, G19): for a
+// counterexample event, the inputs of every counterexample it sent (G60).
 func (t tool) eventInputs(pair uint64, e compliance.Event) ([]input, error) {
 	if len(e.CEs) > 0 {
 		var out []input

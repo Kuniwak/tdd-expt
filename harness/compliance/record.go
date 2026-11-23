@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
@@ -40,8 +41,8 @@ func ReadTurns(path string) ([]Turn, error) {
 		for _, c := range e.Turn.ToolCalls {
 			t.ToolCalls[c.ID] = true
 		}
-		if e.Result != nil && e.Result.Counterexample != nil {
-			t.CEs = []protocol.Counterexample{*e.Result.Counterexample}
+		if e.Result != nil {
+			t.CEs = e.Result.Counterexamples()
 		}
 		out = append(out, t)
 	}
@@ -58,33 +59,43 @@ type Event struct {
 
 // Events lists the harness events of a trial. A request is the first turn of
 // a stage. A counterexample event is the turn after a scoring that returned a
-// counterexample different from the last counterexample event of the stage:
-// sending the same counterexample again (DR-096) is not a new event. A
-// counterexample without an input (parse uncallable) changes no requirement
-// and is not an event (assumptions-goal2.md G19).
+// counterexample not among those of the last counterexample event of the
+// stage; the event holds every counterexample that scoring returned. Sending
+// again the same counterexamples, or some of them (DR-096, G58, G60), is not
+// a new event. A counterexample without an input (parse uncallable) changes no
+// requirement and is not an event (assumptions-goal2.md G19).
 func Events(turns []Turn) []Event {
 	var out []Event
-	var last *protocol.Counterexample
+	var last []protocol.Counterexample
 	for i, t := range turns {
 		if i == 0 || t.Stage != turns[i-1].Stage {
 			out = append(out, Event{Turn: i, Stage: t.Stage})
 			last = nil
 			continue
 		}
-		if len(turns[i-1].CEs) == 0 {
+		var ces []protocol.Counterexample
+		for _, ce := range turns[i-1].CEs {
+			if ce.Outcome != protocol.Uncallable {
+				ces = append(ces, ce)
+			}
+		}
+		if len(ces) == 0 || subset(ces, last) {
 			continue
 		}
-		ce := &turns[i-1].CEs[0]
-		if ce.Outcome == protocol.Uncallable {
-			continue
-		}
-		if last != nil && *last == *ce {
-			continue
-		}
-		out = append(out, Event{Turn: i, Stage: t.Stage, CEs: []protocol.Counterexample{*ce}})
-		last = ce
+		out = append(out, Event{Turn: i, Stage: t.Stage, CEs: ces})
+		last = ces
 	}
 	return out
+}
+
+// subset reports whether every counterexample of a is in b.
+func subset(a, b []protocol.Counterexample) bool {
+	for _, ce := range a {
+		if !slices.Contains(b, ce) {
+			return false
+		}
+	}
+	return true
 }
 
 // Snapshot is one snapshot commit with the turn it was taken in.

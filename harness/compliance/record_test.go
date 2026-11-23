@@ -1,6 +1,7 @@
 package compliance_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
+	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
 func TestImportsFramework(t *testing.T) {
@@ -99,6 +102,51 @@ func TestReadTurns_shouldReadARecordWrittenBeforeSeveralCounterexamples(t *testi
 	}
 	if turns[0].Stage != 1 || turns[1].Stage != 2 || !turns[1].ToolCalls["t2"] || !turns[1].ToolCalls["t3"] || len(turns[2].ToolCalls) != 0 {
 		t.Errorf("got %+v", turns)
+	}
+}
+
+func TestEvents_shouldTakeEveryCounterexampleSentAtOnce(t *testing.T) {
+	// setup: stage 42 sends several counterexamples at once (G58). The
+	// recheck sends again only b, still wrong (DR-096), which is not a new
+	// event; b then times out, a different counterexample; later a scoring
+	// sends c with a, which adds c.
+	a := protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "a"}
+	b := protocol.Counterexample{Outcome: protocol.RejectAccepted, Input: "b;", Mode: requirement.ModeClosure}
+	bt := protocol.Counterexample{Outcome: protocol.Timeout, Input: "b;", Mode: requirement.ModeClosure}
+	c := protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "c"}
+	ces := func(cs ...protocol.Counterexample) []protocol.Counterexample { return cs }
+	turns := []compliance.Turn{
+		{Stage: 42, CEs: ces(a, b)}, {Stage: 42, CEs: ces(b)}, {Stage: 42, CEs: ces(b, a)}, {Stage: 42, CEs: ces(bt)},
+		{Stage: 42, CEs: ces(bt)}, {Stage: 42, CEs: ces(c, a)}, {Stage: 42},
+	}
+
+	// execute
+	events := compliance.Events(turns)
+
+	// assert
+	want := []compliance.Event{{Turn: 0, Stage: 42}, {Turn: 1, Stage: 42, CEs: ces(a, b)}, {Turn: 4, Stage: 42, CEs: ces(bt)}, {Turn: 6, Stage: 42, CEs: ces(c, a)}}
+	assertEvents(t, events, want)
+}
+
+func TestReadTurns_shouldReadEveryCounterexampleOfAResult(t *testing.T) {
+	// setup: a scoring at stage 42 that sent three counterexamples (G58)
+	r := protocol.Several([]protocol.Counterexample{
+		{Outcome: protocol.AcceptRejected, Input: "a"},
+		{Outcome: protocol.RejectAccepted, Input: "b;", Mode: requirement.ModeClosure},
+		{Outcome: protocol.Timeout, Input: "(((c"},
+	})
+	line, err := json.Marshal(trial.Entry{Stage: 42, Result: &r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := writeTurns(t, string(line))
+
+	// execute
+	turns, err := compliance.ReadTurns(p)
+
+	// assert
+	if err != nil || len(turns) != 1 || !slices.Equal(turns[0].CEs, r.Counterexamples()) {
+		t.Errorf("want %+v, got %+v (%v)", r.Counterexamples(), turns, err)
 	}
 }
 

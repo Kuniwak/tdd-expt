@@ -1,9 +1,11 @@
 package compliance_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
 )
 
 // fake evaluates snapshots from a table: commit -> evaluation.
@@ -95,5 +97,35 @@ func TestJudge_shouldRestrictTheAgreementToTheEventsInputs(t *testing.T) {
 	// assert: the first event's point is b, which changes tests (deemed)
 	if err != nil || len(got) != 2 || got[0] != compliance.DeemedTestFirst || got[1] != compliance.NoImplementation {
 		t.Errorf("want [deemed-test-first no-implementation], got %v (%v)", got, err)
+	}
+}
+
+func TestJudge_shouldFindTheImplementationPointOnAnyCounterexampleSentAtOnce(t *testing.T) {
+	// setup: the scoring of turn 0 at stage 42 sends x and y together (G58).
+	// The agent writes a test, then fixes only y, the second one. Taking S
+	// from the first counterexample alone would miss the implementation.
+	ces := []protocol.Counterexample{{Outcome: protocol.AcceptRejected, Input: "x"}, {Outcome: protocol.AcceptRejected, Input: "y"}}
+	turns := []compliance.Turn{{Stage: 42, CEs: ces}, {Stage: 42}}
+	ordered := []compliance.Snapshot{{Commit: "a", Turn: 0}, {Commit: "b", Turn: 1}, {Commit: "c", Turn: 1}}
+	eval := fake(map[string]compliance.Evaluation{
+		"a": {Callable: true, Agreed: agreed()},
+		"b": {Callable: true, Agreed: agreed()},
+		"c": {Callable: true, Agreed: agreed("y")},
+	})
+	events := compliance.Events(turns)
+	inputs := make([][]string, len(events))
+	for i, e := range events {
+		for _, ce := range e.CEs {
+			inputs[i] = append(inputs[i], ce.Input)
+		}
+	}
+
+	// execute
+	got, err := compliance.Judge(turns, ordered, events, inputs, map[string]bool{"b": true}, eval)
+
+	// assert: the request has no inputs here; the counterexample event is test-first
+	want := []compliance.Class{compliance.NoImplementation, compliance.TestFirst}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("want %v, got %v (%v)", want, got, err)
 	}
 }
