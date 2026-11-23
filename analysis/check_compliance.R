@@ -71,6 +71,33 @@ check(d2$failed == 2 && nrow(d2$trials) == 2 && all(is.na(d2$trials$TestFirstSha
       "failed or missing secondary results: NA rows, counted")
 check(d$failed == 0, "no failure counted when every record has results")
 
+# ---- the breakdown of formal-plan.md 2.6 added before the freeze (DR-114, G87) ----
+# A record with the rates by kind, the whole test runs, and the red windows
+# of cmd/replay (replay-summary.json); its partner without them (an older
+# compliance-secondary.json and no replay-summary.json).
+runs3 <- tempfile()
+for (g in c("T", "C")) dir.create(file.path(runs3, "pair5", "attempt1", g), recursive = TRUE)
+writeLines(sprintf('{"kinds":{%s},"by_stage":[%s,%s],"by_kind":{"request":%s,"counterexample":%s},"compaction":{"turns":[],"consistent":true,"before":null,"after":null},"granularity":{"test_runs":4,"whole_test_runs":3,"check_runs":0,"episodes":2,"unverified_edits":0,"median_edits":1,"sd_edits":0},"refactoring":{"body_edits":0,"judged":0,"preserving":0,"share":null,"by_stage":[]},"test_first_windows":[["a"],["b"]]}',
+  kinds_json(2, 0, 1, 0, 1), stage_json(1, 2, 0, 1, 0, 0), stage_json(2, 0, 0, 0, 0, 1), rates_json(2, 0, 0, 0, 0), rates_json(0, 0, 1, 0, 1)),
+  file.path(runs3, "pair5", "attempt1", "T", "compliance-secondary.json"))
+writeLines('{"snapshots":3,"imports_typescript":false,"red":{"test_first":2,"observed":2,"red":1,"share":0.5}}', file.path(runs3, "pair5", "attempt1", "T", "replay-summary.json"))
+writeLines(sprintf('{"kinds":{%s},"by_stage":[%s],"compaction":{"turns":[],"consistent":true,"before":null,"after":null},"granularity":{"test_runs":0,"check_runs":0,"episodes":0,"unverified_edits":0,"median_edits":null,"sd_edits":null},"refactoring":{"body_edits":0,"judged":0,"preserving":0,"share":null,"by_stage":[]}}',
+  kinds_json(0, 0, 0, 1, 0), stage_json(1, 0, 0, 0, 1, 0)), file.path(runs3, "pair5", "attempt1", "C", "compliance-secondary.json"))
+writeLines("5 a attempt1", file.path(runs3, "done.txt"))
+d3 <- read_compliance(runs3)
+t5 <- d3$trials[d3$trials$trial == "5-T", ]; c5 <- d3$trials[d3$trials$trial == "5-C", ]
+check(t5$RhoPlusRequest == 1 && t5$RhoMinusRequest == 1 && t5$RhoPlusCounterexample == 0 && t5$RhoMinusCounterexample == 0,
+      "test-first rates of the request and the counterexample events")
+check(is.na(c5$RhoPlusRequest) && is.na(c5$RhoMinusCounterexample), "no by_kind: NA rates")
+check(near(t5$WholeTestRunShare, 3 / 4) && is.na(c5$WholeTestRunShare), "share of the whole test runs; NA without a test run")
+check(t5$RedShare == 0.5 && t5$RedUnobserved == 0 && is.na(c5$RedShare) && is.na(c5$RedUnobserved), "red in the window from replay-summary.json; NA without it")
+check(t5$UnjudgedStages == 1 && c5$UnjudgedStages == 0, "G63-3: the stages without a judged event are counted")
+td3 <- trial_diffs(d3$trials)
+check(near(td3$diff[td3$metric == "UnjudgedStages"], log(2 / 1)) && is.na(td3$diff[td3$metric == "RedShare"]), "the new values have within-pair differences")
+s3 <- compliance_summary(td3, NULL, B = 50)
+check(s3$missing[s3$metric == "RedShare"] == 1 && s3$n[s3$metric == "RedShare"] == 0 && s3$missing[s3$metric == "UnjudgedStages"] == 0,
+      "G63-3: the summary gives the pairs left out for a missing value")
+
 # ---- differences ----
 td <- trial_diffs(tr)
 x <- td[td$pair == "1", ]

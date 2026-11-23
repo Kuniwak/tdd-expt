@@ -6,7 +6,8 @@
 #
 # Input: per trial, compliance-secondary.json of harness/cmd/compliance (the
 # secondary results, apart from compliance.json, which holds what the
-# decision of pilot a uses). A record whose secondary results failed
+# decision of pilot a uses) and the "red" object of replay-summary.json of
+# harness/cmd/replay (G87). A record whose secondary results failed
 # ({"error": ...}) or are missing gives NA (assumption G73).
 
 source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "design.R"))
@@ -21,7 +22,16 @@ trial_kinds <- c(
   GranularityMedian = "count", GranularitySD = "count", Episodes = "count",
   TestRuns = "count", CheckRuns = "count", UnverifiedEdits = "count",
   # metric 7
-  RefactorShare = "diff", BodyEdits = "count"
+  RefactorShare = "diff", BodyEdits = "count",
+  # the breakdown of 2.6 added before the freeze (DR-114, G87): test-first
+  # rates of the request and the counterexample events, the share of the
+  # test runs that ran every test, the share of the test-first events with a
+  # failing test in the window (cmd/replay) and the test-first events whose
+  # window had no observed run
+  RhoPlusRequest = "diff", RhoMinusRequest = "diff", RhoPlusCounterexample = "diff", RhoMinusCounterexample = "diff",
+  WholeTestRunShare = "diff", RedShare = "diff", RedUnobserved = "count",
+  # G63-3: the stages left out of the course for want of a judged event
+  UnjudgedStages = "count"
 )
 
 # Values per stage (time points "last" and the milestones).
@@ -33,8 +43,9 @@ num <- function(x) if (is.null(x) || length(x) == 0) NA_real_ else as.numeric(x)
 share <- function(k, n) ifelse(n > 0, k / n, NA_real_)
 
 # The trial-level values of one compliance-secondary.json (parsed by
-# jsonlite); NA when it holds no results.
-trial_values <- function(j) {
+# jsonlite) and the red windows of the record's replay-summary.json (r, its
+# "red" object or NULL); NA when they hold no results.
+trial_values <- function(j, r = NULL) {
   if (is.null(j$kinds)) j$kinds <- list(test_first = NA_real_, deemed = NA_real_, test_last = NA_real_, no_test = NA_real_)
   k <- j$kinds
   n <- k$test_first + k$deemed + k$test_last + k$no_test
@@ -42,14 +53,29 @@ trial_values <- function(j) {
     a <- j$compaction$after; b <- j$compaction$before
     if (is.null(a) || is.null(b)) NA_real_ else num(a[[field]]) - num(b[[field]])
   }
-  g <- j$granularity; r <- j$refactoring
+  g <- j$granularity; ref <- j$refactoring
+  kind <- function(k, field) num(j$by_kind[[k]][[field]])
+  unjudged <- if (is.data.frame(j$by_stage)) sum(j$by_stage$judged == 0) else if (is.null(j$error)) 0 else NA_real_
   data.frame(
     TestFirstShare = share(k$test_first, n), DeemedShare = share(k$deemed, n),
     TestLastShare = share(k$test_last, n), NoTestShare = share(k$no_test, n),
     RhoPlusChange = change("rho_plus"), RhoMinusChange = change("rho_minus"),
     GranularityMedian = num(g$median_edits), GranularitySD = num(g$sd_edits), Episodes = num(g$episodes),
     TestRuns = num(g$test_runs), CheckRuns = num(g$check_runs), UnverifiedEdits = num(g$unverified_edits),
-    RefactorShare = num(r$share), BodyEdits = num(r$body_edits))
+    RefactorShare = num(ref$share), BodyEdits = num(ref$body_edits),
+    RhoPlusRequest = kind("request", "rho_plus"), RhoMinusRequest = kind("request", "rho_minus"),
+    RhoPlusCounterexample = kind("counterexample", "rho_plus"), RhoMinusCounterexample = kind("counterexample", "rho_minus"),
+    WholeTestRunShare = if (is.null(g$whole_test_runs)) NA_real_ else share(num(g$whole_test_runs), num(g$test_runs)),
+    RedShare = num(r$share), RedUnobserved = if (is.null(r)) NA_real_ else num(r$test_first) - num(r$observed),
+    UnjudgedStages = unjudged)
+}
+
+# The red windows of a record (the "red" object of replay-summary.json that
+# cmd/replay writes after cmd/compliance; G87), or NULL.
+read_red <- function(rec) {
+  path <- file.path(rec, "replay-summary.json")
+  if (!file.exists(path)) return(NULL)
+  jsonlite::fromJSON(path)$red
 }
 
 # The stage-level values of one compliance-secondary.json: a row per stage with an
@@ -79,7 +105,7 @@ read_compliance <- function(runs) {
     j <- read_secondary(tr$dir)
     if (!is.null(j$error)) failed <- failed + 1
     id <- data.frame(pair = done$pair[i], type = done$type[i], group = as.integer(g == "T"), trial = paste0(done$pair[i], "-", g), stringsAsFactors = FALSE)
-    trials[[length(trials) + 1]] <- cbind(id, trial_values(j))
+    trials[[length(trials) + 1]] <- cbind(id, trial_values(j, read_red(tr$dir)))
     s <- stage_values(j)
     if (nrow(s) > 0) stages[[length(stages) + 1]] <- cbind(id[rep(1, nrow(s)), ], s, row.names = NULL)
   }
@@ -140,18 +166,20 @@ compliance_points <- function(sd, points = milestones) {
   point_diffs(sd, points)
 }
 
-# One row per metric and time point: n pairs used, median, interval.
+# One row per metric and time point: n pairs used, missing (pairs left out
+# because a value is NA on either side; G63-3), median, interval.
 compliance_summary <- function(td, pd, B = 1000, seed = 1) {
   set.seed(seed)
   rows <- rbind(td[, c("metric", "point", "diff")], if (!is.null(pd)) pd[, c("metric", "point", "diff")])
   kinds <- c(trial_kinds, stage_kinds)
   keys <- unique(rows[, c("metric", "point")])
   out <- do.call(rbind, lapply(seq_len(nrow(keys)), function(i) {
-    s <- median_interval(rows$diff[rows$metric == keys$metric[i] & rows$point == keys$point[i]], B)
+    x <- rows$diff[rows$metric == keys$metric[i] & rows$point == keys$point[i]]
+    s <- median_interval(x, B)
     level <- if (keys$point[i] == "trial") "trial" else "stage"
     kind <- if (level == "trial") trial_kinds[[keys$metric[i]]] else stage_kinds[[keys$metric[i]]]
     data.frame(level = level, metric = keys$metric[i], kind = kind, point = keys$point[i],
-               n = s[["n"]], median = s[["median"]], lo = s[["lo"]], hi = s[["hi"]], stringsAsFactors = FALSE)
+               n = s[["n"]], missing = sum(is.na(x)), median = s[["median"]], lo = s[["lo"]], hi = s[["hi"]], stringsAsFactors = FALSE)
   }))
   out[order(out$level != "trial", match(out$metric, names(kinds)), out$point != "last", out$point), ]
 }

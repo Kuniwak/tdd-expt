@@ -2,7 +2,11 @@
 # assumption G63). Writes into <out dir>:
 #   compliance-trials.tsv    every pair's T, C and difference of the trial-level values
 #   compliance-stages.tsv    the same for the stage-level values, per stage
-#   compliance-summary.tsv   median and pair bootstrap interval per metric and time point
+#   compliance-summary.tsv   median and pair bootstrap interval per metric and time point,
+#                            with the pairs left out for a missing value (G63-3)
+# It reads each record's compliance-secondary.json and, for the red in the
+# window, the replay-summary.json that cmd/replay writes after cmd/compliance
+# (G87).
 #   compliance.pdf           the figures
 #
 # Usage: Rscript run_compliance.R <runs dir> <out dir> [n | -] [B] [milestones] [stage_plan=<file>]
