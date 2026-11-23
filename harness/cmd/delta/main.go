@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -43,15 +44,20 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	gate := compliance.ComputeGate(trials)
-	fmt.Printf("judged T %d, C %d; unjudgeable T %d, C %d\n", gate.Judged["T"], gate.Judged["C"], gate.Unjudgeable["T"], gate.Unjudgeable["C"])
-	fmt.Printf("rho+: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTPlus, gate.PhiCPlus, gate.DeltaPlus)
-	fmt.Printf("rho-: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTMinus, gate.PhiCMinus, gate.DeltaMinus)
-	fmt.Printf("unjudgeable share: %.0f%%\n", 100*gate.UnjudgeableShare())
+	report(os.Stdout, compliance.ComputeGate(trials), *extended)
+}
+
+// report prints the rates, the deltas, the unjudgeable share, its note and
+// the decision.
+func report(w io.Writer, gate compliance.Gate, extended bool) {
+	fmt.Fprintf(w, "judged T %d, C %d; unjudgeable T %d, C %d\n", gate.Judged["T"], gate.Judged["C"], gate.Unjudgeable["T"], gate.Unjudgeable["C"])
+	fmt.Fprintf(w, "rho+: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTPlus, gate.PhiCPlus, gate.DeltaPlus)
+	fmt.Fprintf(w, "rho-: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTMinus, gate.PhiCMinus, gate.DeltaMinus)
+	fmt.Fprintf(w, "unjudgeable share: %.0f%%\n", 100*gate.UnjudgeableShare())
 	if note := gate.LimitNote(); note != "" {
-		fmt.Println("note:", note)
+		fmt.Fprintln(w, "note:", note)
 	}
-	fmt.Println("decision:", gate.Decide(*extended))
+	fmt.Fprintln(w, "decision:", gate.Decide(extended))
 }
 
 // readTrials reads what the gate needs from the compliance.json of both
