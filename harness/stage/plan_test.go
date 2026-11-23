@@ -10,7 +10,9 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
-// planRequests parses appendix A.2 of the formal plan into stage -> type -> text.
+// planRequests parses appendix A.2 of the formal plan into stage -> type ->
+// text. A quoted line under a stage is the supplement that follows the text
+// of every type at that stage.
 func planRequests(t *testing.T) (string, map[int]map[stage.RequestType]string) {
 	t.Helper()
 	plan := formalplan.Read(t)
@@ -22,6 +24,7 @@ func planRequests(t *testing.T) (string, map[int]map[stage.RequestType]string) {
 	a2 := formalplan.Section(t, plan, "### A.2 依頼文の全文", "### A.3")
 	types := map[string]stage.RequestType{"a": stage.TypeA, "b": stage.TypeB, "c": stage.TypeC}
 	got := map[int]map[stage.RequestType]string{}
+	supplements := map[int]string{}
 	k := 0
 	for _, line := range strings.Split(a2, "\n") {
 		if m := regexp.MustCompile(`^#### 段階 (\d+)`).FindStringSubmatch(line); m != nil {
@@ -29,6 +32,13 @@ func planRequests(t *testing.T) (string, map[int]map[stage.RequestType]string) {
 			got[k] = map[stage.RequestType]string{}
 		} else if m := regexp.MustCompile(`^- ([abc])：(.*)$`).FindStringSubmatch(line); m != nil {
 			got[k][types[m[1]]] = m[2]
+		} else if m := regexp.MustCompile(`^> (.*)$`).FindStringSubmatch(line); m != nil && k > 0 {
+			supplements[k] += m[1]
+		}
+	}
+	for k, s := range supplements {
+		for tau := range got[k] {
+			got[k][tau] += s
 		}
 	}
 	return fixed, got

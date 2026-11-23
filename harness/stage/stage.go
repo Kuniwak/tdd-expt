@@ -104,6 +104,9 @@ type requestTable struct {
 		A     string `json:"a"`
 		B     string `json:"b"`
 		C     string `json:"c"`
+		// Supplement follows the request of every type at the stage; it
+		// is not counted in the length of a type (formal-plan.md 1.8).
+		Supplement string `json:"supplement,omitempty"`
 	} `json:"stages"`
 }
 
@@ -126,7 +129,8 @@ func mustLoadRequests(data []byte) requestTable {
 }
 
 // Request returns q_{tau,k}, the full request sent at stage k (appendix A.2).
-// The first stage is prefixed with the fixed sentence of formal-plan.md 1.8.
+// The first stage is prefixed with the fixed sentence of formal-plan.md 1.8;
+// a stage with a supplement has it appended, the same for every type.
 func Request(tau RequestType, k int) string {
 	if k < FirstJSDoc || k > Count {
 		panic("stage: Request called with a stage out of range")
@@ -143,6 +147,7 @@ func Request(tau RequestType, k int) string {
 	default:
 		panic("stage: unknown request type")
 	}
+	body += s.Supplement
 	if k == FirstJSDoc {
 		return requests.Fixed + body
 	}
