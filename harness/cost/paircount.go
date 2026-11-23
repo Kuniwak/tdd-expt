@@ -3,6 +3,8 @@ package cost
 import (
 	"math"
 	"sort"
+
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
 // CappedTrialCost returns the token cost a trial with the given per-stage
@@ -57,33 +59,24 @@ func PairCount(in PairCountInput) PairCountResult {
 	return PairCountResult{WallClock: wall, Window: window, Pairs: min(wall, window)}
 }
 
-// A StageCut is one of the cuts of formal-plan.md 3.4: whole schools are
-// removed from the end, the mode stage 42 stays last, and the deletion stage
-// 43 goes with JSDuck.
-type StageCut int
+// A StageCut is one of the cuts of formal-plan.md 3.4 (stage.Cut).
+type StageCut = stage.Cut
 
 const (
-	CutNone StageCut = iota
-	CutTypeScript
-	CutTypeScriptAndJSDuck
+	CutNone                = stage.NoCut
+	CutTypeScript          = stage.CutTypeScript
+	CutTypeScriptAndJSDuck = stage.CutTypeScriptAndJSDuck
 )
-
-func (c StageCut) String() string {
-	return [...]string{"none", "typescript", "typescript+jsduck"}[c]
-}
 
 // Cut keeps the stages a cut leaves. The costs of the kept stages are those
 // measured with every stage, which approximates the cut sequence (G35).
 func Cut(perStage map[int]Cost, c StageCut) map[int]Cost {
+	p := stage.PlanOf(c)
 	out := map[int]Cost{}
 	for k, v := range perStage {
-		switch {
-		case c >= CutTypeScript && k >= 33 && k <= 41:
-			continue
-		case c >= CutTypeScriptAndJSDuck && (k >= 29 && k <= 32 || k == 43):
-			continue
+		if p.Contains(k) {
+			out[k] = v
 		}
-		out[k] = v
 	}
 	return out
 }
