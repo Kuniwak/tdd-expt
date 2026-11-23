@@ -11,7 +11,8 @@
 // unmeasured are counted on the standard error: they are missing (DR-116,
 // decision 2: three days before the main experiment's deadline). A record
 // reaching that day between its stages stops there and is counted too.
-// A record whose measurement fails with an error is missing for its pair:
+// A record whose measurement fails with an error is missing for its pair
+// from the stage that failed on; the stages measured before it are kept:
 // the error is kept in testability-error.txt of the record, the
 // measurement goes on to the next record, and the records and pairs that
 // failed are counted on the standard error. Run again, the tool skips the
@@ -96,10 +97,10 @@ func main() {
 }
 
 // run measures the records in the order of their pairs (schedule). A
-// record whose measurement fails is missing for its pair, and the
-// measurement goes on (G118). The records that failed or were left at the
-// stop time are counted on the standard error, without their names or
-// groups.
+// record whose measurement fails is missing for its pair from the stage
+// that failed on, and the measurement goes on (G118). The records that
+// failed or were left at the stop time are counted on the standard error,
+// without their names or groups.
 func (t tool) run(recs []string, only []int) {
 	left, failed := schedule(recs, t.stopAt, time.Now, func(rec string) error {
 		return once(rec, func(rec string) error { return t.record(rec, only) })

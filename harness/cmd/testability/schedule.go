@@ -121,8 +121,8 @@ func openRows(path string) (*os.File, error) {
 // deadline, and the pairs not measured are missing). A zero stopAt never
 // stops. A record whose measuring returns errStopped stopped between its
 // stages and is left with the rest. A record whose measuring returns any
-// other error is missing for its pair, and the measurement goes on to the
-// next record (assumption G118). It returns the records left, fully or
+// other error is missing for its pair from the stage that failed on, and
+// the measurement goes on to the next record (assumption G118). It returns the records left, fully or
 // partly unmeasured, at the stop time, and the records that failed.
 func schedule(recs []string, stopAt time.Time, now func() time.Time, measure func(string) error) (left, failed []string) {
 	ordered := slices.Clone(recs)
@@ -144,9 +144,9 @@ func schedule(recs []string, stopAt time.Time, now func() time.Time, measure fun
 // failed with, without the record's path or group (G42).
 const errorFile = "testability-error.txt"
 
-// once measures a record unless its measurement failed before: a record that
-// failed is missing for its pair, and running the tool again leaves it so
-// (assumption G118). The error, other than a stop, is kept in errorFile.
+// once measures a record unless its measurement failed before: the stages of
+// a record that failed, from the stage that failed on, are missing for its
+// pair, and running the tool again leaves them so (assumption G118). The error, other than a stop, is kept in errorFile.
 func once(rec string, measure func(string) error) error {
 	if b, err := os.ReadFile(filepath.Join(rec, errorFile)); err == nil {
 		return fmt.Errorf("failed before: %s", b)
@@ -160,11 +160,13 @@ func once(rec string, measure func(string) error) error {
 }
 
 // report counts on w the records that failed and the records left at the
-// stop time, and the pairs they belong to, without their names or groups:
-// all of them are missing (DR-116, decision 2; G118).
+// stop time, and the pairs they belong to, without their names or groups.
+// The stages of a record measured before its error or the stop time are
+// kept and used; the stages from there on are missing (DR-116, decision 2;
+// G112, G118).
 func report(w io.Writer, stopAt time.Time, left, failed []string) {
 	if len(failed) > 0 {
-		fmt.Fprintf(w, "testability: %d records of %d pairs failed with an error (missing)\n", len(failed), unmeasuredPairs(failed))
+		fmt.Fprintf(w, "testability: %d records of %d pairs failed with an error (missing from the stage that failed on)\n", len(failed), unmeasuredPairs(failed))
 	}
 	if len(left) > 0 {
 		fmt.Fprintf(w, "testability: stopped at %s: %d records of %d pairs not measured (missing)\n", stopAt.Format("2006-01-02"), len(left), unmeasuredPairs(left))

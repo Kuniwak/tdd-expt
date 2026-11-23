@@ -240,7 +240,7 @@ func TestReport_shouldCountTheFailedAndLeftRecordsWithoutNames(t *testing.T) {
 
 	// assert
 	got := b.String()
-	want := "testability: 3 records of 2 pairs failed with an error (missing)\n" +
+	want := "testability: 3 records of 2 pairs failed with an error (missing from the stage that failed on)\n" +
 		"testability: stopped at 2026-12-18: 2 records of 1 pairs not measured (missing)\n"
 	if got != want {
 		t.Errorf("want %q, got %q", want, got)

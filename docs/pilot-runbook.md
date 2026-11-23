@@ -393,7 +393,7 @@ done
 ```
 
 `cmd/testability` は、最後の組が終わったら、ほかの試行の後のツールより先に、最初に動かす。測定に使える日を多く残すためである（DR-116 の決定 2）。受け入れた組を組の番号の順に測り、2026-12-18（期限の 3 日前）になったら、新しい記録も、記録の中の新しい時点の測定も始めない。止まったときは、標準エラーに `testability: stopped at 2026-12-18: <記録の数> records of <組の数> pairs not measured (missing)` を出す。この組は $F_5$ の欠測として、その数を報告する（計画 3.4、DR-116 の決定 2）。
-測定がエラーで失敗した記録は、その組の $F_5$ の欠測とし、測定は次の記録へ進む。エラーの文は、群と記録のパスを伏せて、記録の `testability-error.txt` に残る。標準エラーには `testability: <記録の数> records of <組の数> pairs failed with an error (missing)` の件数だけが出る。この組も欠測として、その数を報告する（G118）。
+測定がエラーで失敗した記録は、失敗した時点から後の時点を、その組の $F_5$ のその時点の欠測とし、測定は次の記録へ進む。失敗の前に測れた時点の行は `testability.jsonl` に残り、解析に使う（時点ごとの欠測。止める日で止まった記録と同じ。G112、G118）。エラーの文は、群と記録のパスを伏せて、記録の `testability-error.txt` に残る。標準エラーには `testability: <記録の数> records of <組の数> pairs failed with an error (missing from the stage that failed on)` の件数だけが出る。記録の数は、失敗した時点から後に欠測の時点がある記録の数で、組の数は、そうした記録が 1 つでもある組の数である。この組も、欠測の時点がある組として、その数を報告する（G118）。
 測定が途中で止まったとき（電源の喪失、プロセスの終了、ホストの再起動など）は、同じコマンドをもう一度動かして再開する。`cmd/testability` は、記録の `testability.jsonl` に行がある時点（測り終えた時点）と、`testability-error.txt` がある記録（エラーで失敗した記録）を飛ばし、残りの時点だけを組の番号の順に測る（G118、G119）。止まったときに測っていた時点は、行が書かれていないので、初めから測り直す。再開しても `-stop-on 2026-12-18` は同じで、その日の後には何も始めない。再開する前に、前の実行の固定のエージェントと計測のコンテナが残っていないかを `docker ps -q | wc -l` の件数で確かめ、残っていれば利用者に伝える。
 
 2 つのコード化（計画 2.6 の指標 3 と 8、G64）は、`cmd/style blind -scheme overfit -seed 1 -out ../runs/main/style-overfit $recs` と `cmd/style blind -scheme testform -seed 1 -out ../runs/main/style-testform $recs` の後に、それぞれ `code`（反例への過剰適合は `review` と `agree` も）を済ませる。`key.tsv` は、コード化と読み直しが済むまで開かない（G51）。
