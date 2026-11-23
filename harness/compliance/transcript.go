@@ -13,8 +13,10 @@ type Call struct {
 	ID      string
 	Name    string
 	Command string // the Bash command, if any
-	Result  string
-	IsError bool
+	// FilePath and Content are those of a Write call.
+	FilePath, Content string
+	Result            string
+	IsError           bool
 }
 
 // ReadTranscript reads the tool calls of a stream-json transcript in order.
@@ -55,11 +57,13 @@ func ReadTranscript(file string) ([]Call, error) {
 			switch {
 			case e.Type == "assistant" && b.Type == "tool_use":
 				var in struct {
-					Command string `json:"command"`
+					Command  string `json:"command"`
+					FilePath string `json:"file_path"`
+					Content  string `json:"content"`
 				}
 				_ = json.Unmarshal(b.Input, &in)
 				index[b.ID] = len(calls)
-				calls = append(calls, Call{ID: b.ID, Name: b.Name, Command: in.Command})
+				calls = append(calls, Call{ID: b.ID, Name: b.Name, Command: in.Command, FilePath: in.FilePath, Content: in.Content})
 			case e.Type == "user" && b.Type == "tool_result":
 				if i, ok := index[b.ToolUseID]; ok {
 					calls[i].Result, calls[i].IsError = resultText(b.Content), b.IsError

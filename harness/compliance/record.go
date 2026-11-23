@@ -210,3 +210,37 @@ func (s Snapshots) vitestGlobals(commit string) bool {
 	}
 	return false
 }
+
+// File reads a file of a snapshot; rev is a commit, or a commit with "^"
+// for the snapshot before it.
+func (s Snapshots) File(rev, p string) (string, bool) {
+	out, err := exec.Command("git", "--git-dir", s.GitDir, "show", rev+":"+p).Output()
+	return string(out), err == nil
+}
+
+// Edits reports whether a snapshot added, changed, or deleted a code file
+// outside node_modules (an edit of DR-106 metric 6), and whether one of
+// them is a body file, reachable from src/index.ts before or after the
+// change (metric 7, assumption G63).
+func (s Snapshots) Edits(commit string) (code, body bool, err error) {
+	paths, err := s.Changed(commit)
+	if err != nil {
+		return false, false, err
+	}
+	var changed []string
+	for _, p := range paths {
+		if isCode(p) {
+			changed = append(changed, p)
+		}
+	}
+	if len(changed) == 0 {
+		return false, false, nil
+	}
+	for _, rev := range []string{commit, commit + "^"} {
+		files := BodyFiles(func(p string) (string, bool) { return s.File(rev, p) })
+		if slices.ContainsFunc(changed, func(p string) bool { return files[p] }) {
+			return true, true, nil
+		}
+	}
+	return true, false, nil
+}

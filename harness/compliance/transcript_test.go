@@ -43,3 +43,20 @@ func TestCompactions_shouldPlaceEachCompactionInTheTurnWhoseStreamHoldsIt(t *tes
 		t.Errorf("want [1 2] in 3 turns, got %v in %d (%v)", got, inits, err)
 	}
 }
+
+func TestReadTranscript_shouldKeepTheFileAndContentOfAWrite(t *testing.T) {
+	// setup: a check script written outside the work directory, then run
+	p := writeTranscript(t,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Write","input":{"file_path":"/tmp/c.mjs","content":"parse('a')"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"node /tmp/c.mjs"}}]}}`,
+	)
+
+	// execute
+	got, err := compliance.ReadTranscript(p)
+
+	// assert
+	if err != nil || len(got) != 2 || got[0].FilePath != "/tmp/c.mjs" || got[0].Content != "parse('a')" || got[1].Command != "node /tmp/c.mjs" {
+		t.Errorf("got %+v (%v)", got, err)
+	}
+}
