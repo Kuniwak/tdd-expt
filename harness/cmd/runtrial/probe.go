@@ -62,7 +62,12 @@ func (r *run) probe(tr *env.Trial) error {
 	if err := os.WriteFile(r.path("probe.json"), b, 0o644); err != nil {
 		return err
 	}
-	base := filepath.Join(r.harness, "env", "probe-baseline-"+r.group+".json")
+	return checkBaseline(filepath.Join(r.harness, "env", "probe-baseline-"+r.group+".json"), b)
+}
+
+// checkBaseline compares a probe with the baseline in the file base,
+// writing the baseline when there is none yet.
+func checkBaseline(base string, b []byte) error {
 	want, err := os.ReadFile(base)
 	if os.IsNotExist(err) {
 		return os.WriteFile(base, b, 0o644)
