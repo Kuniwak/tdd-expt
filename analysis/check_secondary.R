@@ -34,6 +34,10 @@ check(c1$final_tok == 4 && c1$startup_tok == 3 && c1$stage1_tok == 1 && c1$compl
       "trial frame: a completed trial's sums, completion and send-backs")
 check(near(c1$final_tok_nocw, 2.4) && c1$usage_limits == 1 && t1$interventions == 2 && c1$residual == 0.01, "trial frame: breakdown sums and the trial's counts")
 check(trial_frame(tsv, n = 5)$completed[tf$trial == "1-C"] == 0, "completion needs stage n")
+# Completion is reaching stage n (plan 2.6, "段階 43 に到達した"), so a trial
+# truncated at stage n counts (the addendum to G72).
+tn <- trial_frame(trial_rows(3, "T", c(1, 1, 1, 1), truncated = TRUE), n = 4)
+check(tn$completed == 1 && tn$reached == 4, "completion: a trial truncated at stage n reached it")
 tp <- trial_pairs(tf)
 r <- tp[tp$pair == "1" & tp$metric == "final_tok", ]
 check(near(r$diff, log(14 / 4)) && r$bound, "the pair's final ratio, marked as a lower bound")

@@ -70,7 +70,8 @@ stage_frame <- function(tsv) {
 
 # One row per trial: the stage 1, start-up (stages 1..3) and final costs
 # (every stage observed; a truncated trial's sum is a lower bound), the stage
-# reached, completion (passed stage n), and the trial's counts. *_bound
+# reached, completion (reached stage n, truncated there or not: plan 2.6,
+# the addendum to G72), and the trial's counts. *_bound
 # marks a sum that is a lower bound.
 trial_frame <- function(tsv, n = last_stage) {
   sf <- stage_frame(tsv)
@@ -80,7 +81,7 @@ trial_frame <- function(tsv, n = last_stage) {
     t <- tsv[tsv$trial == s$trial[1] & tsv$metric == "tok", ]
     truncated <- any(s$cens == 1)
     out <- data.frame(pair = as.character(s$pair[1]), type = s$type[1], group = s$group[1], trial = s$trial[1],
-                      reached = max(t$reached), completed = as.integer(first(t$completed) == 1 && max(t$reached) >= n && !truncated),
+                      reached = max(t$reached), completed = as.integer(max(t$reached) >= n),
                       truncated = truncated, stringsAsFactors = FALSE)
     for (m in c("tok", "time")) {
       out[[paste0("stage1_", m)]] <- if (1 %in% s$stage) s[[m]][s$stage == 1] else NA_real_
