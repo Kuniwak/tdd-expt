@@ -70,6 +70,11 @@ func Draw(rng *rand.Rand, k int, scope protocol.Scope, asks oracle.Asks) ([]Case
 	if scope == protocol.Milestone {
 		size = MilestoneSize
 	}
+	return DrawSized(rng, k, scope, size, asks)
+}
+
+// DrawSized draws a sample of the scope as Draw does, with the given size.
+func DrawSized(rng *rand.Rand, k int, scope protocol.Scope, size Size, asks oracle.Asks) ([]Case, Report, error) {
 	s := sampler{rng: rng, k: k, scope: scope, judge: asks.Judge, seen: map[string]bool{}}
 	limit := attemptsPerCase * (size.Valid + size.Invalid)
 	var valid, invalid []Case
