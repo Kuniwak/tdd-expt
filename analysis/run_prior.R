@@ -1,0 +1,43 @@
+# The metrics added after comparing with prior TDD studies (formal-plan.md
+# 2.6, DR-106 metrics 1, 2, 3 and 8; assumption G63). Writes into <out dir>:
+#   prior-groups.tsv    each group's median and quartiles per metric and time point
+#   prior-pairs.tsv     every pair's T, C and difference per metric and stage
+#   prior-summary.tsv   median difference and pair bootstrap interval per metric and time point
+#   prior.pdf           the scatter plots against cost (unless <cost.tsv> is "-")
+#   codes-<scheme>.tsv  per coding directory: items per group, time point and category
+#   codes-<scheme>-pairs.tsv  the T and C categories of each pair at a stage
+#
+# Usage: Rscript run_prior.R <runs dir> <cost.tsv | -> <out dir> <groups | pooled> [B] [coding dir]...
+# "pooled" drops the group labels (the pilot, G56): no pair differences,
+# every table and figure pools both groups. B is the bootstrap replicates
+# (B_boot of assumption G24). A coding directory is one of harness/cmd/style,
+# read only after its coding and review are done (G51).
+source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "prior.R"))
+
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) < 4 || !(args[4] %in% c("groups", "pooled"))) stop("usage: run_prior.R <runs dir> <cost.tsv | -> <out dir> <groups | pooled> [B] [coding dir]...")
+out <- args[3]
+pooled <- args[4] == "pooled"
+B <- if (length(args) >= 5) as.integer(args[5]) else 1000
+codings <- if (length(args) >= 6) args[6:length(args)] else character()
+dir.create(out, showWarnings = FALSE, recursive = TRUE)
+write_tsv <- function(d, name) write.table(d, file.path(out, name), sep = "\t", quote = FALSE, row.names = FALSE, na = "NA")
+
+d <- read_prior(args[1])
+if (pooled) d <- pool(d)
+write_tsv(group_summary(d), "prior-groups.tsv")
+if (!pooled) {
+  sd <- stage_diffs(d, prior_kinds)
+  write_tsv(sd, "prior-pairs.tsv")
+  write_tsv(design_summary(point_diffs(sd, milestones), B = B, kinds = prior_kinds), "prior-summary.tsv")
+}
+if (args[2] != "-") {
+  cost <- read.delim(args[2], colClasses = c(pair = "character", trial = "character", type = "character", metric = "character"))
+  plot_prior(d, cost, file.path(out, "prior.pdf"))
+}
+for (dir in codings) {
+  scheme <- if (file.exists(file.path(dir, "scheme.txt"))) trimws(readLines(file.path(dir, "scheme.txt"))[1]) else "build"
+  codes <- read_codes(dir)
+  write_tsv(code_table(codes, pooled = pooled), paste0("codes-", scheme, ".tsv"))
+  if (!pooled) write_tsv(code_pairs(codes), paste0("codes-", scheme, "-pairs.tsv"))
+}
