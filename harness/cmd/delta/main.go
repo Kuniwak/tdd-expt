@@ -47,15 +47,35 @@ func main() {
 	report(os.Stdout, compliance.ComputeGate(trials), *extended)
 }
 
-// report prints the rates, the deltas, the unjudgeable share, its note and
-// the decision.
+// report prints the rates, the deltas, the unjudgeable share, its notes and
+// the decision. A group whose every trial is unjudgeable has an undefined
+// phi and so an undefined delta (DR-110, G77 1 (c)).
 func report(w io.Writer, gate compliance.Gate, extended bool) {
 	fmt.Fprintf(w, "judged T %d, C %d; unjudgeable T %d, C %d\n", gate.Judged["T"], gate.Judged["C"], gate.Unjudgeable["T"], gate.Unjudgeable["C"])
-	fmt.Fprintf(w, "rho+: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTPlus, gate.PhiCPlus, gate.DeltaPlus)
-	fmt.Fprintf(w, "rho-: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTMinus, gate.PhiCMinus, gate.DeltaMinus)
+	rate := func(grp string, x float64) string {
+		if gate.Judged[grp] == 0 {
+			return "undefined"
+		}
+		return fmt.Sprintf("%.2f", x)
+	}
+	delta := func(x float64) string {
+		if !gate.Defined() {
+			return "undefined"
+		}
+		return fmt.Sprintf("%.2f", x)
+	}
+	fmt.Fprintf(w, "rho+: phi_T %s, phi_C %s, Delta %s\n", rate("T", gate.PhiTPlus), rate("C", gate.PhiCPlus), delta(gate.DeltaPlus))
+	fmt.Fprintf(w, "rho-: phi_T %s, phi_C %s, Delta %s\n", rate("T", gate.PhiTMinus), rate("C", gate.PhiCMinus), delta(gate.DeltaMinus))
 	fmt.Fprintf(w, "unjudgeable share: %.0f%%\n", 100*gate.UnjudgeableShare())
 	if note := gate.LimitNote(); note != "" {
 		fmt.Fprintln(w, "note:", note)
+	}
+	if !gate.Defined() {
+		then := "extend to ten pairs"
+		if extended {
+			then = "do not proceed"
+		}
+		fmt.Fprintln(w, "note: every trial of a group is unjudgeable, so its phi is undefined (DR-110):", then)
 	}
 	fmt.Fprintln(w, "decision:", gate.Decide(extended))
 }

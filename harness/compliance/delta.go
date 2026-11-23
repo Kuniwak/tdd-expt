@@ -55,20 +55,22 @@ const (
 	Proceed Decision = "proceed to the main experiment"
 	Stop    Decision = "do not proceed"
 	Extend  Decision = "add pairs until ten are accepted"
-	// Undecidable: a group has no judged trial, so its phi is undefined;
-	// the owner decides (assumption G38).
-	Undecidable Decision = "undecidable: a group has no judged trial"
 )
 
 // Decide applies formal-plan.md 2.5 with DR-097 (either delta suffices) and,
 // after five pairs, the extension rule of DR-082 applied to both deltas
-// (assumptions-goal2.md G21).
+// (assumptions-goal2.md G21). When every trial of a group is unjudgeable,
+// its phi is undefined: after five pairs the pilot extends to ten, and
+// after ten it does not proceed (DR-110, G77 1 (c)).
 func (g Gate) Decide(extended bool) Decision {
 	// Deltas are differences of fractions of at most ten trials; compare
 	// with a tolerance so that 6/10 - 4/10 counts as 0.2.
 	const eps = 1e-9
-	if g.Judged != nil && (g.Judged["T"] == 0 || g.Judged["C"] == 0) {
-		return Undecidable
+	if !g.Defined() {
+		if extended {
+			return Stop
+		}
+		return Extend
 	}
 	if extended {
 		if g.DeltaPlus >= 0.2-eps || g.DeltaMinus >= 0.2-eps {
@@ -83,6 +85,12 @@ func (g Gate) Decide(extended bool) Decision {
 		return Stop
 	}
 	return Extend
+}
+
+// Defined reports whether both phis are defined, that is, whether each
+// group has a judged trial. A Gate without counts is taken as defined.
+func (g Gate) Defined() bool {
+	return g.Judged == nil || (g.Judged["T"] > 0 && g.Judged["C"] > 0)
 }
 
 // UnjudgeableShare is the share of unjudgeable trials (DR-099) among the

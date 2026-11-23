@@ -72,16 +72,45 @@ func TestGate_shouldTreatADeltaOfExactlyPointTwoAsMeetingTheThreshold(t *testing
 	}
 }
 
-func TestGate_shouldNotDecideWhenAGroupHasNoJudgedTrial(t *testing.T) {
-	// setup: every C trial is unjudgeable (DR-099), so phi_C is undefined
-	trials := []compliance.TrialResult{{Group: "T", DidTDDPlus: true}, {Group: "C", Unjudgeable: true}}
+func TestGate_shouldExtendToTenPairsWhenAGroupHasNoJudgedTrialAfterFive(t *testing.T) {
+	// setup: every C trial is unjudgeable (DR-099), so phi_C is undefined;
+	// the T trials alone would proceed (DR-110, G77 1 (c))
+	trials := []compliance.TrialResult{{Group: "T", DidTDDPlus: true, DidTDDMinus: true}, {Group: "C", Unjudgeable: true}}
 
 	// execute
 	got := compliance.ComputeGate(trials).Decide(false)
 
 	// assert
-	if got != compliance.Undecidable {
-		t.Errorf("want %v, got %v", compliance.Undecidable, got)
+	if got != compliance.Extend {
+		t.Errorf("want %v, got %v", compliance.Extend, got)
+	}
+}
+
+func TestGate_shouldExtendToTenPairsWhenEveryTTrialIsUnjudgeableAfterFive(t *testing.T) {
+	// setup: phi_T is undefined; with phi_T read as 0 the deltas would be
+	// below 0 and stop it (DR-110, G77 1 (c))
+	trials := []compliance.TrialResult{{Group: "T", Unjudgeable: true}, {Group: "C", DidTDDPlus: true, DidTDDMinus: true}}
+
+	// execute
+	got := compliance.ComputeGate(trials).Decide(false)
+
+	// assert
+	if got != compliance.Extend {
+		t.Errorf("want %v, got %v", compliance.Extend, got)
+	}
+}
+
+func TestGate_shouldNotProceedWhenAGroupStillHasNoJudgedTrialAfterTen(t *testing.T) {
+	// setup: after ten pairs every C trial is unjudgeable, so phi_C is still
+	// undefined; the T trials alone would proceed (DR-110, G77 1 (c))
+	trials := []compliance.TrialResult{{Group: "T", DidTDDPlus: true, DidTDDMinus: true}, {Group: "C", Unjudgeable: true}}
+
+	// execute
+	got := compliance.ComputeGate(trials).Decide(true)
+
+	// assert
+	if got != compliance.Stop {
+		t.Errorf("want %v, got %v", compliance.Stop, got)
 	}
 }
 
