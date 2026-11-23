@@ -62,7 +62,7 @@ func Classify(dir string) (Class, string) {
 
 // lastTurnTokenCapped reports whether the last turn of turns.jsonl was
 // stopped in its middle at the token cap (formal-plan.md 1.11), which names
-// the main experiment's path without the group or a value (G114).
+// the main experiment's path without the group or a value (G123).
 func lastTurnTokenCapped(dir string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, "turns.jsonl"))
 	if err != nil {

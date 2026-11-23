@@ -62,7 +62,7 @@ func TestClassify_shouldTakeATruncationWhileResendingForTheAgentSide(t *testing.
 func TestClassify_shouldNameATruncationAtATurnStoppedAtTheTokenCap(t *testing.T) {
 	// setup: the last turn was stopped in its middle at the token cap
 	// (formal-plan.md 1.11), the main experiment's path that the check
-	// before the freeze runs (G107, G114)
+	// before the freeze runs (G107, G123)
 	dir := t.TempDir()
 	summary := `{"summary":{"Outcome":1},"error":""}`
 	turns := `{"Stage":1,"Turn":{"Completed":true}}` + "\n" + `{"Stage":2,"Turn":{"TokenCapped":true}}` + "\n"
