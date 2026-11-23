@@ -285,3 +285,17 @@ cmd/runtrial の覆わない 90 件は、コンテナと Claude Code の起動�
 
 `:330` と `:334`（`occurrences` の繰り返し）の変異は無限の繰り返しになり、時間切れで止まった。
 それ以外の `recognize.go` の生き残り（440 行以降の、各種類の読み方の境界）と、ほかのファイルの生き残りは、この変更の前からある行で、前の記録の分類（生成の配分、縮小の手順、認識器の探索の開始位置）のとおりである。
+
+## 段階 42 の決定（DR-105）を入れた後の測り直し（2026-11-23、G62）
+
+段階 42 の依頼文の補足（stage）、段階 42 の上限の 3 倍（cost）、`pregen -first-stage`（cmd/pregen）、`runtrial -stop-file` と測定のスクリプトのテスト（cmd/runtrial）を入れた後に、変えたパッケージを同じ方法（前の測定と同じ `gremlins` のバイナリ、`HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2`、パッケージごとに 1 つずつ）で測った。
+強さは gremlins の efficacy である。protocol はテストを足しただけなので測っていない。
+
+| パッケージ | 測った版 | 殺した | 生き残った | 覆わない | 強さ | 判断 |
+|---|---|---|---|---|---|---|
+| stage | 21bda12 | 29 | 0 | 1 | 100% | 合格。覆わない 1 件は `requests.json` が読めないときの panic の文 |
+| cost | 2dff2d8 | 68 | 1 | 25 | 99% | 合格。21bda12 では 96%（生き残り 3 件）で、そのうち 2 件は新しい `reachedOrdinary` の境界（`>=` を `>`）だった。較正の予測で上限ちょうどのコストを打ち切りに数えるテストを足して殺した。残りの 1 件は `Fit` の `slope < 0` を `<=` にする変異で、傾きがちょうど 0 なら最小二乗の切片は対数の平均と同じなので等価。覆わない 25 件は `paircount.go`（13）、`pilot.go`（6）、`cost.go` の `Calibrate` の倍率の上限と `Tokens.Add`（6）で、どれも今回の変更の前からある行である。段階 42 の 3 倍（`stageFactor`）の変異はすべて殺した |
+| cmd/pregen | 21bda12 | 11 | 0 | 16 | 100% | 対象外。覆わない 16 件は `main` の中（オラクルの起動と標本の保存）。`stages` の範囲の検査と節目の扱いの変異はすべて殺した |
+| cmd/runtrial | 21bda12 | 80 | 0 | 91 | 100% | 対象外。覆わない 91 件は前の記録と同じくコンテナと Claude Code の起動と、定数の式（`stopPoll`、`calibrationRunLimit`）。`-stop-file`、`stopped`、`sleep` の変異はすべて殺した |
+
+シェルと Python のスクリプト（`measure42.sh`、`measure42-records.py`）は gremlins の対象外で、偽の `runtrial` などと合成の記録を使う cmd/runtrial のテスト（`measure42_script_test.go`。`HARNESS_UNIT_ONLY` のときは飛ばす）で確かめた。
