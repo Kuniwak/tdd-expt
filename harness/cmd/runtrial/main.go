@@ -429,6 +429,7 @@ func (r *run) execute() (trial.Summary, error) {
 		},
 		TimeLeft:     r.timeLeft,
 		TokLeft:      r.tokLeft,
+		WaitBudget:   r.waitBudget(),
 		FirstStage:   first,
 		FirstMessage: opening,
 		LastStage:    r.lastStage,
@@ -755,9 +756,9 @@ func (r *run) remember(k int, result protocol.Result) {
 // directory past its quota in any phase; the caps in the main
 // experiment; otherwise the run-time limit of the phase or 100 send-backs at
 // the stage (DR-079, DR-092); and the stop file of the pilot b. The time
-// of spent and run includes the time of the turns that ended with an error
-// and of the pauses before resending them (trial.Truncated; DR-114,
-// addendum; G97).
+// of spent includes the time of the stage's turns that ended with an error,
+// and run also the pauses before resending them (trial.Truncated; DR-114,
+// addendum; DR-115).
 func (r *run) truncated(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
 	if r.exhausted || r.stopped() {
 		return true
@@ -775,6 +776,16 @@ func (r *run) timeLeft(k int, spent cost.Cost, run time.Duration) time.Duration 
 		return max(r.caps.TimeCap(k)-spent.Time, time.Second)
 	}
 	return max(r.runLimit()-run, time.Second)
+}
+
+// waitBudget is the budget of the pauses before resending over the trial:
+// the sum of the stages' time caps in the main experiment (DR-115), none
+// otherwise, where the pauses count toward the run time.
+func (r *run) waitBudget() time.Duration {
+	if r.caps != nil {
+		return r.caps.WaitBudget()
+	}
+	return 0
 }
 
 // tokLeft is the token cost the next turn may spend: up to the stage's token

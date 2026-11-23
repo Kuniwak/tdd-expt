@@ -528,11 +528,12 @@ func TestRun_shouldCheckTheLimitsWithTheLostTimeOfTheStageAndOfTheTrial(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	// (each pause, a minute, counts too, G97; the limits are also checked
-	// and the time left asked around it)
+	// (each pause, a minute, counts toward the run time but not toward the
+	// stage's time, DR-115; the limits are also checked and the time left
+	// asked around it)
 	s, m := time.Second, time.Minute
-	wantTruncated := []limitCall{{1, s, s}, {1, s + m, s + m}, {1, 2*s + m, 2*s + m}, {2, s, 3*s + m}, {2, s + m, 3*s + 2*m}, {2, 2*s + m, 4*s + 2*m}}
-	wantLeft := []limitCall{{1, 0, 0}, {1, s, s}, {1, s + m, s + m}, {2, 0, 2*s + m}, {2, s, 3*s + m}, {2, s + m, 3*s + 2*m}}
+	wantTruncated := []limitCall{{1, s, s}, {1, s, s + m}, {1, 2 * s, 2*s + m}, {2, s, 3*s + m}, {2, s, 3*s + 2*m}, {2, 2 * s, 4*s + 2*m}}
+	wantLeft := []limitCall{{1, 0, 0}, {1, s, s}, {1, s, s + m}, {2, 0, 2*s + m}, {2, s, 3*s + m}, {2, s, 3*s + 2*m}}
 	if !slices.Equal(truncated, wantTruncated) || !slices.Equal(left, wantLeft) {
 		t.Errorf("want checks %v and time left asked with %v, got %v and %v", wantTruncated, wantLeft, truncated, left)
 	}
@@ -564,9 +565,9 @@ func TestRun_shouldCheckTheLimitsAfterASendBackWithTheLostTime(t *testing.T) {
 	}
 }
 
-func TestRun_shouldCountThePausesBeforeResendsTowardTheLimits(t *testing.T) {
+func TestRun_shouldCountThePausesBeforeResendsTowardTheRunTimeButNotTheStage(t *testing.T) {
 	// setup: two turns end with an error, then one completes; each runs a
-	// second, and the pauses are a minute and two (G88, G97)
+	// second, and the pauses are a minute and two (G88, DR-115)
 	f := &fake{turns: failing(nil, 0, 2, "api_error: invalid_request")}
 	var left []limitCall
 	cfg := f.config(never)
@@ -579,14 +580,15 @@ func TestRun_shouldCountThePausesBeforeResendsTowardTheLimits(t *testing.T) {
 	// execute
 	sum, err := cfg.Run()
 
-	// assert: the pauses count toward the stage and the run time, not
-	// toward the time cost
+	// assert: the pauses count toward the run time (the pilot's and the
+	// calibration's run-time limits), not toward the stage's time or the
+	// time cost
 	if err != nil {
 		t.Fatal(err)
 	}
 	// (the time left is also asked before each pause)
 	s, m := time.Second, time.Minute
-	want := []limitCall{{1, 0, 0}, {1, s, s}, {1, s + m, s + m}, {1, 2*s + m, 2*s + m}, {1, 2*s + 3*m, 2*s + 3*m}}
+	want := []limitCall{{1, 0, 0}, {1, s, s}, {1, s, s + m}, {1, 2 * s, 2*s + m}, {1, 2 * s, 2*s + 3*m}}
 	if !slices.Equal(left, want) {
 		t.Errorf("want time left asked with %v, got %v", want, left)
 	}
@@ -616,5 +618,72 @@ func TestRun_shouldShortenThePauseToTheTimeLeftAndStopAfterIt(t *testing.T) {
 	}
 	if sum.Outcome != trial.TruncatedAt || !sum.TruncatedAtError || len(f.messages) != 2 || sum.Resends != 1 || sum.ErrorTime+sum.ResendWait != limit {
 		t.Errorf("want truncation at the limit after the second pause, got %+v after %d messages", sum, len(f.messages))
+	}
+}
+
+func TestRun_shouldStopWhenThePausesUseUpTheWaitBudget(t *testing.T) {
+	// setup: every turn ends with an error after a second; the wait budget
+	// is 2 minutes, so the second pause (2 minutes) would pass it (DR-115)
+	f := &fake{turns: failing(nil, 0, 20, "api_error: invalid_request")}
+	cfg := f.config(never)
+	cfg.WaitBudget = 2 * time.Minute
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: a minute, then the minute left of the budget; the trial stops
+	// after the pause at the stage it is at, as a truncation while resending
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{time.Minute, time.Minute}; !slices.Equal(f.paused, want) {
+		t.Errorf("want pauses %v, got %v", want, f.paused)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || !sum.TruncatedAtError || len(f.messages) != 2 || sum.Resends != 1 || sum.ResendWait != 2*time.Minute {
+		t.Errorf("want truncation at stage 1 once the budget is used up, got %+v after %d messages", sum, len(f.messages))
+	}
+}
+
+func TestRun_shouldSpendTheWaitBudgetOverTheWholeTrial(t *testing.T) {
+	// setup: a turn at stage 1 ends with an error (a minute of pause), then
+	// the stage passes; at stage 2 every turn ends with an error; the
+	// budget is 2 minutes
+	f := &fake{turns: failing(failing(nil, 0, 1, "api_error: overloaded"), 2, 20, "api_error: overloaded")}
+	cfg := f.config(never)
+	cfg.WaitBudget = 2 * time.Minute
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: at stage 2 only the minute left is paused
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{time.Minute, time.Minute}; !slices.Equal(f.paused, want) {
+		t.Errorf("want pauses %v, got %v", want, f.paused)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 2 || !sum.TruncatedAtError {
+		t.Errorf("want truncation at stage 2, got %+v", sum)
+	}
+}
+
+func TestRun_shouldNotShortenThePauseToTheStagesTimeLeftWithAWaitBudget(t *testing.T) {
+	// setup: two turns end with an error, then one completes; the stage has
+	// a second left, but the pauses do not count toward it (DR-115)
+	f := &fake{turns: failing(nil, 0, 2, "api_error: overloaded")}
+	cfg := f.config(never)
+	cfg.LastStage = 1
+	cfg.WaitBudget = time.Hour
+	cfg.TimeLeft = func(int, cost.Cost, time.Duration) time.Duration { return time.Second }
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{time.Minute, 2 * time.Minute}; !slices.Equal(f.paused, want) || sum.Outcome != trial.Completed {
+		t.Errorf("want pauses %v and a completed trial, got %v and %+v", want, f.paused, sum)
 	}
 }

@@ -30,7 +30,7 @@ const maxErroredTurns = 100_000
 // resendForever runs a trial of the run from stage first to last against a
 // fake Claude Code whose every turn ends with an error after the duration
 // without using any token, so that only the time of the turns and of the
-// pauses before resending them can stop it (DR-114, addendum; G97). The
+// pauses before resending them can stop it (DR-114, addendum; DR-115). The
 // clock is fake: the trial goes on the wall-clock time of the turns and of
 // the pauses, which it returns.
 func resendForever(t *testing.T, r *run, first, last int, errorAfter time.Duration) (trial.Summary, time.Duration) {
@@ -59,6 +59,7 @@ func resendForever(t *testing.T, r *run, first, last int, errorAfter time.Durati
 		Truncated:    r.truncated,
 		TimeLeft:     r.timeLeft,
 		TokLeft:      r.tokLeft,
+		WaitBudget:   r.waitBudget(),
 		FirstStage:   first,
 		FirstMessage: "request",
 		LastStage:    last,
@@ -109,21 +110,97 @@ func TestResend_shouldStopAtTheRunTimeLimitOfEachPhaseWithoutCostCaps(t *testing
 	}
 }
 
-func TestResend_shouldStopAtTheTimeCapInTheMainExperiment(t *testing.T) {
-	// setup: c^time = 10 minutes at every stage, 10 minutes at stage 1
+func TestResend_shouldStopInTheMainExperimentAtTheStagesTimeCapOrOnceTheWaitBudgetIsUsedUp(t *testing.T) {
+	// setup: c^time = 10 minutes at every stage, 10 minutes at stage 1, so
+	// B^time_k is 50 minutes, 100 at a milestone and 300 at the stage of
+	// the modes; the wait budget is their sum over the 43 stages
 	caps := &cost.Caps{Tok: cost.Extrapolation{Intercept: 0}, Time: cost.Extrapolation{Intercept: math.Log(600)},
 		Stage1: cost.Cost{Tok: 1, Time: 10 * time.Minute}}
-	for _, k := range []int{stage.FirstJSDoc, 4, stage.Mode} {
-		for _, errorAfter := range []time.Duration{slowError, fastError} {
+	budget := caps.WaitBudget()
+	for _, c := range []struct {
+		k          int
+		errorAfter time.Duration
+		atBudget   bool
+	}{
+		// Errors after a second: the pauses (30 minutes each) use up the
+		// budget long before the turns reach the stage's time cap.
+		{stage.FirstJSDoc, fastError, true},
+		{4, fastError, true},
+		{stage.Mode, fastError, true},
+		// Errors after a minute: the turns themselves reach the stage's
+		// time cap first, except at the stage of the modes, whose cap of
+		// 300 turns takes longer than the budget of pauses.
+		{stage.FirstJSDoc, slowError, false},
+		{4, slowError, false},
+		{stage.Mode, slowError, true},
+	} {
+		t.Run(fmt.Sprintf("stage %d, errors after %v", c.k, c.errorAfter), func(t *testing.T) {
 			r := &run{phase: "main", caps: caps}
 
 			// execute
-			_, clock := resendForever(t, r, k, stage.Count, errorAfter)
+			sum, clock := resendForever(t, r, c.k, stage.Count, c.errorAfter)
 
 			// assert
-			if limit := caps.TimeCap(k); clock < limit || clock > limit+time.Second {
-				t.Errorf("stage %d, errors after %v: want to stop at the time cap %v on the wall clock, got %v", k, errorAfter, limit, clock)
+			if sum.ErrorTime+sum.ResendWait != clock {
+				t.Errorf("want the clock to be the turns and the pauses, got %v, %v and %v", clock, sum.ErrorTime, sum.ResendWait)
 			}
-		}
+			if c.atBudget {
+				if sum.ResendWait != budget || sum.ErrorTime >= caps.TimeCap(c.k) {
+					t.Errorf("want to stop once the pauses use up the budget %v, got %v paused and %v lost", budget, sum.ResendWait, sum.ErrorTime)
+				}
+				return
+			}
+			if limit := caps.TimeCap(c.k); sum.ErrorTime < limit || sum.ErrorTime > limit+time.Second || sum.ResendWait >= budget {
+				t.Errorf("want to stop once the turns reach the time cap %v, got %v lost and %v paused", limit, sum.ErrorTime, sum.ResendWait)
+			}
+		})
+	}
+}
+
+func TestResend_shouldNotTruncateAnEarlyStageOfTheMainExperimentForAShortOutage(t *testing.T) {
+	// setup: B^time_1 is 5 minutes; every turn ends with an error after a
+	// second for the first 30 minutes on the clock (an outage), then the
+	// turn completes and the stage passes. The pauses of the outage (1, 2,
+	// 4, 8 and 16 minutes) are far longer than the stage's cap (DR-115).
+	caps := &cost.Caps{Tok: cost.Extrapolation{Intercept: 0}, Time: cost.Extrapolation{Intercept: math.Log(60)},
+		Stage1: cost.Cost{Tok: 1, Time: time.Minute}}
+	r := &run{phase: "main", caps: caps}
+	var clock time.Duration
+	outage := 30 * time.Minute
+	cfg := trial.Config{
+		Type: stage.TypeA, Prices: cost.Opus55,
+		Turn: func(_, _ string, maxWall time.Duration, _ float64) (session.Turn, error) {
+			if clock < outage {
+				clock += fastError
+				return session.Turn{SessionID: "s", Error: "api_error: overloaded", Wall: fastError}, nil
+			}
+			clock += time.Minute
+			return session.Turn{SessionID: "s", Completed: true, Wall: time.Minute}, nil
+		},
+		Score:        func(int, protocol.Scope, int) (protocol.Result, error) { return protocol.Result{}, nil },
+		HookTime:     func() time.Duration { return 0 },
+		Sleep:        func(time.Time) {},
+		Pause:        func(d time.Duration) { clock += d },
+		Check:        func() error { return nil },
+		Truncated:    r.truncated,
+		TimeLeft:     r.timeLeft,
+		TokLeft:      r.tokLeft,
+		WaitBudget:   r.waitBudget(),
+		FirstStage:   stage.FirstJSDoc,
+		FirstMessage: "request",
+		LastStage:    stage.FirstJSDoc,
+		Scope:        protocol.ScopeOf,
+		Log:          func(trial.Entry) error { return nil },
+	}
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: stage 1 passes after the outage, with its pauses
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.Completed || sum.Resends == 0 || sum.ResendWait < 30*time.Minute {
+		t.Errorf("want stage 1 to pass after half an hour of pauses, got %+v", sum)
 	}
 }

@@ -206,6 +206,17 @@ func (c Caps) TimeCap(k int) time.Duration {
 	return time.Duration(stageFactor(k) * float64(c.ordinaryTimeCap(k)))
 }
 
+// WaitBudget returns the budget of the pauses before resending a turn that
+// ended with an error over a whole trial of the main experiment: the sum of
+// B^time_k over the stages of the plan (DR-115, decision 2).
+func (c Caps) WaitBudget() time.Duration {
+	var sum time.Duration
+	for _, k := range c.Plan.Stages() {
+		sum += c.TimeCap(k)
+	}
+	return sum
+}
+
 // ModeCapFactor is how many times the cap of the ordinary rule B^m_k is at
 // the stage of the modes (the owner's decision of 2026-11-23, DR-105): a
 // safety net while stage 42 sends several counterexamples at once, to be
