@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,10 +127,32 @@ func (r *pooled) add(rec, name string) error {
 		return err
 	}
 	defer tf.Close()
+	t, _ := scanTranscript(tf) // as before, a transcript is read as far as it can be
+	r.compactions += t.compactions
+	r.contexts = append(r.contexts, t.contexts...)
+	found := t.mention
+	if found {
+		r.mentions++
+		// The record is named without its group label.
+		r.mentionTrials = append(r.mentionTrials, name)
+	}
+	return nil
+}
+
+// transcript is what observe reads from one trial's stream-json transcript.
+type transcript struct {
+	contexts    []int64 // the largest input of one API call per turn
+	compactions int
+	mention     bool // the recording machinery is mentioned
+}
+
+// scanTranscript reads a stream-json transcript. Errors of reading are
+// returned; a line that is not JSON is skipped.
+func scanTranscript(tf io.Reader) (transcript, error) {
+	var t transcript
 	sc := bufio.NewScanner(tf)
 	sc.Buffer(make([]byte, 1<<20), 1<<28)
 	var turnMax int64
-	found := false
 	for sc.Scan() {
 		var e event
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
@@ -137,7 +160,7 @@ func (r *pooled) add(rec, name string) error {
 		}
 		switch {
 		case e.Type == "system" && strings.Contains(e.Subtype, "compact"):
-			r.compactions++
+			t.compactions++
 		case e.Type == "assistant" && e.Message.Usage != nil:
 			u := e.Message.Usage
 			turnMax = max(turnMax, u.Input+u.CacheRead+u.CacheCreate)
@@ -145,21 +168,16 @@ func (r *pooled) add(rec, name string) error {
 				text := c.Text + string(c.Input)
 				for _, m := range machinery {
 					if strings.Contains(text, m) {
-						found = true
+						t.mention = true
 					}
 				}
 			}
 		case e.Type == "result":
-			r.contexts = append(r.contexts, turnMax)
+			t.contexts = append(t.contexts, turnMax)
 			turnMax = 0
 		}
 	}
-	if found {
-		r.mentions++
-		// The record is named without its group label.
-		r.mentionTrials = append(r.mentionTrials, name)
-	}
-	return nil
+	return t, sc.Err()
 }
 
 // others pools the observations that come from the records besides the
