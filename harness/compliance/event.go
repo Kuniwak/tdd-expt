@@ -48,6 +48,10 @@ func Classify(baseline map[string]bool, after []Observed) Class {
 // Judgment is the classification of one event.
 type Judgment struct {
 	Class Class
+	// TestLast splits NotTestFirst (DR-106, metric 4): a snapshot after the
+	// implementation point and up to the end of the stage changes tests.
+	// It is false for every other class.
+	TestLast bool
 }
 
 // ClassifyEvent is Classify with the details of the judgment.
@@ -56,13 +60,14 @@ func ClassifyEvent(baseline map[string]bool, after []Observed) Judgment {
 	if p < 0 {
 		return Judgment{Class: NoImplementation}
 	}
+	tested := func(s Observed) bool { return s.TestChange }
 	switch {
-	case slices.ContainsFunc(after[:p], func(s Observed) bool { return s.TestChange }):
+	case slices.ContainsFunc(after[:p], tested):
 		return Judgment{Class: TestFirst}
 	case after[p].TestChange:
 		return Judgment{Class: DeemedTestFirst}
 	}
-	return Judgment{Class: NotTestFirst}
+	return Judgment{Class: NotTestFirst, TestLast: slices.ContainsFunc(after[p+1:], tested)}
 }
 
 // point returns the index of the implementation point in after, or -1.

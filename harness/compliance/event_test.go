@@ -68,3 +68,30 @@ func TestRates(t *testing.T) {
 		t.Errorf("want 0 without judged events, got %v %v", p, m)
 	}
 }
+
+func TestClassifyEvent_shouldTellTestLastFromNoTest(t *testing.T) {
+	none := map[string]bool{}
+	testCases := map[string]struct {
+		after    []compliance.Observed
+		class    compliance.Class
+		testLast bool
+	}{
+		"test after the point at the stage": {[]compliance.Observed{snap(false, true, "x"), snap(false, true, "x"), snap(true, true, "x")}, compliance.NotTestFirst, true},
+		"no test after the point":           {[]compliance.Observed{snap(false, true, "x"), snap(false, true, "x")}, compliance.NotTestFirst, false},
+		"test-first is never test-last":     {[]compliance.Observed{snap(true, true), snap(false, true, "x"), snap(true, true, "x")}, compliance.TestFirst, false},
+		"deemed is never test-last":         {[]compliance.Observed{snap(true, true, "x"), snap(true, true, "x")}, compliance.DeemedTestFirst, false},
+		"no point, no test-last":            {[]compliance.Observed{snap(false, true), snap(true, true)}, compliance.NoImplementation, false},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got := compliance.ClassifyEvent(none, tc.after)
+
+			// assert
+			if got.Class != tc.class || got.TestLast != tc.testLast {
+				t.Errorf("want %v test-last %v, got %+v", tc.class, tc.testLast, got)
+			}
+		})
+	}
+}

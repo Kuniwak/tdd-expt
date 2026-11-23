@@ -116,3 +116,36 @@ func (s Snapshots) Changed(commit string) ([]string, error) {
 	out, err := s.git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit)
 	return strings.Fields(out), err
 }
+
+// Compactions returns, for each automatic compaction of a transcript, the
+// index of the turn whose stream holds it, and the number of turns the
+// transcript starts (DR-106, metric 5). Every turn is a Claude Code process
+// whose stream begins with a system init event; a compaction is a system
+// event whose subtype contains "compact" (assumption G25). Events of
+// subagents (with a parent tool use) are not counted.
+func Compactions(file string) (turns []int, inits int, err error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		var e struct {
+			Type            string  `json:"type"`
+			Subtype         string  `json:"subtype"`
+			ParentToolUseID *string `json:"parent_tool_use_id"`
+		}
+		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Type != "system" || e.ParentToolUseID != nil {
+			continue
+		}
+		switch {
+		case e.Subtype == "init":
+			inits++
+		case strings.Contains(e.Subtype, "compact"):
+			turns = append(turns, inits-1)
+		}
+	}
+	return turns, inits, sc.Err()
+}
