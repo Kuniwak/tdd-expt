@@ -1,6 +1,7 @@
 # The projected computing time of the primary analysis (formal-plan.md 2.3):
 # the seconds per fit on simulated data of the main experiment's size and
-# stages, times the fits of the permutation test and the pair bootstrap. When
+# stages, times the fits of the permutation test and the pair bootstrap of the
+# primary table and of the sensitivity sets of 3.6 (DR-118, decision 4). When
 # the projection exceeds 24 hours, the intervals of 4.1 and the effect
 # standard errors of 2.6 come from the model's standard errors in place of
 # the bootstrap (run_primary.R interval=model); the permutation test stays.
@@ -22,6 +23,16 @@ primary_fits <- function(n_pairs, B_perm = 2000, B_boot = 1000, interval = c("bo
 # The projected hours of the primary table (both metrics).
 projected_hours <- function(seconds_per_fit, n_pairs, B_perm = 2000, B_boot = 1000, interval = "boot", metrics = 2) {
   metrics * primary_fits(n_pairs, B_perm, B_boot, interval) * seconds_per_fit / 3600
+}
+
+# The projected hours of the primary analysis: the primary table and the
+# sensitivity sets of 3.6, which leave out the marked pairs. How many pairs
+# are marked is known only after the main experiment, so each set is taken
+# to leave out one pair, and its fits to take as long as those of |P| pairs
+# (G133).
+analysis_hours <- function(seconds_per_fit, n_pairs, B_perm = 2000, B_boot = 1000, interval = "boot", metrics = 2, sets = 3) {
+  projected_hours(seconds_per_fit, n_pairs, B_perm, B_boot, interval, metrics) +
+    sets * projected_hours(seconds_per_fit, n_pairs - 1, B_perm, B_boot, interval, metrics)
 }
 
 # The rule of 2.3: the computation is expected to exceed 24 hours.

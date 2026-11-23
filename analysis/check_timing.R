@@ -14,6 +14,14 @@ check(abs(projected_hours(1.2, 20) - 2 * 3001 * 1.2 / 3600) < 1e-12 && abs(proje
       "projected hours for 2 metrics")
 check(exceeds_limit(24.01) && !exceeds_limit(24) && !exceeds_limit(2), "the limit is more than 24 hours")
 
+# The primary analysis: the primary table and the three sensitivity sets of
+# 3.6, each on at most |P| - 1 pairs (DR-118, decision 4; G133).
+check(abs(analysis_hours(1.2, 20) - (projected_hours(1.2, 20) + 3 * projected_hours(1.2, 19))) < 1e-12 &&
+        abs(analysis_hours(1.2, 20, interval = "model") - (projected_hours(1.2, 20, interval = "model") + 3 * projected_hours(1.2, 19, interval = "model"))) < 1e-12,
+      "the primary analysis: the primary table and three sensitivity sets of |P| - 1 pairs")
+check(abs(analysis_hours(1, 10) - 2 * (1 + 1024 + 1000 + 3 * (1 + 512 + 1000)) / 3600) < 1e-12,
+      "the sensitivity sets relabel |P| - 1 pairs")
+
 # The cap censors the target share of the simulated trials.
 p34 <- stage_plan(34)
 cap <- censoring_cap(0.2, p34)
@@ -36,6 +44,8 @@ check(is.null(status) || status == 0, "run_timing.R runs")
 check(any(grepl("stages 4..29", out, fixed = TRUE)) && any(grepl("relabelings 16 (all)", out, fixed = TRUE)) && any(grepl("bootstrap 1000", out, fixed = TRUE)),
       "run_timing.R reports the stages, the relabelings and the bootstrap replicates")
 check(any(grepl("^exceeds 24 hours: no$", out)) && any(grepl("^run_primary.R: interval=boot$", out)), "run_timing.R decides the intervals of a small computation")
+check(any(grepl("^projected hours of the primary analysis \\(primary table and 3 sensitivity sets\\):", out)) && !any(grepl("reference", out, fixed = TRUE)),
+      "run_timing.R decides on the primary analysis with the sensitivity sets")
 bad <- suppressWarnings(system2("Rscript", c(file.path(model_dir, "run_timing.R"), "4"), stdout = FALSE, stderr = FALSE))
 check(bad != 0, "run_timing.R needs the stage plan")
 
