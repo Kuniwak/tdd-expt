@@ -53,11 +53,12 @@ func main() {
 	startDir := flag.String("start-dir", "", "initial contents of the work directory (-phase pilot-b only)")
 	firstStage := flag.Int("first-stage", 0, "first stage, after the stages the start has (-phase pilot-b only)")
 	lastStage := flag.Int("last-stage", 0, "last stage (-phase pilot-b only)")
+	limitScale := flag.Int("limit-scale", 1, "multiplies the pilot's run-time and send-back limits (-phase pilot-b only; docs/stage42-measurement-plan.md)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
 	r, err := newRun(options{group: *group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
-		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage})
+		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -103,6 +104,9 @@ type run struct {
 	exhausted bool
 	// start is where a trial of the pilot b begins; nil in other phases.
 	start *start
+	// limitScale multiplies the pilot's limits in the pilot b (the safety
+	// net of the stage-42 measurement); 0 means 1.
+	limitScale int
 }
 
 // start is the existing project a trial of the pilot b takes over
@@ -168,9 +172,11 @@ type options struct {
 	group, typ                                  string
 	pair                                        uint64
 	phase, record, tokenFile, harness, capsFile string
-	// startDir, firstStage and lastStage are for the pilot b only.
+	// startDir, firstStage, lastStage and limitScale are for the pilot b
+	// only; a limitScale of 0 means 1.
 	startDir              string
 	firstStage, lastStage int
+	limitScale            int
 }
 
 func newRun(o options) (*run, error) {
@@ -186,9 +192,16 @@ func newRun(o options) (*run, error) {
 		return nil, fmt.Errorf("-type must be a, b, or c")
 	}
 	r.typ = t
-	if o.phase != "pilot-b" && (o.startDir != "" || o.firstStage != 0 || o.lastStage != 0) {
-		return nil, fmt.Errorf("-start-dir, -first-stage and -last-stage are for -phase pilot-b only")
+	if o.limitScale == 0 {
+		o.limitScale = 1
 	}
+	if o.phase != "pilot-b" && (o.startDir != "" || o.firstStage != 0 || o.lastStage != 0 || o.limitScale != 1) {
+		return nil, fmt.Errorf("-start-dir, -first-stage, -last-stage and -limit-scale are for -phase pilot-b only")
+	}
+	if o.limitScale < 1 {
+		return nil, fmt.Errorf("-limit-scale must be at least 1")
+	}
+	r.limitScale = o.limitScale
 	switch o.phase {
 	case "survey":
 		// The survey of test frameworks runs stage 1 only (DR-091).
@@ -548,7 +561,7 @@ func (r *run) seed(d env.Docker, copyIn func(container, src, dst string) error, 
 	if _, err := d("exec", agent, "sh", "-c", "git -C "+env.WorkDir+" add -A && git -C "+env.WorkDir+" commit -q -m '"+startCommit+"'"); err != nil {
 		return err
 	}
-	return r.writeJSON("start.json", map[string]any{"dir": r.start.dir, "first_stage": r.start.first, "last_stage": r.lastStage, "files": files, "commit": startCommit})
+	return r.writeJSON("start.json", map[string]any{"dir": r.start.dir, "first_stage": r.start.first, "last_stage": r.lastStage, "files": files, "commit": startCommit, "limit_scale": r.scale()})
 }
 
 // scope picks the scored scope of stage k: stage 5 is a temporary milestone
@@ -569,7 +582,18 @@ func (r *run) runLimit() time.Duration {
 	if r.phase == "calibration" {
 		return calibrationRunLimit
 	}
-	return cost.PilotRunLimit
+	return cost.PilotRunLimit * time.Duration(r.scale())
+}
+
+// sendBackLimit is the number of send-backs at a stage at which a trial
+// without cost caps stops.
+func (r *run) sendBackLimit() int {
+	return cost.PilotSendBackLimit * r.scale()
+}
+
+// scale is the multiplier of the pilot's limits: limitScale, or 1.
+func (r *run) scale() int {
+	return max(r.limitScale, 1)
 }
 
 // recheck returns the counterexamples to send again (DR-096): those sent
@@ -603,7 +627,7 @@ func (r *run) truncated(k int, spent cost.Cost, run time.Duration, sendBacks int
 	if r.caps != nil {
 		return r.caps.Reached(k, spent)
 	}
-	return run >= r.runLimit() || sendBacks >= cost.PilotSendBackLimit
+	return run >= r.runLimit() || sendBacks >= r.sendBackLimit()
 }
 
 // timeLeft is how long the next turn may run: until the stage's time cap in

@@ -110,3 +110,45 @@ func TestNewRun_shouldRefuseCapsWithoutAStageOneCap(t *testing.T) {
 		t.Error("want an error")
 	}
 }
+
+func TestLimits_shouldScaleThePilotLimitsOfAPilotBTrial(t *testing.T) {
+	// setup: the safety net of the stage-42 measurement, three times the
+	// pilot's limits (docs/stage42-measurement-plan.md).
+	r := &run{phase: "pilot-b", limitScale: 3}
+
+	// assert
+	if r.truncated(42, cost.Cost{}, 23*time.Hour, 299) {
+		t.Errorf("a trial with the limits scaled by 3 must go on before 24 hours and 300 send-backs")
+	}
+	if !r.truncated(42, cost.Cost{}, 24*time.Hour, 0) || !r.truncated(42, cost.Cost{}, time.Hour, 300) {
+		t.Errorf("a trial with the limits scaled by 3 stops at 24 hours or 300 send-backs")
+	}
+	if got := r.timeLeft(42, cost.Cost{}, 20*time.Hour); got != 4*time.Hour {
+		t.Errorf("want 4 hours left, got %v", got)
+	}
+}
+
+func TestNewRun_shouldTakeALimitScaleForAPilotBTrialOnly(t *testing.T) {
+	// setup
+	o := pilotB(t, startDir(t))
+	o.limitScale = 3
+
+	// execute
+	r, err := newRun(o)
+
+	// assert
+	if err != nil || r.limitScale != 3 {
+		t.Fatalf("want a scale of 3, got %v, %v", r, err)
+	}
+	for name, mod := range map[string]func(*options){
+		"below 1":       func(o *options) { o.limitScale = -1 },
+		"another phase": func(o *options) { o.phase, o.startDir, o.firstStage, o.lastStage = "pilot", "", 0, 0 },
+	} {
+		o := pilotB(t, startDir(t))
+		o.limitScale = 3
+		mod(&o)
+		if _, err := newRun(o); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}

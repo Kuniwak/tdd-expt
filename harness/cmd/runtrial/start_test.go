@@ -202,7 +202,7 @@ func TestSeed_shouldPutTheStartInTheWorkDirectoryAsOneCommit(t *testing.T) {
 func TestSeed_shouldRecordTheStart(t *testing.T) {
 	// setup
 	dir := startDir(t)
-	r := &run{record: t.TempDir(), lastStage: 20, start: &start{dir: dir, first: 11}}
+	r := &run{record: t.TempDir(), lastStage: 20, start: &start{dir: dir, first: 11}, limitScale: 3}
 
 	// execute
 	err := r.seed(func(...string) (string, error) { return "", nil }, func(string, string, string) error { return nil }, "agent")
@@ -220,13 +220,14 @@ func TestSeed_shouldRecordTheStart(t *testing.T) {
 		FirstStage int               `json:"first_stage"`
 		LastStage  int               `json:"last_stage"`
 		Files      map[string]string `json:"files"`
+		LimitScale int               `json:"limit_scale"`
 	}
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte("export function parse() {}\n"))
-	if got.Dir != dir || got.FirstStage != 11 || got.LastStage != 20 || len(got.Files) != 1 || got.Files["src/index.ts"] != hex.EncodeToString(sum[:]) {
-		t.Errorf("want the start, its stages and the sha256 of src/index.ts, got %+v", got)
+	if got.Dir != dir || got.FirstStage != 11 || got.LastStage != 20 || len(got.Files) != 1 || got.Files["src/index.ts"] != hex.EncodeToString(sum[:]) || got.LimitScale != 3 {
+		t.Errorf("want the start, its stages, the sha256 of src/index.ts and the limit scale, got %+v", got)
 	}
 }
 
