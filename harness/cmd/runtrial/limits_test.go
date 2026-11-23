@@ -248,3 +248,75 @@ func TestPause_shouldWaitForTheGivenDurationBeforeAResend(t *testing.T) {
 		t.Errorf("want to wait 4 minutes, got %v", waited)
 	}
 }
+
+func TestNewRun_shouldWakeTheMainExperimentsUsageLimitWaitsWithTheFileBesideTheCaps(t *testing.T) {
+	// execute
+	r, err := mainRun(t, `{"Tok":{"Intercept":0},"Time":{"Intercept":0},"Scale":1,"Stage1":{"Tok":1,"Time":1}}`)
+
+	// assert: the user touches usage-reset beside caps.json after using
+	// the reset of the seven-day window (DR-117, decision 1; G124)
+	if err != nil || filepath.Base(r.wakeFile) != "usage-reset" || filepath.Dir(r.wakeFile) != filepath.Dir(r.record) {
+		t.Errorf("want usage-reset beside caps.json, got %v, %v", r, err)
+	}
+}
+
+func TestSleep_shouldWakeEarlyOnceTheWakeFileIsTouched(t *testing.T) {
+	// setup: the wake file is touched 10 minutes into a wait of 5 days
+	wake := filepath.Join(t.TempDir(), "usage-reset")
+	start := time.Now()
+	clock := &fakeClock{t: start}
+	wait := func(d time.Duration) {
+		clock.wait(d)
+		if clock.t.Sub(start) >= 10*time.Minute {
+			_ = os.WriteFile(wake, nil, 0o644)
+		}
+	}
+
+	// execute
+	(&run{phase: "main", wakeFile: wake}).sleep(start.Add(5*24*time.Hour), clock.now, wait)
+
+	// assert: it wakes within a minute of the touch
+	if waited := clock.t.Sub(start); waited < 10*time.Minute || waited > 11*time.Minute {
+		t.Errorf("want to wake 10 to 11 minutes in, got %v", waited)
+	}
+}
+
+func TestSleep_shouldNotWakeForAWakeFileTouchedBeforeTheWait(t *testing.T) {
+	// setup: the reset was used once, before this wait
+	wake := filepath.Join(t.TempDir(), "usage-reset")
+	if err := os.WriteFile(wake, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if err := os.Chtimes(wake, start.Add(-time.Hour), start.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	clock := &fakeClock{t: start}
+	until := start.Add(5 * time.Hour)
+
+	// execute
+	(&run{phase: "main", wakeFile: wake}).sleep(until, clock.now, clock.wait)
+
+	// assert
+	if want := until.Add(time.Minute); !clock.t.Equal(want) {
+		t.Errorf("want to wake at %v, got %v", want, clock.t)
+	}
+}
+
+func TestPause_shouldNotEndAtTheWakeFile(t *testing.T) {
+	// setup: the wake file ends only the waits for the usage limit
+	wake := filepath.Join(t.TempDir(), "usage-reset")
+	if err := os.WriteFile(wake, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clock := &fakeClock{t: time.Now().Add(-time.Hour)}
+	start := clock.t
+
+	// execute
+	(&run{phase: "main", wakeFile: wake}).pause(4*time.Minute, clock.now, clock.wait)
+
+	// assert
+	if waited := clock.t.Sub(start); waited != 4*time.Minute {
+		t.Errorf("want to wait 4 minutes, got %v", waited)
+	}
+}

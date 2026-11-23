@@ -147,6 +147,11 @@ type run struct {
 	// stopFile stops a trial of the pilot b at the end of a turn once it
 	// exists (the stop of the stage-42 measurement); empty for none.
 	stopFile string
+	// wakeFile ends a wait for the usage limit of a trial of the main
+	// experiment once it is touched after the wait began: usage-reset
+	// beside caps.json, which the user touches after using the reset of
+	// the seven-day window (DR-117, decision 1; G124); empty for none.
+	wakeFile string
 	// merge runs the pilot b on merged pairs of stages (docs/pilot-b-plan.md
 	// 8.4, pilotb.MergedScorer).
 	merge bool
@@ -306,6 +311,7 @@ func newRun(o options) (*run, error) {
 		}
 		c.Plan = plan
 		r.caps, r.lastStage = &c, plan.Last()
+		r.wakeFile = filepath.Join(filepath.Dir(o.capsFile), "usage-reset")
 	default:
 		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, pilot-b, calibration, or main")
 	}
@@ -699,28 +705,40 @@ func (r *run) scale() int {
 // stopPoll is how often a wait for the usage limit looks for the stop file.
 const stopPoll = 30 * time.Second
 
-// sleep waits out the usage limit until a minute after it is lifted, or until
-// the stop file appears, so that the trial stops at the end of the turn. now
-// and wait stand for the clock.
+// sleep waits out the usage limit until a minute after it is lifted, until
+// the stop file appears, so that the trial stops at the end of the turn, or
+// until the wake file is touched, when the user has reset the seven-day
+// window (G124). now and wait stand for the clock.
 func (r *run) sleep(until time.Time, now func() time.Time, wait func(time.Duration)) {
-	r.waitUntil(until.Add(time.Minute), now, wait)
+	began := time.Now()
+	r.waitUntil(until.Add(time.Minute), now, wait, func() bool { return r.stopped() || r.woken(began) })
 }
 
 // pause waits before a turn that ended with an error is sent again
 // (trial.ResendPause), or until the stop file appears.
 func (r *run) pause(d time.Duration, now func() time.Time, wait func(time.Duration)) {
-	r.waitUntil(now().Add(d), now, wait)
+	r.waitUntil(now().Add(d), now, wait, r.stopped)
 }
 
-// waitUntil waits until end, or until the stop file appears.
-func (r *run) waitUntil(end time.Time, now func() time.Time, wait func(time.Duration)) {
-	if r.stopFile == "" {
+// waitUntil waits until end, or until done, which it looks at every
+// stopPoll when there is a stop or wake file.
+func (r *run) waitUntil(end time.Time, now func() time.Time, wait func(time.Duration), done func() bool) {
+	if r.stopFile == "" && r.wakeFile == "" {
 		wait(end.Sub(now()))
 		return
 	}
-	for left := end.Sub(now()); left > 0 && !r.stopped(); left = end.Sub(now()) {
+	for left := end.Sub(now()); left > 0 && !done(); left = end.Sub(now()) {
 		wait(min(left, stopPoll))
 	}
+}
+
+// woken reports whether the wake file was touched at or after began.
+func (r *run) woken(began time.Time) bool {
+	if r.wakeFile == "" {
+		return false
+	}
+	st, err := os.Stat(r.wakeFile)
+	return err == nil && !st.ModTime().Before(began)
 }
 
 // stopped reports whether the stop file exists.
