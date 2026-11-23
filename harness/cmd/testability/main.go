@@ -29,6 +29,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/replay"
 	"github.com/Kuniwak/tdd-expt/harness/session"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/testability"
 )
 
@@ -42,6 +43,9 @@ type tool struct {
 	harness, token string
 	asks           oracle.Asks
 	allow, proxy   []string
+	// plan is the plan of stages of the record being measured (its
+	// stage-plan.txt); the zero value is stage.Full.
+	plan stage.Plan
 }
 
 func main() {
@@ -110,6 +114,9 @@ func (t tool) record(rec string, only []int) error {
 	if err != nil {
 		return err
 	}
+	if t.plan, err = stage.RecordPlan(rec); err != nil {
+		return err
+	}
 	script, _ := filepath.Abs(filepath.Join(t.harness, "metrics", "static.mjs"))
 	statics, err := metrics.RunStatic(env.AgentImage, script, dirs)
 	if err != nil {
@@ -153,7 +160,7 @@ func (t tool) record(rec string, only []int) error {
 		start := time.Now()
 		var next string
 		var nextBody []string
-		if i+1 < len(stages) && stages[i+1] == k+1 {
+		if followedByNext(t.plan, stages, i) {
 			next, nextBody = dirs[i+1], bodyOf(i+1)
 		}
 		if err := t.measure(written, bodyOf(i), next, nextBody, k, row, dir); err != nil {
@@ -171,6 +178,14 @@ func (t tool) record(rec string, only []int) error {
 // write lets the fixed agent write tests in a fresh environment and copies
 // the result (without node_modules) to written. The transcript is kept in
 // keep.
+// followedByNext reports whether the stage end after stages[i] is that of
+// the plan's next stage, whose implementation the tests' fragility is
+// measured against.
+func followedByNext(p stage.Plan, stages []int, i int) bool {
+	k := stages[i]
+	return i+1 < len(stages) && k != p.Last() && stages[i+1] == p.Next(k)
+}
+
 func (t tool) write(prepared, written, keep string) (session.Turn, error) {
 	if err := os.MkdirAll(keep, 0o755); err != nil {
 		return session.Turn{}, err
@@ -254,7 +269,7 @@ func (t tool) measure(written string, body []string, next string, nextBody []str
 	if err != nil {
 		return err
 	}
-	agreed, judged, err := testability.Quality(calls, k, t.asks)
+	agreed, judged, err := testability.QualityIn(t.plan, calls, k, t.asks)
 	if err != nil {
 		return err
 	}

@@ -10,8 +10,10 @@
 // For every accepted pair of a runs directory it writes, into each trial
 // record, stage-end.tsv (q_r(k) by class), counterexamples.tsv (the
 // counterexamples sent per stage, by class) and, for a trial that completed
-// stage 43, residual.tsv: the residual defect rate on N' = 2,000 inputs
-// (formal-plan.md 3.7, DR-074) in the same columns.
+// the last stage of its plan (43 unless a cut removed it), residual.tsv: the
+// residual defect rate on N' = 2,000 inputs (formal-plan.md 3.7, DR-074) in
+// the same columns. The samples are drawn in the plan of stages the record
+// ran (its stage-plan.txt).
 //
 // Usage: stageend -harness . -samples <dir> <runs dir>
 // The samples of q_r(k) are kept in -samples, drawn when missing. Run it
@@ -175,6 +177,13 @@ type restoreFailure struct {
 
 func (t tool) measureRecord(rec string, pair uint64) ([]restoreFailure, error) {
 	var failed []restoreFailure
+	// The samples are drawn in the plan of stages the trial ran (its
+	// stage-plan.txt; the full plan for a record without one).
+	plan, err := stage.RecordPlan(rec)
+	if err != nil {
+		return nil, err
+	}
+	t.store.Plan = plan
 	sent, err := stageend.Counterexamples(rec)
 	if err != nil {
 		return nil, err
@@ -209,26 +218,28 @@ func (t tool) measureRecord(rec string, pair uint64) ([]restoreFailure, error) {
 	if err := os.WriteFile(filepath.Join(rec, "stage-end.tsv"), []byte(stageend.FormatRows(rows)), 0o644); err != nil {
 		return failed, err
 	}
-	// The residual defect rate, for a trial that completed stage 43.
-	if len(stages) == 0 || stages[len(stages)-1] != stage.Count {
+	// The residual defect rate, for a trial that completed the plan's last
+	// stage (43 unless the cut removed it).
+	if len(stages) == 0 || stages[len(stages)-1] != plan.Last() {
 		return failed, nil
 	}
 	cases, err := t.residualCases(pair)
 	if err != nil {
 		return failed, err
 	}
-	row, warn, err := t.measure(dirs[len(dirs)-1], filepath.Join(scratch, "residual"), stage.Count, cases)
+	row, warn, err := t.measure(dirs[len(dirs)-1], filepath.Join(scratch, "residual"), plan.Last(), cases)
 	if err != nil {
 		return failed, fmt.Errorf("residual: %w", err)
 	}
 	if warn != "" {
-		failed = append(failed, restoreFailure{stage: stage.Count, what: "residual", detail: warn})
+		failed = append(failed, restoreFailure{stage: plan.Last(), what: "residual", detail: warn})
 	}
 	return failed, os.WriteFile(filepath.Join(rec, "residual.tsv"), []byte(stageend.FormatRows([]stageend.Row{row})), 0o644)
 }
 
 // residualCases returns the residual sample of the pair (DR-074): N' =
-// 2,000 inputs of the milestone scope of stage 43, drawn once and kept.
+// 2,000 inputs of the milestone scope of the last stage of the store's plan,
+// drawn once and kept.
 func (t tool) residualCases(pair uint64) ([]sample.Case, error) {
 	key := stageend.ResidualKey(pair)
 	st, ok, err := t.store.Load(key)
@@ -238,7 +249,7 @@ func (t tool) residualCases(pair uint64) ([]sample.Case, error) {
 	if ok && st.Scope == protocol.Milestone && len(st.Cases) == stageend.ResidualSize.Valid+stageend.ResidualSize.Invalid {
 		return st.Cases, nil
 	}
-	cases, rep, err := sample.DrawSized(stageend.ResidualRand(pair), stage.Count, protocol.Milestone, stageend.ResidualSize, t.asks)
+	cases, rep, err := sample.DrawSizedIn(t.store.Plan, stageend.ResidualRand(pair), t.store.Plan.Last(), protocol.Milestone, stageend.ResidualSize, t.asks)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +267,7 @@ func (t tool) cases(pair uint64, k int) ([]sample.Case, error) {
 	if ok && st.Scope == protocol.Milestone {
 		return st.Cases, nil
 	}
-	cases, rep, err := sample.Draw(stageend.Rand(pair, k), k, protocol.Milestone, t.asks)
+	cases, rep, err := sample.DrawIn(t.store.Plan, stageend.Rand(pair, k), k, protocol.Milestone, t.asks)
 	if err != nil {
 		return nil, err
 	}

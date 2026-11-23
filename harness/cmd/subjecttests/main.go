@@ -27,6 +27,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/replay"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/testability"
 )
 
@@ -65,6 +66,9 @@ type tool struct {
 	harness      string
 	asks         oracle.Asks
 	allow, proxy []string
+	// plan is the plan of stages of the record being measured (its
+	// stage-plan.txt); the zero value is stage.Full.
+	plan stage.Plan
 }
 
 func main() {
@@ -118,6 +122,9 @@ func readDomains(path string) []string {
 func (t tool) record(rec string, only []int) error {
 	stages, dirs, err := metrics.StageEnds(rec)
 	if err != nil {
+		return err
+	}
+	if t.plan, err = stage.RecordPlan(rec); err != nil {
 		return err
 	}
 	script, _ := filepath.Abs(filepath.Join(t.harness, "metrics", "static.mjs"))
@@ -197,7 +204,7 @@ func (t tool) measure(m testability.Measurer, dir string, body []string, k int) 
 		}
 		row["calls_from"] = "per-test"
 	}
-	agreed, judged, err := testability.Quality(calls, k, t.asks)
+	agreed, judged, err := testability.QualityIn(t.plan, calls, k, t.asks)
 	if err != nil {
 		return nil, err
 	}

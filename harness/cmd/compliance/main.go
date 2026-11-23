@@ -62,6 +62,9 @@ type tool struct {
 	// calls and timeouts count the calls of parse and the timed-out ones,
 	// pooled over both groups, for the progress lines (assumption G43).
 	calls, timeouts *atomic.Int64
+	// plan is the plan of stages of the record being judged (its
+	// stage-plan.txt); the zero value is stage.Full.
+	plan stage.Plan
 }
 
 func main() {
@@ -167,7 +170,7 @@ func (t tool) eventInputs(pair uint64, e compliance.Event) ([]input, error) {
 	if e.Stage > stage.LastSyntax {
 		scope = protocol.Milestone
 	}
-	cases, _, err := sample.Draw(key.Rand(), e.Stage, scope, t.asks)
+	cases, _, err := sample.DrawIn(t.plan, key.Rand(), e.Stage, scope, t.asks)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +191,7 @@ func (t tool) counterexampleWant(k int, ce protocol.Counterexample) (requirement
 		if err != nil {
 			return requirement.None, err
 		}
-		return requirement.Decide(requirement.Input{Stage: k, Mode: ce.Mode, Generated: generated, Use: use, Verdicts: v}), nil
+		return requirement.Decide(requirement.Input{Plan: t.plan, Stage: k, Mode: ce.Mode, Generated: generated, Use: use, Verdicts: v}), nil
 	}
 	return requirement.Accept, nil
 }
@@ -349,7 +352,7 @@ type eventResult struct {
 // seed of the pair, the stage, and scoring count 0, without the inputs whose
 // requirement is none.
 func (t tool) fixedInputs(pair uint64, k int, events []input) ([]input, error) {
-	cases, _, err := sample.Draw(sample.Key{Pair: pair, Stage: k, N: 0}.Rand(), k, protocol.Milestone, t.asks)
+	cases, _, err := sample.DrawIn(t.plan, sample.Key{Pair: pair, Stage: k, N: 0}.Rand(), k, protocol.Milestone, t.asks)
 	if err != nil {
 		return nil, err
 	}
@@ -416,6 +419,9 @@ func (t tool) secondary(rec, gitDir, scratch string, pair uint64, turns []compli
 // record judges a record and writes its results; secErr is a failure of
 // the secondary results only (writeResults).
 func (t tool) record(rec string, pair uint64) (secErr, err error) {
+	if t.plan, err = stage.RecordPlan(rec); err != nil {
+		return nil, err
+	}
 	gitDir := filepath.Join(rec, "harness", "snap.git")
 	turns, err := compliance.ReadTurns(filepath.Join(rec, "turns.jsonl"))
 	if err != nil {

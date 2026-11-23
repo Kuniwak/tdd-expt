@@ -26,7 +26,8 @@ import (
 // StageEndCounts counts the stage ends for q_r(k).
 type StageEndCounts struct{ StageEnds, Measured, Restored, LoadError, NoRow int }
 
-// ResidualCounts counts the trials that passed stage 43.
+// ResidualCounts counts the trials that passed the last stage of their plan
+// (43 unless a cut removed it).
 type ResidualCounts struct{ Eligible, Measured, LoadError, NoRow int }
 
 // SubjectCounts counts the stage ends for the subject's tests.
@@ -53,6 +54,10 @@ type Counts struct {
 // ignored, and the last row of a stage wins.
 func Count(rec string) (Counts, error) {
 	stages, _, err := metrics.StageEnds(rec)
+	if err != nil {
+		return Counts{}, err
+	}
+	plan, err := stage.RecordPlan(rec)
 	if err != nil {
 		return Counts{}, err
 	}
@@ -111,13 +116,13 @@ func Count(rec string) (Counts, error) {
 			c.Subject.CoverageUnobserved++
 		}
 	}
-	if len(stages) > 0 && stages[len(stages)-1] == stage.Count {
+	if len(stages) > 0 && stages[len(stages)-1] == plan.Last() {
 		c.Residual.Eligible++
 		res, err := readTSV(filepath.Join(rec, "residual.tsv"))
 		if err != nil {
 			return Counts{}, err
 		}
-		switch r, ok := res[stage.Count]; {
+		switch r, ok := res[plan.Last()]; {
 		case !ok:
 			c.Residual.NoRow++
 		case r["load_error"] == "1":
