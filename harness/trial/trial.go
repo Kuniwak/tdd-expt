@@ -239,8 +239,10 @@ func (c Config) Run() (Summary, error) {
 		run += e.Cost.Time
 		// A turn stopped at the token cap truncates the trial even if the
 		// final usage came in below the running estimate, and a turn
-		// stopped at the time limit even if the time cost, which leaves out
-		// the hooks, came in below it (formal-plan.md 1.11). A turn whose
+		// stopped at the time limit even if the time cost came in below it
+		// (formal-plan.md 1.11): the session extends the limit by the hooks
+		// that ended before the stop, but not by one still running then
+		// (G125). A turn whose
 		// retries used up the wait budget truncates it too (G117). A turn
 		// stopped at the time limit is named as such even if the wait
 		// budget is used up as well (G125).

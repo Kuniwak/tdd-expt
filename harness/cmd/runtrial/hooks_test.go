@@ -51,3 +51,23 @@ func TestHookClock_shouldCountNothingWhenTheFileCannotBeRead(t *testing.T) {
 		t.Errorf("want 0s and then 2s, got %v and %v", failed, after)
 	}
 }
+
+func TestHookClock_shouldTellTheHooksOfTheTurnSoFarWithoutAdvancing(t *testing.T) {
+	// setup: a hook of the previous turn, then two of this turn
+	f := &hookFile{out: "t1\tBash\t0\t1000000000\n"}
+	h := &hookClock{read: f.read}
+	h.since()
+	f.out += "t2\tBash\t0\t2000000000\n"
+
+	// execute: the session reads the hooks in the middle of the turn, and
+	// the trial at its end
+	middle := h.pending()
+	f.out += "t3\tBash\t0\t3000000000\n"
+	later := h.pending()
+	end := h.since()
+
+	// assert
+	if middle != 2*time.Second || later != 5*time.Second || end != 5*time.Second {
+		t.Errorf("want 2s, 5s, and 5s, got %v, %v, and %v", middle, later, end)
+	}
+}

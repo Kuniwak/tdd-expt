@@ -19,7 +19,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 )
 
-// Spec configures how turns are run. Every field is required.
+// Spec configures how turns are run. Every field is required but Hooks.
 type Spec struct {
 	// Prices convert the turn's running token usage into its cost for the
 	// limit of RunLimited.
@@ -43,6 +43,10 @@ type Spec struct {
 	// Transcript receives every event line of every turn.
 	Transcript io.Writer
 	Stderr     io.Writer
+	// Hooks returns the time the harness's hooks have taken since the turn
+	// began, which the time cost leaves out; the turn's time limit is
+	// extended by it (formal-plan.md 1.10, 1.11; G125). Nil means none.
+	Hooks func() time.Duration
 }
 
 // Turn is the outcome of one turn.
@@ -124,7 +128,9 @@ func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error
 // With a positive maxRetry, the time Claude Code spends retrying API calls
 // (Turn.RetryWait) does not count toward maxWall, and the turn is stopped
 // once that time reaches maxRetry instead (DR-116, decision 1; G115). With
-// zero, it counts toward maxWall like any other time of the turn.
+// zero, it counts toward maxWall like any other time of the turn. The time of
+// the hooks (Spec.Hooks) does not count toward maxWall either: when maxWall
+// runs out, it is extended by the hooks' time not yet added (G125).
 func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTok float64, maxRetry time.Duration) (Turn, error) {
 	if s.Env == nil || s.Transcript == nil || s.Stderr == nil || s.Signal == nil || s.ToolLimit <= 0 || s.KillGrace <= 0 || s.Model == "" {
 		return Turn{}, errors.New("session: Spec.Env, Transcript, Stderr, Signal, ToolLimit, KillGrace, and Model are required")
@@ -156,7 +162,7 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 		s.Signal(pgid, syscall.SIGINT)
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	}}
-	clk := newClock(maxWall, maxRetry, func() {
+	clk := newClock(maxWall, maxRetry, s.Hooks, func() {
 		s.Signal(pgid, syscall.SIGINT)
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	})
@@ -395,7 +401,8 @@ func (b *budget) add(id string, t cost.Tokens) {
 // clock stops a turn at its time limit. With a retry budget, the time in
 // Claude Code's retries of failed API calls, from an api_retry event to the
 // next event of another kind, is bounded by the budget instead of the time
-// limit (G115).
+// limit (G115). The time limit is extended by the time of the harness's
+// hooks, read when it runs out (G125).
 type clock struct {
 	mu        sync.Mutex
 	separate  bool // the retries have their own budget
@@ -409,11 +416,13 @@ type clock struct {
 	stopped   bool
 	atRetry   bool // stopped at the retry budget
 	done      bool
+	hooks     func() time.Duration // nil without hooks
+	credited  time.Duration        // the hooks' time added to the time limit
 	fire      func()
 }
 
-func newClock(maxWall, maxRetry time.Duration, fire func()) *clock {
-	c := &clock{separate: maxRetry > 0, wallLeft: maxWall, retryLeft: maxRetry, since: time.Now(), fire: fire}
+func newClock(maxWall, maxRetry time.Duration, hooks func() time.Duration, fire func()) *clock {
+	c := &clock{separate: maxRetry > 0, wallLeft: maxWall, retryLeft: maxRetry, since: time.Now(), hooks: hooks, fire: fire}
 	c.arm(maxWall)
 	return c
 }
@@ -422,16 +431,39 @@ func newClock(maxWall, maxRetry time.Duration, fire func()) *clock {
 func (c *clock) arm(d time.Duration) {
 	c.gen++
 	gen := c.gen
-	c.timer = time.AfterFunc(max(d, 0), func() {
+	c.timer = time.AfterFunc(max(d, 0), func() { c.expire(gen) })
+}
+
+// expire stops the turn when the timer of generation gen runs out, unless
+// the time limit, which ran out, is extended by the hooks' time not yet
+// added. The hooks are read without c.mu held.
+func (c *clock) expire(gen int) {
+	c.mu.Lock()
+	if c.done || gen != c.gen {
+		c.mu.Unlock()
+		return
+	}
+	if c.hooks != nil && !(c.retrying && c.separate) {
+		c.mu.Unlock()
+		ran := time.Now()
+		h := c.hooks()
 		c.mu.Lock()
 		if c.done || gen != c.gen {
 			c.mu.Unlock()
 			return
 		}
-		c.stopped, c.atRetry = true, c.retrying && c.separate
-		c.mu.Unlock()
-		c.fire()
-	})
+		if extra := h - c.credited; extra > 0 {
+			c.credited = h
+			c.wallLeft += extra
+			// The time the hooks took to read counts toward the limit.
+			c.arm(extra - time.Since(ran))
+			c.mu.Unlock()
+			return
+		}
+	}
+	c.stopped, c.atRetry = true, c.retrying && c.separate
+	c.mu.Unlock()
+	c.fire()
 }
 
 // observe notes an event, which is a retry (api_retry) or not.

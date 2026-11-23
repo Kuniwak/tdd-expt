@@ -437,6 +437,7 @@ func (r *run) execute() (trial.Summary, error) {
 	}
 	first, opening := r.opening()
 	hooks := newHookClock(tr)
+	spec.Hooks = hooks.pending
 	cfg := trial.Config{
 		Plan: r.plan, Type: r.typ, Prices: cost.Opus55,
 		Turn: spec.RunLimited,
@@ -594,6 +595,14 @@ func newHookClock(tr *env.Trial) *hookClock {
 func (h *hookClock) since() time.Duration {
 	total, n := h.after()
 	h.seen = n
+	return total
+}
+
+// pending returns the time of the hooks appended since the last call of
+// since without advancing past them: the hooks of the turn so far, by which
+// the session extends the turn's time limit (G125).
+func (h *hookClock) pending() time.Duration {
+	total, _ := h.after()
 	return total
 }
 

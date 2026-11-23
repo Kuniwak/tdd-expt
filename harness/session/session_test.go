@@ -416,3 +416,59 @@ func TestRunLimited_shouldGoOnCountingTheTimeLimitAfterTheRetries(t *testing.T) 
 		t.Errorf("want a turn stopped a second after its retries, got %+v", got)
 	}
 }
+
+func TestRunLimited_shouldExtendTheTimeLimitByTheTimeOfTheHooks(t *testing.T) {
+	// setup: the harness's hooks took a second of the turn, which the time
+	// cost leaves out (formal-plan.md 1.10, G125)
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+	spec.Hooks = func() time.Duration { return time.Second }
+
+	// execute
+	got, err := spec.RunLimited("", "hang", 500*time.Millisecond, 30, 0)
+
+	// assert: stopped about a second and a half after the start
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stopped || got.RetryCapped || got.Wall < 1400*time.Millisecond || got.Wall > 3*time.Second {
+		t.Errorf("want a turn stopped a second after its time limit, got %+v", got)
+	}
+}
+
+func TestRunLimited_shouldExtendTheTimeLimitByTheTimeOfTheHooksAfterTheRetries(t *testing.T) {
+	// setup: a second of retries, which have their own budget, then a tool
+	// call that hangs; the hooks took a second
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+	spec.Hooks = func() time.Duration { return time.Second }
+
+	// execute
+	got, err := spec.RunLimited("", "retryhang", time.Second, 30, time.Minute)
+
+	// assert: stopped about 3 seconds after the start
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stopped || got.RetryCapped || got.Wall < 2800*time.Millisecond || got.Wall > 4500*time.Millisecond {
+		t.Errorf("want a turn stopped 3 seconds after the start, got %+v", got)
+	}
+}
+
+func TestRunLimited_shouldNotExtendTheRetryBudgetByTheTimeOfTheHooks(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+	spec.Hooks = func() time.Duration { return time.Second }
+
+	// execute
+	got, err := spec.RunLimited("", "retry", time.Minute, 30, 500*time.Millisecond)
+
+	// assert: the retries reach their budget, and the turn is stopped
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Stopped || !got.RetryCapped || got.Wall > 1300*time.Millisecond {
+		t.Errorf("want a turn stopped after half a second of retries, got %+v", got)
+	}
+}
