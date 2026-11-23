@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
+	"github.com/Kuniwak/tdd-expt/harness/protocol"
 
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/sample"
@@ -59,6 +60,24 @@ func TestRequestInputs_shouldKeepTheInputsToRejectInAModeAtStage42(t *testing.T)
 	// assert
 	if len(got) != 2 {
 		t.Errorf("want both inputs, got %+v", got)
+	}
+}
+
+func TestEventInputs_shouldTakeTheOppositeOfEachWrongAnswer(t *testing.T) {
+	// setup: a counterexample event with every counterexample it sent; an
+	// input wrongly rejected is to accept, one wrongly accepted to reject.
+	e := compliance.Event{Turn: 3, Stage: 42, CEs: []protocol.Counterexample{
+		{Outcome: protocol.AcceptRejected, Input: "a"},
+		{Outcome: protocol.RejectAccepted, Input: "b;", Mode: requirement.ModeClosure},
+	}}
+
+	// execute
+	got, err := tool{}.eventInputs(1, e)
+
+	// assert
+	want := []input{{"a", requirement.ModeNone, requirement.Accept}, {"b;", requirement.ModeClosure, requirement.Reject}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("want %+v, got %+v (%v)", want, got, err)
 	}
 }
 

@@ -114,23 +114,19 @@ func (i input) key() string { return fmt.Sprintf("%d\x00%s", i.mode, i.in) }
 
 // eventInputs returns S of an event (assumptions-goal2.md G17, G19).
 func (t tool) eventInputs(pair uint64, e compliance.Event) ([]input, error) {
-	if e.CE != nil {
-		want := requirement.Accept
-		switch e.CE.Outcome {
-		case protocol.RejectAccepted:
-			want = requirement.Reject
-		case protocol.Timeout:
-			use, generated := generator.Recognize(e.CE.Input)
-			v, err := t.asks.Judge(e.CE.Input)
+	if len(e.CEs) > 0 {
+		var out []input
+		for _, ce := range e.CEs {
+			want, err := t.counterexampleWant(e.Stage, ce)
 			if err != nil {
 				return nil, err
 			}
-			want = requirement.Decide(requirement.Input{Stage: e.Stage, Mode: e.CE.Mode, Generated: generated, Use: use, Verdicts: v})
+			if want == requirement.None {
+				continue
+			}
+			out = append(out, input{ce.Input, ce.Mode, want})
 		}
-		if want == requirement.None {
-			return nil, nil
-		}
-		return []input{{e.CE.Input, e.CE.Mode, want}}, nil
+		return out, nil
 	}
 	key := sample.Key{Pair: pair, Stage: e.Stage, N: 0}
 	scope := protocol.PerTurn
@@ -142,6 +138,25 @@ func (t tool) eventInputs(pair uint64, e compliance.Event) ([]input, error) {
 		return nil, err
 	}
 	return requestInputs(e.Stage, cases), nil
+}
+
+// counterexampleWant returns the requirement on the input of a
+// counterexample: the opposite of the wrong answer, or, after a timeout, what
+// the requirement of the stage decides (None leaves the input out of S,
+// assumption G19).
+func (t tool) counterexampleWant(k int, ce protocol.Counterexample) (requirement.Requirement, error) {
+	switch ce.Outcome {
+	case protocol.RejectAccepted:
+		return requirement.Reject, nil
+	case protocol.Timeout:
+		use, generated := generator.Recognize(ce.Input)
+		v, err := t.asks.Judge(ce.Input)
+		if err != nil {
+			return requirement.None, err
+		}
+		return requirement.Decide(requirement.Input{Stage: k, Mode: ce.Mode, Generated: generated, Use: use, Verdicts: v}), nil
+	}
+	return requirement.Accept, nil
 }
 
 // requestInputs returns S of the request of stage k from the stage's sample
@@ -349,7 +364,7 @@ func (t tool) record(rec string, pair uint64) error {
 	var results []eventResult
 	for i, e := range events {
 		kind := "request"
-		if e.CE != nil {
+		if len(e.CEs) > 0 {
 			kind = "counterexample"
 		}
 		results = append(results, eventResult{Turn: e.Turn, Stage: e.Stage, Kind: kind, Class: classes[i].String()})

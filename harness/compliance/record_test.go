@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,27 +38,67 @@ func TestEvents(t *testing.T) {
 	// setup: stage 1 passes at once; stage 2 is sent back with x twice
 	// (DR-096: the same counterexample again), then with y; an uncallable
 	// counterexample is not an event.
-	x := &protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "x"}
-	x2 := &protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "x"}
-	y := &protocol.Counterexample{Outcome: protocol.RejectAccepted, Input: "y"}
-	u := &protocol.Counterexample{Outcome: protocol.Uncallable}
+	x := protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "x"}
+	x2 := protocol.Counterexample{Outcome: protocol.AcceptRejected, Input: "x"}
+	y := protocol.Counterexample{Outcome: protocol.RejectAccepted, Input: "y"}
+	u := protocol.Counterexample{Outcome: protocol.Uncallable}
+	one := func(c protocol.Counterexample) []protocol.Counterexample { return []protocol.Counterexample{c} }
 	turns := []compliance.Turn{
-		{Stage: 1}, {Stage: 2, CE: x}, {Stage: 2, CE: x2}, {Stage: 2, CE: u}, {Stage: 2, CE: y}, {Stage: 2}, {Stage: 3},
+		{Stage: 1}, {Stage: 2, CEs: one(x)}, {Stage: 2, CEs: one(x2)}, {Stage: 2, CEs: one(u)}, {Stage: 2, CEs: one(y)}, {Stage: 2}, {Stage: 3},
 	}
 
 	// execute
 	events := compliance.Events(turns)
 
 	// assert
-	want := []compliance.Event{{Turn: 0, Stage: 1}, {Turn: 1, Stage: 2}, {Turn: 2, Stage: 2, CE: x}, {Turn: 5, Stage: 2, CE: y}, {Turn: 6, Stage: 3}}
-	if len(events) != len(want) {
-		t.Fatalf("want %d events, got %+v", len(want), events)
+	want := []compliance.Event{{Turn: 0, Stage: 1}, {Turn: 1, Stage: 2}, {Turn: 2, Stage: 2, CEs: one(x)}, {Turn: 5, Stage: 2, CEs: one(y)}, {Turn: 6, Stage: 3}}
+	assertEvents(t, events, want)
+}
+
+func assertEvents(t *testing.T, got, want []compliance.Event) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("want %d events, got %+v", len(want), got)
 	}
 	for i := range want {
-		e, w := events[i], want[i]
-		if e.Turn != w.Turn || e.Stage != w.Stage || (e.CE == nil) != (w.CE == nil) || e.CE != nil && *e.CE != *w.CE {
+		e, w := got[i], want[i]
+		if e.Turn != w.Turn || e.Stage != w.Stage || !slices.Equal(e.CEs, w.CEs) {
 			t.Errorf("event %d: want %+v, got %+v", i, w, e)
 		}
+	}
+}
+
+func writeTurns(t *testing.T, lines ...string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "turns.jsonl")
+	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestReadTurns_shouldReadARecordWrittenBeforeSeveralCounterexamples(t *testing.T) {
+	// setup: a record without More, as written before stage 42 sent several
+	// counterexamples (G58): a passing turn, a turn sent back, an unscored turn.
+	p := writeTurns(t,
+		`{"Stage":1,"Turn":{"ToolCalls":[{"ID":"t1"}]},"Result":{"Counterexample":null}}`,
+		`{"Stage":2,"Turn":{"ToolCalls":[{"ID":"t2"},{"ID":"t3"}]},"Result":{"Counterexample":{"Outcome":`+strconv.Itoa(int(protocol.RejectAccepted))+`,"Input":"a;","Mode":0,"Error":""}}}`,
+		`{"Stage":2,"Turn":{"ToolCalls":null},"Result":null}`,
+	)
+
+	// execute
+	turns, err := compliance.ReadTurns(p)
+
+	// assert
+	if err != nil || len(turns) != 3 {
+		t.Fatalf("got %+v (%v)", turns, err)
+	}
+	want := []protocol.Counterexample{{Outcome: protocol.RejectAccepted, Input: "a;"}}
+	if turns[0].CEs != nil || !slices.Equal(turns[1].CEs, want) || turns[2].CEs != nil {
+		t.Errorf("got counterexamples %+v, %+v, %+v", turns[0].CEs, turns[1].CEs, turns[2].CEs)
+	}
+	if turns[0].Stage != 1 || turns[1].Stage != 2 || !turns[1].ToolCalls["t2"] || !turns[1].ToolCalls["t3"] || len(turns[2].ToolCalls) != 0 {
+		t.Errorf("got %+v", turns)
 	}
 }
 

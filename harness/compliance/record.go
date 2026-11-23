@@ -16,9 +16,9 @@ import (
 type Turn struct {
 	Stage     int
 	ToolCalls map[string]bool
-	// CE is the counterexample this turn's scoring returned (nil when the
-	// turn was not scored or passed).
-	CE *protocol.Counterexample
+	// CEs are the counterexamples this turn's scoring returned, in order
+	// (empty when the turn was not scored or passed).
+	CEs []protocol.Counterexample
 }
 
 // ReadTurns reads turns.jsonl.
@@ -40,8 +40,8 @@ func ReadTurns(path string) ([]Turn, error) {
 		for _, c := range e.Turn.ToolCalls {
 			t.ToolCalls[c.ID] = true
 		}
-		if e.Result != nil {
-			t.CE = e.Result.Counterexample
+		if e.Result != nil && e.Result.Counterexample != nil {
+			t.CEs = []protocol.Counterexample{*e.Result.Counterexample}
 		}
 		out = append(out, t)
 	}
@@ -49,11 +49,11 @@ func ReadTurns(path string) ([]Turn, error) {
 }
 
 // Event is a harness event (formal-plan.md 1.12, DR-097): the request of a
-// stage, or a new counterexample. CE is nil for a request.
+// stage, or new counterexamples. CEs is empty for a request.
 type Event struct {
 	Turn  int // index of the turn the event's message started
 	Stage int
-	CE    *protocol.Counterexample
+	CEs   []protocol.Counterexample
 }
 
 // Events lists the harness events of a trial. A request is the first turn of
@@ -71,14 +71,17 @@ func Events(turns []Turn) []Event {
 			last = nil
 			continue
 		}
-		ce := turns[i-1].CE
-		if ce == nil || ce.Outcome == protocol.Uncallable {
+		if len(turns[i-1].CEs) == 0 {
+			continue
+		}
+		ce := &turns[i-1].CEs[0]
+		if ce.Outcome == protocol.Uncallable {
 			continue
 		}
 		if last != nil && *last == *ce {
 			continue
 		}
-		out = append(out, Event{Turn: i, Stage: t.Stage, CE: ce})
+		out = append(out, Event{Turn: i, Stage: t.Stage, CEs: []protocol.Counterexample{*ce}})
 		last = ce
 	}
 	return out
