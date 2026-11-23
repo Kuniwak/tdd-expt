@@ -84,6 +84,25 @@ case "$msg" in
     echo "{\"type\":\"rate_limit_event\",\"session_id\":\"$sid\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1795315800}}"
     echo "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
     ;;
+  weeklimit)
+    # Claude Code 2.1.330 refuses a request at a plan limit (the seven-day
+    # window here) without a rate_limit_event: an assistant event of the API
+    # error, with the limit and its reset in api_error_params, and an error
+    # result (G126).
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"error\":\"rate_limit\",\"is_api_error_message\":true,\"api_error_status\":429,\"api_error\":\"usage_limit_reached\",\"api_error_params\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1795315800,\"rateLimitType\":\"seven_day\"}},\"message\":{\"id\":\"e1\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit \\u00b7 resets Nov 20, 9am\"}]}}"
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error\":\"usage_limit_reached\",\"result\":\"You've hit your weekly limit \\u00b7 resets Nov 20, 9am\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
+    ;;
+  weeklimitnoreset)
+    # The same refusal whose reset time Claude Code could not read.
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"error\":\"rate_limit\",\"is_api_error_message\":true,\"api_error_status\":429,\"api_error\":\"usage_limit_reached\",\"api_error_params\":{\"rate_limit_info\":{\"status\":\"rejected\"}},\"message\":{\"id\":\"e1\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit\"}]}}"
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"api_error\":\"usage_limit_reached\",\"result\":\"You've hit your weekly limit\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
+    ;;
+  ratelimit)
+    # A 429 that is not the account's usage limit (a temporary throttle):
+    # an API error to send again (DR-114).
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"error\":\"rate_limit\",\"is_api_error_message\":true,\"api_error_status\":429,\"message\":{\"id\":\"e1\",\"content\":[{\"type\":\"text\",\"text\":\"API Error: Rate limited\"}]}}"
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"terminal_reason\":\"api_error\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
+    ;;
   *)
     echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Write\",\"input\":{\"file_path\":\"src/index.ts\"}}]}}"
     echo "{\"type\":\"user\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\"}]}}"

@@ -95,6 +95,59 @@ func TestRun_shouldReportTheUsageLimit(t *testing.T) {
 	}
 }
 
+func TestRun_shouldNoticeAUsageLimitReportedAsAnAPIError(t *testing.T) {
+	// setup: the refusal at the seven-day window comes without a
+	// rate_limit_event (G126)
+	spec := stub(t, io.Discard)
+
+	// execute
+	got, err := spec.Run("", "weeklimit", time.Minute)
+
+	// assert: a limited turn, not one to send again
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LimitedUntil == nil || !got.LimitedUntil.Equal(time.Unix(1795315800, 0)) || got.Completed || got.EndedWithError() {
+		t.Errorf("want a turn limited until the reset, got %+v", got)
+	}
+}
+
+func TestRun_shouldWaitAnHourForAUsageLimitWithoutItsReset(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+	before := time.Now()
+
+	// execute
+	got, err := spec.Run("", "weeklimitnoreset", time.Minute)
+
+	// assert: limited for an hour from the refusal (G127)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LimitedUntil == nil || got.LimitedUntil.Before(before.Add(session.UnknownResetWait)) || got.LimitedUntil.After(time.Now().Add(session.UnknownResetWait)) || got.EndedWithError() {
+		t.Errorf("want a turn limited for an hour, got %+v", got)
+	}
+	if session.UnknownResetWait != time.Hour {
+		t.Errorf("want an hour, got %v", session.UnknownResetWait)
+	}
+}
+
+func TestRun_shouldSendAgainARateLimitThatIsNotTheUsageLimit(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+
+	// execute
+	got, err := spec.Run("", "ratelimit", time.Minute)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LimitedUntil != nil || !got.EndedWithError() {
+		t.Errorf("want a turn that ended with an error, got %+v", got)
+	}
+}
+
 func TestRun_shouldStopATurnAtItsTimeLimit(t *testing.T) {
 	// setup: tool calls may run long, but the turn may not.
 	spec := stub(t, io.Discard)

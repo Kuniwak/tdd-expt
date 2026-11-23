@@ -62,7 +62,10 @@ type Turn struct {
 	// Interrupted is true when the harness interrupted a tool call that ran
 	// past ToolLimit.
 	Interrupted bool
-	// LimitedUntil is the reset time when the usage limit stopped the turn.
+	// LimitedUntil is the reset time when the usage limit stopped the turn:
+	// from a rate_limit_event, or from an API error of the limit's own kind
+	// (G126); an hour after its result event when the error has no reset time
+	// (G127).
 	LimitedUntil *time.Time
 	// Completed is true when Claude Code reported the turn as finished.
 	Completed bool
@@ -221,11 +224,13 @@ type event struct {
 			OutputTokens int64 `json:"output_tokens"`
 		} `json:"usage"`
 	} `json:"event"`
-	TotalCostUSD  float64 `json:"total_cost_usd"`
-	RateLimitInfo struct {
-		Status   string `json:"status"`
-		ResetsAt int64  `json:"resetsAt"`
-	} `json:"rate_limit_info"`
+	TotalCostUSD  float64       `json:"total_cost_usd"`
+	RateLimitInfo rateLimitInfo `json:"rate_limit_info"`
+	// APIErrorParams holds, for an API error of kind usage_limit_reached,
+	// the usage limit that refused the request (G126).
+	APIErrorParams struct {
+		RateLimitInfo rateLimitInfo `json:"rate_limit_info"`
+	} `json:"api_error_params"`
 	// UsageSinceLastResult is this turn's usage; modelUsage, which is
 	// cumulative over a resumed session, is not used.
 	UsageSinceLastResult map[string]struct {
@@ -237,6 +242,22 @@ type event struct {
 		CostUSD              float64 `json:"costUSD"`
 	} `json:"model_usage_since_last_result"`
 }
+
+// rateLimitInfo is the usage limit's state: of a rate_limit_event, or of
+// an API error that the limit refused.
+type rateLimitInfo struct {
+	Status   string `json:"status"`
+	ResetsAt int64  `json:"resetsAt"`
+}
+
+// usageLimitReached is the kind (api_error) of an API error by which the
+// account's usage limit refused a request: a plan limit (five-hour,
+// seven-day, or per model) or a spend cap (Claude Code 2.1.330; G126).
+const usageLimitReached = "usage_limit_reached"
+
+// UnknownResetWait is how long a turn waits for a usage limit whose reset
+// time Claude Code did not report (G127).
+const UnknownResetWait = time.Hour
 
 func read(r io.Reader, transcript io.Writer, w *watch, b *budget, clk *clock) (Turn, error) {
 	var t Turn
@@ -261,6 +282,12 @@ func read(r io.Reader, transcript io.Writer, w *watch, b *budget, clk *clock) (T
 		clk.observe(e.Type == "system" && e.Subtype == "api_retry")
 		switch e.Type {
 		case "assistant":
+			// The usage limit may refuse a request without a
+			// rate_limit_event: an API error of its own kind (G126).
+			if e.APIError == usageLimitReached && e.APIErrorParams.RateLimitInfo.ResetsAt > 0 {
+				reset := time.Unix(e.APIErrorParams.RateLimitInfo.ResetsAt, 0)
+				t.LimitedUntil = &reset
+			}
 			for _, c := range e.Message.Content {
 				if c.Type == "tool_use" {
 					t.ToolCalls = append(t.ToolCalls, ToolCall{ID: c.ID, Name: c.Name, Input: c.Input})
@@ -305,6 +332,10 @@ func read(r io.Reader, transcript io.Writer, w *watch, b *budget, clk *clock) (T
 			t.ResultSubtype = e.Subtype
 			if e.IsError {
 				t.Error = e.TerminalReason + ": " + e.APIError
+			}
+			if e.APIError == usageLimitReached && t.LimitedUntil == nil {
+				reset := time.Now().Add(UnknownResetWait)
+				t.LimitedUntil = &reset
 			}
 			t.Tokens = map[string]cost.Tokens{}
 			t.ReportedCost, t.SessionTotal = 0, e.TotalCostUSD
