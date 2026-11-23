@@ -124,3 +124,10 @@ func TestGroupOf_shouldLookUpTheBaseNameOfTheRecord(t *testing.T) {
 		t.Error("want an error for a missing file")
 	}
 }
+
+func TestParseGroups_shouldNameTheLineOfAnError(t *testing.T) {
+	_, err := layout.ParseGroups(strings.NewReader("a\tT\nb\tX\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 2 ") {
+		t.Errorf("want an error naming line 2, got %v", err)
+	}
+}

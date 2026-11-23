@@ -220,7 +220,7 @@ func newRun(o options) (*run, error) {
 	switch o.group {
 	case "T", "C":
 	default:
-		return nil, fmt.Errorf("-group must be T or C")
+		return nil, fmt.Errorf("the group must be T or C")
 	}
 	types := map[string]stage.RequestType{"a": stage.TypeA, "b": stage.TypeB, "c": stage.TypeC}
 	t, ok := types[o.typ]
