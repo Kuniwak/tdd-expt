@@ -22,7 +22,7 @@
 これまでの破れ（`docs/blinding-log.md`）から、次を守る。
 - 試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数（`-group`）を表示しない。
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
-- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`residual.tsv`、`summary.json`、`compliance.json`、`subject-tests.jsonl`、`overfit.tsv`、`overfit-matches.tsv`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`framework-survey.mjs`）を使う。
+- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`stage-end-restore.txt`、`residual.tsv`、`summary.json`、`compliance.json`、`subject-tests.jsonl`、`overfit.tsv`、`overfit-matches.tsv`、`health.txt`、`T.out` と `C.out`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`cmd/missing`、`framework-survey.mjs`）を使う。
 破れたら `docs/blinding-log.md` に記録する。
 
 ## 実行
@@ -132,11 +132,12 @@ go run ./cmd/testability -token-file <トークンのファイル> $recs        
 go run ./cmd/stageend -harness . -samples ../runs/samples-stageend ../runs/pilot   # 段階の終わりの不一致率と残っている欠陥の率（stage-end.tsv、residual.tsv。A16）
 go run ./cmd/subjecttests -harness . $recs                                  # 被験者のテストのカバレッジと期待値の正しさ（subject-tests.jsonl。DR-106 の指標 2、G64）
 go run ./cmd/overfit -harness . $recs                                       # 反例の決め打ちの検出（overfit.tsv、overfit-matches.tsv。DR-106 の指標 3、G64）
-go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ
+go run ./cmd/dataset ../runs/pilot > ../runs/pilot/cost.tsv                  # 解析用のデータ（内訳、差し戻し、段階の終わりの値の列を含む。G72）
+go run ./cmd/missing ../runs/pilot                                         # 上の 3 つの欠測の数（両群と組をまとめて。G72）
 ```
 
 並べ替え検定とブートストラップの計算時間は `analysis/check_inference.R` で測る（G37）。
-上の出力のうち、見てよいのは両群をまとめた量と、費用と時間だけである。`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit` は、両群をまとめて欠測の多さと所要時間だけを確かめる（計画 2.6、G56、G64）。
+上の出力のうち、見てよいのは両群をまとめた量と、費用と時間だけである。`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit` は、両群をまとめて欠測の多さ（`cmd/missing` の出力）と所要時間だけを確かめる（計画 2.6、G56、G64、G72）。計画 2.6 の副次的な結果（`analysis/run_secondary.R`）は群ごとの値を出すので、予備実験では動かさない。
 
 ## 上限（計画 1.11、G13、G22、G34）
 

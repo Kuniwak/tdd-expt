@@ -360,3 +360,23 @@ G4（`metrics/static.mjs`）、G2（`metrics/within.go`）、G8（`session`、`t
 `static.mjs`（G4）は gremlins の対象外で、手で数えたフィクスチャ（`testdata/mccabe`）と監査の 3 つの作りのフィクスチャを、コンテナを使うテストで確かめた。
 `cmd/testability`、`cmd/stageend`、`cmd/pilotb` は単体テストがない。`cmd/stageend` は偽の記録で動かして確かめた（G65）。`cmd/pilotb` は偽の記録で動かし、判定の部分は `pilotb` の単体テストで確かめた。
 `analysis/exclude.R`、`primary.R`、`design.R` の追加は gremlins の対象外で、`check_exclude.R`、`check_primary.R`、`check_design.R` で確かめた。
+
+## 計画 2.6 の副次的な結果の集計と、DR-108 の追記の反映の後の測定（2026-11-23、G72）
+
+`dataset`（内訳、$f_r(k)$、段階の終わりの値の列）、`cost`（`HumanTime`）、`cmd/caps`（`-table`、`-human-minutes`）、`pilotb`（段階 11 で打ち切られた試行、DR-108 の追記の 1）、`cmd/paircount`（7 日間の枠の比、5 時間の枠）、新しい `missing` と `blind`、盲検化を直した `cmd/stageend`、`cmd/style` を、同じ方法（前の測定と同じ `gremlins` のバイナリ、`HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2`、パッケージごとに 1 つずつ）で測った。
+強さは gremlins の efficacy で、時間切れは殺したに数えない。
+
+| パッケージ | 測った版 | 殺した | 生き残った | 覆わない | 強さ | 判断 |
+|---|---|---|---|---|---|---|
+| cost | 7c0f5b6 | 71 | 1 | 25 | 98.61% | 合格（A17）。生き残りは前の記録と同じ、中央値の傾きがちょうど 0 のときの境界（`cost.go:123`）。今回足した `HumanTime` の変異はすべて殺した。覆わない 25 件は前の記録と同じ `paircount.go` の `case` の式など |
+| dataset | b89f593 | 51 | 1 | 0 | 98.08% | 対象外。7c0f5b6 では 94%（生き残り 3 件）。2 行を書く `WriteTSV` と、見出しより短い行の読み出しのテストを足して殺した（b89f593）。残りは前からある `FirstPairs` の並べ替えの `<` と `<=`（安定な並べ替えで、同じ番号の組は 2 つない）で等価 |
+| missing | b89f593 | 67 | 0 | 2 | 100% | 対象外。7c0f5b6 では 72%（生き残り 19 件）。生き残りは `Add` の和の各項（テストが一部の項しか見ていなかった）、依存の復元の数え方、合格した段階のない記録、見出しより短い行で、それぞれのテストを足して殺した（b89f593）。覆わない 2 件は `switch` の `case` の式 |
+| pilotb | 7c0f5b6 | 43 | 1 | 1 | 97.73% | 対象外。生き残りは前の記録と同じ `pilotb.go:94`（打ち切られた段階が等しい場合を前の `case` が除くので `<` と `<=` が同じ）。今回足した段階 11 の扱いの変異はすべて殺した。覆わない 1 件は `case` の式 |
+| blind | 7c0f5b6 | 8 | 1 | 0 | 88.89% | 対象外。生き残りはパスの形を長い順に並べる比較の `>` と `>=` で、長さの等しい形は同じ置き換えになるので等価 |
+| cmd/caps | 7c0f5b6 | 5 | 0 | 12 | 100% | 対象外。覆わない 12 件は記録の読み出しと `main` |
+| cmd/paircount | 7c0f5b6 | 7 | 0 | 63 | 100% | 対象外。覆わない 63 件は記録の読み出しと `main` |
+| cmd/style | 7c0f5b6 | 2 | 0 | 65 | 100% | 対象外。覆わない 65 件は記録の読み出し、コンテナ、Claude Code の呼び出し |
+| cmd/stageend | 7c0f5b6 | 1 | 0 | 64 | 100% | 対象外。今回足した `restoreNote` の変異は殺した。覆わない 64 件はオラクルとコンテナを使う測定 |
+
+`cmd/missing`、`cmd/overfit`、`cmd/subjecttests`（今回は `blind` を呼ぶ 1 行だけを変えた）、`cmd/pilotb` は、今回の変更に単体テストで覆える部分がないので測っていない。`cmd/missing` と `cmd/pilotb` は偽の記録で動かして確かめた。
+`analysis/secondary.R` と `primary.R`、`model.R`、`inference.R`、`design.R`、`run_prior.R` の変更は gremlins の対象外で、`check_secondary.R`（手で作ったデータと模擬データ）とほかの `check_*.R`、偽の記録で `cmd/dataset` から `run_secondary.R` までを通して確かめた。
