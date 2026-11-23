@@ -1,6 +1,9 @@
 package dataset_test
 
 import (
+	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -92,5 +95,160 @@ func TestFirstPairs_shouldAcceptExactlyEnoughPairs(t *testing.T) {
 	// assert
 	if err != nil || len(got) != 2 || got[0].Pair != "1" {
 		t.Errorf("want pairs 1 2, got %v (%v)", got, err)
+	}
+}
+
+func TestRowsWith_shouldAddTheBreakdownTheSendBacksAndTheQualityOfAStage(t *testing.T) {
+	// setup: stage 1 truncated, sent back twice
+	s := trial.Summary{Outcome: trial.TruncatedAt, Stage: 1, PerStage: map[int]cost.Cost{1: {Tok: 10, Time: time.Second}},
+		SendBacks: map[int]int{1: 2}, Interventions: 3, UsageLimits: 1}
+	x := dataset.Extra{
+		Breakdown: map[int]dataset.Kinds{1: {Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4}},
+		StageEnd:  map[int]dataset.Quality{1: {Q: 0.25, QOld: 0.5}},
+		Residual:  0.01,
+	}
+
+	// execute
+	rows := dataset.RowsWith("7", "a", "C", s, x)
+
+	// assert
+	want := map[string]float64{"tok": 10, "time": 1, "tok_nocw": 6, "tok_nocr": 7, "tok_input": 1, "tok_output": 2, "tok_cache_read": 3, "tok_cache_write": 4}
+	if len(rows) != len(want) {
+		t.Fatalf("want %d rows, got %d", len(want), len(rows))
+	}
+	for _, r := range rows {
+		if w, ok := want[r.Metric]; !ok || r.Cost != w {
+			t.Errorf("%s: want %v, got %v", r.Metric, w, r.Cost)
+		}
+		if !r.Cens || r.SendBacks != 2 || r.Q != 0.25 || r.QOld != 0.5 || r.Residual != 0.01 || r.Reached != 1 || r.Completed || r.Interventions != 3 || r.UsageLimits != 1 {
+			t.Errorf("unexpected row %+v", r)
+		}
+	}
+}
+
+func TestRows_shouldLeaveTheQualityMissingWithoutTheFiles(t *testing.T) {
+	s := trial.Summary{Outcome: trial.Completed, Stage: 2, PerStage: map[int]cost.Cost{1: {Tok: 1}, 2: {Tok: 2}}, SendBacks: map[int]int{2: 5}}
+	rows := dataset.Rows("1", "a", "T", s)
+	if len(rows) != 4 {
+		t.Fatalf("want only tok and time without a breakdown, got %d rows", len(rows))
+	}
+	for _, r := range rows {
+		if !math.IsNaN(r.Q) || !math.IsNaN(r.QOld) || !math.IsNaN(r.Residual) || r.Reached != 2 || !r.Completed {
+			t.Errorf("unexpected row %+v", r)
+		}
+		if want := map[int]int{1: 0, 2: 5}[r.Stage]; r.SendBacks != want {
+			t.Errorf("stage %d: want %d send-backs, got %d", r.Stage, want, r.SendBacks)
+		}
+	}
+}
+
+func TestKindsOf_shouldPriceEveryModelsTokensByKind(t *testing.T) {
+	p := cost.Prices{Input: 1, Output: 10, CacheRead: 100, CacheWrite5m: 1000, CacheWrite1h: 10000}
+	got := dataset.KindsOf(map[string]cost.Tokens{
+		"a": {Input: 1e6, Output: 1e6, CacheRead: 1e6, CacheWrite5m: 1e6, CacheWrite1h: 1e6},
+		"b": {Input: 2e6}}, p)
+	if got != (dataset.Kinds{Input: 3, Output: 10, CacheRead: 100, CacheWrite: 11000}) {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestReadBreakdown_shouldSumTheTurnsOfEachStage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "turns.jsonl")
+	body := `{"Stage":1,"Turn":{"Tokens":{"m":{"Input":1000000}}}}
+{"Stage":1,"Turn":{"Tokens":{"m":{"Output":1000000}}}}
+{"Stage":2,"Turn":{"Tokens":{"m":{"CacheRead":1000000,"CacheWrite1h":1000000}}}}
+`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dataset.ReadBreakdown(path, cost.Opus55)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[1] != (dataset.Kinds{Input: 4, Output: 20}) || got[2] != (dataset.Kinds{CacheRead: 0.2, CacheWrite: 8}) {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestReadStageEnd_shouldReadQAndQOldWithNA(t *testing.T) {
+	dir := t.TempDir()
+	tsv := "stage\tdecided\twrong\tq\tq_new\tq_old\tload_error\n1\t4\t1\t0.25\tNA\t0.5\t0\n2\t0\t0\tNA\tNA\tNA\t1\n"
+	if err := os.WriteFile(filepath.Join(dir, "stage-end.tsv"), []byte(tsv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dataset.ReadStageEnd(filepath.Join(dir, "stage-end.tsv"))
+	if err != nil || got[1] != (dataset.Quality{Q: 0.25, QOld: 0.5}) || !math.IsNaN(got[2].Q) || !math.IsNaN(got[2].QOld) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if got, err := dataset.ReadStageEnd(filepath.Join(dir, "absent.tsv")); err != nil || len(got) != 0 {
+		t.Errorf("want no rows for an absent file, got %+v, %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "residual.tsv"), []byte("stage\tq\tload_error\n43\t0.002\t0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := dataset.ReadResidual(filepath.Join(dir, "residual.tsv")); err != nil || r != 0.002 {
+		t.Errorf("want 0.002, got %v, %v", r, err)
+	}
+	if r, err := dataset.ReadResidual(filepath.Join(dir, "absent.tsv")); err != nil || !math.IsNaN(r) {
+		t.Errorf("want NA, got %v, %v", r, err)
+	}
+}
+
+func TestWriteTSV_shouldWriteTheNewColumnsWithNA(t *testing.T) {
+	var b strings.Builder
+	rows := []dataset.Row{{Pair: "1", Trial: "1-T", Group: 1, Type: "a", Stage: 2, Metric: "tok_input", Cost: 0.5, Cens: true,
+		SendBacks: 3, Q: 0.1, QOld: math.NaN(), Residual: math.NaN(), Reached: 2, Completed: false, Interventions: 1, UsageLimits: 0}}
+	if err := dataset.WriteTSV(&b, rows); err != nil {
+		t.Fatal(err)
+	}
+	want := "pair\ttrial\tgroup\ttype\tstage\tmetric\tcost\tcens\tsendbacks\tq\tq_old\tresidual\treached\tcompleted\tinterventions\tusage_limits\n" +
+		"1\t1-T\t1\ta\t2\ttok_input\t0.5\t1\t3\t0.10000000000000001\tNA\tNA\t2\t0\t1\t0\n"
+	if b.String() != want {
+		t.Errorf("want\n%q\ngot\n%q", want, b.String())
+	}
+}
+
+func TestLoad_shouldJoinTheRecordFilesOfEveryAcceptedTrial(t *testing.T) {
+	runs := t.TempDir()
+	write := func(p, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(runs, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(runs, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("done.txt", "3 b attempt1\n")
+	for _, g := range []string{"T", "C"} {
+		write("pair3/attempt1/"+g+"/summary.json", `{"summary":{"Outcome":0,"Stage":1,"PerStage":{"1":{"Tok":4,"Time":1000000000}},"SendBacks":{"1":1}},"error":""}`)
+		write("pair3/attempt1/"+g+"/turns.jsonl", `{"Stage":1,"Turn":{"Tokens":{"m":{"Input":1000000}}}}`+"\n")
+	}
+	write("pair3/attempt1/T/stage-end.tsv", "stage\tq\tq_old\n1\t0.5\t0.25\n")
+
+	// execute
+	rows, err := dataset.Load(runs)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 16 {
+		t.Fatalf("want 8 metrics for 2 trials, got %d rows", len(rows))
+	}
+	for _, r := range rows {
+		if r.Trial == "3-T" && (r.Q != 0.5 || r.QOld != 0.25) || r.Trial == "3-C" && !math.IsNaN(r.Q) {
+			t.Errorf("unexpected quality %+v", r)
+		}
+		if r.Metric == "tok_input" && r.Cost != 4 || r.SendBacks != 1 {
+			t.Errorf("unexpected row %+v", r)
+		}
+	}
+	// turns.jsonl is required for the breakdown
+	if err := os.Remove(filepath.Join(runs, "pair3/attempt1/C/turns.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dataset.Load(runs); err == nil {
+		t.Error("want an error without turns.jsonl")
 	}
 }

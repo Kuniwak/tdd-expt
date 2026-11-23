@@ -1,6 +1,7 @@
 // Package dataset turns trial records into the rows the analysis reads
-// (analysis/model.R): one row per trial, stage and cost metric
-// (formal-plan.md 1.10, 1.11, 2.1).
+// (analysis/model.R, analysis/secondary.R): one row per trial, stage and
+// cost metric (formal-plan.md 1.10, 1.11, 2.1), with the per-stage and
+// per-trial values the secondary outcomes need (2.6).
 package dataset
 
 import (
@@ -8,26 +9,68 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
 // Row is the cost of one stage of one trial in one metric. Cens is true for
 // the stage a trial was truncated at; its cost is then a lower bound.
+//
+// Metric is "tok" (dollars at the price table) or "time" (seconds), and,
+// when the trial's turns are read, the token cost by kind (formal-plan.md
+// 1.10, 2.6): "tok_input", "tok_output", "tok_cache_read" and
+// "tok_cache_write" (dollars at cost.Opus55), "tok_nocw" without the cache
+// writes (DR-067) and "tok_nocr" without the cache reads (4.2, condition 2).
+//
+// The other fields repeat on every metric row of the stage or the trial:
+// SendBacks is f_r(k), the counterexamples sent back at the stage (2.6);
+// Q and QOld are the stage-end disagreement rate and its old inputs
+// (regression, DR-106 metric 1) from stage-end.tsv; Residual is the
+// residual defect rate of the trial from residual.tsv (DR-074); Reached is
+// the last stage reached and Completed whether the trial passed its last
+// stage; Interventions and UsageLimits count the trial's interrupted tool
+// calls and usage-limit stops. A value not measured is NaN, written NA.
 type Row struct {
 	Pair   string
 	Trial  string
 	Group  int // 1 for T, 0 for C (ITT: the assigned group)
 	Type   string
 	Stage  int
-	Metric string // "tok" (dollars at the price table) or "time" (seconds)
+	Metric string
 	Cost   float64
 	Cens   bool
+
+	SendBacks                  int
+	Q, QOld, Residual          float64
+	Reached                    int
+	Completed                  bool
+	Interventions, UsageLimits int
+}
+
+// Kinds is the token cost of a stage by kind, in dollars.
+type Kinds struct {
+	Input, Output, CacheRead, CacheWrite float64
+}
+
+// Quality is the stage-end disagreement rate q_r(k) and its old inputs.
+type Quality struct {
+	Q, QOld float64
+}
+
+// Extra holds what a trial record adds to its summary: the token cost by
+// kind per stage (nil when the turns were not read), the stage-end rates
+// per stage and the residual defect rate (NaN when not measured).
+type Extra struct {
+	Breakdown map[int]Kinds
+	StageEnd  map[int]Quality
+	Residual  float64
 }
 
 // Accepted is one line of done.txt written by scripts/pairs.sh: the pair,
@@ -66,8 +109,15 @@ func FirstPairs(acc []Accepted, n int) ([]Accepted, error) {
 	return sorted[:n], nil
 }
 
-// Rows converts one trial's summary into rows.
+// Rows converts one trial's summary into rows of tok and time, with
+// nothing measured beyond the summary.
 func Rows(pair, typ, group string, s trial.Summary) []Row {
+	return RowsWith(pair, typ, group, s, Extra{Residual: math.NaN()})
+}
+
+// RowsWith converts one trial's summary and the values of its record into
+// rows.
+func RowsWith(pair, typ, group string, s trial.Summary, x Extra) []Row {
 	g := 0
 	if group == "T" {
 		g = 1
@@ -80,13 +130,126 @@ func Rows(pair, typ, group string, s trial.Summary) []Row {
 	var out []Row
 	for _, k := range stages {
 		c := s.PerStage[k]
-		cens := s.Outcome == trial.TruncatedAt && k == s.Stage
-		id := pair + "-" + group
+		q, ok := x.StageEnd[k]
+		if !ok {
+			q = Quality{Q: math.NaN(), QOld: math.NaN()}
+		}
+		base := Row{Pair: pair, Trial: pair + "-" + group, Group: g, Type: typ, Stage: k,
+			Cens: s.Outcome == trial.TruncatedAt && k == s.Stage, SendBacks: s.SendBacks[k], Q: q.Q, QOld: q.QOld,
+			Residual: x.Residual, Reached: s.Stage, Completed: s.Outcome == trial.Completed,
+			Interventions: s.Interventions, UsageLimits: s.UsageLimits}
+		metric := func(m string, v float64) Row { r := base; r.Metric, r.Cost = m, v; return r }
+		out = append(out, metric("tok", c.Tok), metric("time", c.Time.Seconds()))
+		if x.Breakdown == nil {
+			continue
+		}
+		b := x.Breakdown[k]
 		out = append(out,
-			Row{Pair: pair, Trial: id, Group: g, Type: typ, Stage: k, Metric: "tok", Cost: c.Tok, Cens: cens},
-			Row{Pair: pair, Trial: id, Group: g, Type: typ, Stage: k, Metric: "time", Cost: c.Time.Seconds(), Cens: cens})
+			metric("tok_nocw", b.Input+b.Output+b.CacheRead), metric("tok_nocr", b.Input+b.Output+b.CacheWrite),
+			metric("tok_input", b.Input), metric("tok_output", b.Output),
+			metric("tok_cache_read", b.CacheRead), metric("tok_cache_write", b.CacheWrite))
 	}
 	return out
+}
+
+// KindsOf prices a turn's tokens, every model's, by kind.
+func KindsOf(tokens map[string]cost.Tokens, p cost.Prices) Kinds {
+	var k Kinds
+	for _, t := range tokens {
+		k.Input += float64(t.Input) * p.Input / 1e6
+		k.Output += float64(t.Output) * p.Output / 1e6
+		k.CacheRead += float64(t.CacheRead) * p.CacheRead / 1e6
+		k.CacheWrite += (float64(t.CacheWrite5m)*p.CacheWrite5m + float64(t.CacheWrite1h)*p.CacheWrite1h) / 1e6
+	}
+	return k
+}
+
+// ReadBreakdown sums the token cost by kind of the turns of each stage in
+// turns.jsonl.
+func ReadBreakdown(path string, p cost.Prices) (map[int]Kinds, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	out := map[int]Kinds{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<28)
+	for sc.Scan() {
+		var e struct {
+			Stage int
+			Turn  struct{ Tokens map[string]cost.Tokens }
+		}
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			return nil, err
+		}
+		k, t := out[e.Stage], KindsOf(e.Turn.Tokens, p)
+		out[e.Stage] = Kinds{k.Input + t.Input, k.Output + t.Output, k.CacheRead + t.CacheRead, k.CacheWrite + t.CacheWrite}
+	}
+	return out, sc.Err()
+}
+
+// readColumns reads a TSV with a header into rows of named fields; an
+// absent file has no rows.
+func readColumns(path string) ([]map[string]string, error) {
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	header := strings.Split(lines[0], "\t")
+	var out []map[string]string
+	for _, line := range lines[1:] {
+		f := strings.Split(line, "\t")
+		r := map[string]string{}
+		for i, h := range header {
+			if i < len(f) {
+				r[h] = f[i]
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// number reads a value of a TSV; NA, an empty field or a bad number is NaN.
+func number(s string) float64 {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return math.NaN()
+	}
+	return v
+}
+
+// ReadStageEnd reads q and q_old per stage from stage-end.tsv of
+// cmd/stageend; an absent file has no stages.
+func ReadStageEnd(path string) (map[int]Quality, error) {
+	rows, err := readColumns(path)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int]Quality{}
+	for _, r := range rows {
+		k, err := strconv.Atoi(r["stage"])
+		if err != nil {
+			return nil, fmt.Errorf("dataset: %s: bad stage %q", filepath.Base(path), r["stage"])
+		}
+		out[k] = Quality{Q: number(r["q"]), QOld: number(r["q_old"])}
+	}
+	return out, nil
+}
+
+// ReadResidual reads the residual defect rate from residual.tsv of
+// cmd/stageend; NaN when the file is absent or the copy could not be loaded.
+func ReadResidual(path string) (float64, error) {
+	rows, err := readColumns(path)
+	if err != nil || len(rows) == 0 {
+		return math.NaN(), err
+	}
+	return number(rows[0]["q"]), nil
 }
 
 // Load reads every accepted pair of a runs directory.
@@ -114,7 +277,18 @@ func Load(runs string) ([]Row, error) {
 			if err := json.Unmarshal(b, &s); err != nil {
 				return nil, err
 			}
-			rows = append(rows, Rows(a.Pair, a.Type, g, s.Summary)...)
+			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
+			var x Extra
+			if x.Breakdown, err = ReadBreakdown(filepath.Join(rec, "turns.jsonl"), cost.Opus55); err != nil {
+				return nil, err
+			}
+			if x.StageEnd, err = ReadStageEnd(filepath.Join(rec, "stage-end.tsv")); err != nil {
+				return nil, err
+			}
+			if x.Residual, err = ReadResidual(filepath.Join(rec, "residual.tsv")); err != nil {
+				return nil, err
+			}
+			rows = append(rows, RowsWith(a.Pair, a.Type, g, s.Summary, x)...)
 		}
 	}
 	return rows, nil
@@ -122,15 +296,25 @@ func Load(runs string) ([]Row, error) {
 
 // WriteTSV writes the rows with a header.
 func WriteTSV(w io.Writer, rows []Row) error {
-	if _, err := fmt.Fprintln(w, "pair\ttrial\tgroup\ttype\tstage\tmetric\tcost\tcens"); err != nil {
+	if _, err := fmt.Fprintln(w, "pair\ttrial\tgroup\ttype\tstage\tmetric\tcost\tcens\tsendbacks\tq\tq_old\tresidual\treached\tcompleted\tinterventions\tusage_limits"); err != nil {
 		return err
 	}
-	for _, r := range rows {
-		cens := 0
-		if r.Cens {
-			cens = 1
+	flag := func(b bool) int {
+		if b {
+			return 1
 		}
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%d\t%s\t%.17g\t%d\n", r.Pair, r.Trial, r.Group, r.Type, r.Stage, r.Metric, r.Cost, cens); err != nil {
+		return 0
+	}
+	na := func(v float64) string {
+		if math.IsNaN(v) {
+			return "NA"
+		}
+		return strconv.FormatFloat(v, 'g', 17, 64)
+	}
+	for _, r := range rows {
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%d\t%s\t%.17g\t%d\t%d\t%s\t%s\t%s\t%d\t%d\t%d\t%d\n",
+			r.Pair, r.Trial, r.Group, r.Type, r.Stage, r.Metric, r.Cost, flag(r.Cens),
+			r.SendBacks, na(r.Q), na(r.QOld), na(r.Residual), r.Reached, flag(r.Completed), r.Interventions, r.UsageLimits); err != nil {
 			return err
 		}
 	}
