@@ -138,3 +138,88 @@ func TestSevenDayUse_shouldNameAnUnreadableTranscriptWithoutItsGroup(t *testing.
 	// assert
 	assertBlind(t, err, "pair 201 attempt1")
 }
+
+// cutsOf makes the cuts as main writes them: pairs without the reset of the
+// seven-day window and pairs_with_reset with it, for no cut, the TypeScript
+// cut, and the TypeScript and JSDuck cut.
+func cutsOf(pairs ...int) []map[string]any {
+	names := []string{"none", "typescript", "typescript+jsduck"}
+	var out []map[string]any
+	for i := 0; i < len(pairs); i += 2 {
+		out = append(out, map[string]any{"cut": names[i/2], "pairs": pairs[i], "pairs_with_reset": pairs[i+1]})
+	}
+	return out
+}
+
+func TestDecide_shouldRunEveryStageWhenTheTargetWithoutTheResetReaches10(t *testing.T) {
+	// setup: the target |P| leaves the reset out (DR-108, the decisions
+	// after the independent audit, 1)
+	got := decide(cutsOf(10, 12, 13, 15, 16, 18))
+
+	// assert
+	if !strings.Contains(got, "every stage") || !strings.Contains(got, "10 pairs") || strings.Contains(got, "reset") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDecide_shouldUseTheResetBeforeCuttingStages(t *testing.T) {
+	// setup: 9 pairs without the reset, 11 with it
+	got := decide(cutsOf(9, 11, 12, 14, 15, 17))
+
+	// assert
+	if !strings.Contains(got, "use the reset") || !strings.Contains(got, "every stage") || !strings.Contains(got, "11 pairs") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDecide_shouldCutStagesWhenTheResetDoesNotReach10(t *testing.T) {
+	// setup: 9 pairs with the reset; the TypeScript cut reaches 10 (G35;
+	// the deadline is not extended, DR-108, 2)
+	got := decide(cutsOf(7, 9, 8, 10, 11, 13))
+
+	// assert
+	if !strings.Contains(got, "use the reset") || !strings.Contains(got, `cut "typescript"`) || !strings.Contains(got, "10 pairs") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDecide_shouldTakeTheFirstCutReaching8WhenNoneReaches10(t *testing.T) {
+	// setup: fewer than 8 with every stage, even with the reset
+	got := decide(cutsOf(5, 6, 6, 7, 7, 9))
+
+	// assert
+	if !strings.Contains(got, `cut "typescript+jsduck"`) || !strings.Contains(got, "9 pairs") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDecide_shouldKeepEveryStageWhenItReaches8AndNoCutReaches10(t *testing.T) {
+	// setup
+	got := decide(cutsOf(7, 8, 8, 9, 8, 9))
+
+	// assert
+	if !strings.Contains(got, "every stage") || !strings.Contains(got, "8 pairs") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDecide_shouldRunNoMainExperimentBelow8WithEveryCut(t *testing.T) {
+	// setup
+	got := decide(cutsOf(4, 5, 5, 6, 6, 7))
+
+	// assert
+	if !strings.Contains(got, "no main experiment") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestDecide_shouldNeverAskForAPlanUpgradeOrALaterDeadline(t *testing.T) {
+	// setup: the account is on the Ultra plan already and the deadline stays
+	// (DR-108, the decisions after the independent audit, 1 and 2)
+	for _, cuts := range [][]map[string]any{cutsOf(10, 12, 13, 15, 16, 18), cutsOf(9, 11, 12, 14, 15, 17), cutsOf(7, 9, 8, 10, 11, 13), cutsOf(5, 6, 6, 7, 7, 9), cutsOf(4, 5, 5, 6, 6, 7)} {
+		got := decide(cuts)
+		if strings.Contains(got, "upgrade") || strings.Contains(got, "ask") || strings.Contains(got, "deadline") {
+			t.Errorf("got %q", got)
+		}
+	}
+}

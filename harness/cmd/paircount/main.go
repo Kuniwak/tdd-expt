@@ -38,7 +38,7 @@ func main() {
 	start := flag.String("start", time.Now().Format("2006-01-02"), "the main experiment's first day")
 	deadline := flag.String("deadline", "2026-12-21", "the study's deadline: one month from its start on 2026-11-21 (G35)")
 	fDays := flag.Float64("f-days", 3, "days kept for the testability measurement after the trials (G26)")
-	resets := flag.Float64("resets", 1, "resets of the seven-day window still available to the main experiment (DR-108: one in the study)")
+	resets := flag.Float64("resets", 1, "resets of the seven-day window still available to the main experiment (DR-108: one in the study); used only for pairs_with_reset, the reserve below 10 pairs")
 	fiveHour := flag.Bool("five-hour-window", defaultFiveHourWindow, "the account has a five-hour window: W keeps the calibration pair's usage-limit waits (the old estimate of G29). DR-108 found none, so by default the waits are left out of W")
 	windowScale := flag.Float64("window-scale", defaultWindowScale, "the current plan's seven-day window over the one at calibration (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
 	flag.Parse()
@@ -84,17 +84,26 @@ func main() {
 		// W shrinks with the time cost of the stages the cut removes.
 		w := hours * keptTime / allTime
 		u := perDollar * (capped + 2*measuredPoints*f5)
-		res := cost.PairCount(cost.PairCountInput{Days: days, PairHours: w, PairUtilization: u, ExtraWindows: *resets})
+		// The target |P| leaves the reset out; the count with the reset is
+		// shown beside it, the reserve below 10 pairs (DR-108, the
+		// decisions after the independent audit, 1).
+		res := cost.PairCount(cost.PairCountInput{Days: days, PairHours: w, PairUtilization: u})
+		withReset := cost.PairCount(cost.PairCountInput{Days: days, PairHours: w, PairUtilization: u, ExtraWindows: *resets})
 		// Testability at every stage (formal-plan.md 3.4, G26, G38): only if
 		// both its usage fits the window with the trials and its measuring
 		// time fits the F days.
 		stages := reached / float64(len(trials))
-		usageFits := float64(res.Pairs)*perDollar*(capped+2*stages*f5) <= days/7+*resets
-		timeFits := float64(res.Pairs)*2*stages*f5Hours <= *fDays*24
+		everyStage := func(pairs int, windows float64) bool {
+			usageFits := float64(pairs)*perDollar*(capped+2*stages*f5) <= days/7+windows
+			timeFits := float64(pairs)*2*stages*f5Hours <= *fDays*24
+			return usageFits && timeFits
+		}
 		cuts = append(cuts, map[string]any{
 			"cut": cut.String(), "pair_hours_W": w, "capped_pair_cost": capped, "pair_utilization_u": u,
 			"wall_clock_bound": res.WallClock, "window_bound": res.Window, "pairs": res.Pairs,
-			"testability_every_stage": usageFits && timeFits,
+			"testability_every_stage": everyStage(res.Pairs, 0),
+			"window_bound_with_reset": withReset.Window, "pairs_with_reset": withReset.Pairs,
+			"testability_every_stage_with_reset": everyStage(withReset.Pairs, *resets),
 		})
 	}
 	out := map[string]any{
@@ -153,21 +162,36 @@ func utilizationPerDollar(used, calCost, windowScale float64) float64 {
 	return used / calCost / windowScale
 }
 
-// decide applies formal-plan.md 3.4 and G35 to the pair counts of the cuts.
+// decide applies formal-plan.md 3.4 and G35 to the pair counts of the cuts
+// (DR-108, the decisions after the independent audit, 1 and 2). The target
+// |P| leaves the reset of the seven-day window out ("pairs"); below 10
+// pairs the reset is used first ("pairs_with_reset"), and only then are
+// stages cut, the first cut reaching 10 pairs, or else every stage if it
+// reaches 8, or else the first cut reaching 8. The deadline is not
+// extended, and there is no plan above Ultra to ask about.
 func decide(cuts []map[string]any) string {
-	full := cuts[0]["pairs"].(int)
-	switch {
-	case full >= 10:
-		return "run every stage with this many pairs"
-	case full >= 8:
-		return "fewer than 10 trials per group: ask the owner about a plan upgrade; without one, take the first cut reaching 10 pairs, or every stage if none does (plan 3.4, G35)"
+	full := cuts[0]
+	if n := full["pairs"].(int); n >= 10 {
+		return fmt.Sprintf("run every stage with %d pairs (plan 3.4)", n)
+	}
+	const reset = "fewer than 10 pairs without the reset: use the reset of the seven-day window; "
+	if n := full["pairs_with_reset"].(int); n >= 10 {
+		return reset + fmt.Sprintf("run every stage with %d pairs (plan 3.4, G35)", n)
 	}
 	for _, c := range cuts[1:] {
-		if c["pairs"].(int) >= 8 {
-			return "fewer than 8 pairs with every stage: ask the owner about a plan upgrade; without one, take the first cut reaching 10 pairs, or else the first reaching 8 (plan 3.4, G35)"
+		if n := c["pairs_with_reset"].(int); n >= 10 {
+			return reset + fmt.Sprintf("still fewer than 10: take cut %q with %d pairs (plan 3.4, G35)", c["cut"], n)
 		}
 	}
-	return "fewer than 8 pairs with any cut: without a plan upgrade, no main experiment (plan 3.4)"
+	if n := full["pairs_with_reset"].(int); n >= 8 {
+		return reset + fmt.Sprintf("no cut reaches 10: run every stage with %d pairs (plan 3.4, G35)", n)
+	}
+	for _, c := range cuts[1:] {
+		if n := c["pairs_with_reset"].(int); n >= 8 {
+			return reset + fmt.Sprintf("fewer than 8 with every stage and no cut reaches 10: take cut %q with %d pairs (plan 3.4, G35)", c["cut"], n)
+		}
+	}
+	return "fewer than 8 pairs with the reset and any cut: no main experiment (plan 3.4)"
 }
 
 func check(err error) {
