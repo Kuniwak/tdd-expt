@@ -36,6 +36,8 @@ tab <- primary_table(tsv, B_perm = 39, B_boot = 30)
 check(nrow(tab) == 4 && identical(tab$param, c("gamma", "delta", "gamma", "delta")), "four hypotheses")
 g <- tab[tab$metric == "tok" & tab$param == "gamma", ]
 check(g$lo < g$estimate && g$estimate < g$hi && g$estimate < -0.5, "the interval holds the estimate of the large effect")
+check("se_boot" %in% names(tab) && all(is.finite(tab$se_boot) & tab$se_boot > 0), "the pair bootstrap standard errors of the effects (2.6)")
+check(tab$se_boot[1] < (tab$hi[1] - tab$lo[1]), "the bootstrap standard error is below the width of the 95% interval")
 check(identical(tab$rejected, unname(holm(setNames(tab$p, paste(tab$metric, tab$param))))), "Holm's decisions over the four p values")
 check(tab$p[tab$metric == "tok" & tab$param == "gamma"] < tab$p[tab$metric == "time" & tab$param == "gamma"], "the large effect has the smaller p value")
 txt <- statements(tab, data.frame(metric = "time", param = "gamma", mde = 0.4))

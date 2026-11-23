@@ -15,7 +15,8 @@ practical_band <- function(param, n = last_stage) {
   if (param == "gamma") log(1.2) else log(1.2) / (log(n) - log(first_stage))
 }
 
-# The rows of one metric: estimate, interval, p value (2.3) for gamma and
+# The rows of one metric: estimate, interval, bootstrap standard error, p
+# value (2.3) for gamma and
 # delta. The interval comes from the bootstrap of the statistics when se =
 # "boot", otherwise from B_boot replicates of its own (4.1).
 primary_metric <- function(tsv, metric, B_perm = 2000, B_boot = 1000, se = "model", seed = 1, stages = first_stage:last_stage) {
@@ -24,9 +25,12 @@ primary_metric <- function(tsv, metric, B_perm = 2000, B_boot = 1000, se = "mode
   boot <- pt$observed$boot
   if (is.null(boot) && !anyNA(pt$observed$est[c("group", "group_l")])) { set.seed(seed + 1); boot <- bootstrap(d, B_boot) }
   ci <- if (is.null(boot)) matrix(NA_real_, 2, 2) else percentile_interval(boot)
+  # The pair bootstrap standard errors of the effects, published for
+  # replications and meta-analyses (2.6, DR-050).
+  se_boot <- if (is.null(boot)) c(NA_real_, NA_real_) else apply(boot, 2, sd, na.rm = TRUE)
   data.frame(metric = metric, param = c("gamma", "delta"),
              estimate = unname(pt$observed$est[c("group", "group_l")]), lo = unname(ci[1, ]), hi = unname(ci[2, ]),
-             p = unname(pt$p), exact = pt$exact, pairs = length(unique(d$pair)), stringsAsFactors = FALSE)
+             se_boot = unname(se_boot), p = unname(pt$p), exact = pt$exact, pairs = length(unique(d$pair)), stringsAsFactors = FALSE)
 }
 
 # The table of the four hypotheses with Holm's decisions (2.4).
