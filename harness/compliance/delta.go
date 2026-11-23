@@ -1,5 +1,7 @@
 package compliance
 
+import "fmt"
+
 // TrialResult is what the gate needs from one trial's compliance.json.
 type TrialResult struct {
 	Group       string // "T" or "C"
@@ -81,4 +83,29 @@ func (g Gate) Decide(extended bool) Decision {
 		return Stop
 	}
 	return Extend
+}
+
+// UnjudgeableShare is the share of unjudgeable trials (DR-099) among the
+// trials of the pairs the decision uses (DR-091, assumption G38).
+func (g Gate) UnjudgeableShare() float64 {
+	n, u := 0, 0
+	for _, grp := range []string{"T", "C"} {
+		n += g.Judged[grp] + g.Unjudgeable[grp]
+		u += g.Unjudgeable[grp]
+	}
+	if n == 0 {
+		return 0
+	}
+	return float64(u) / float64(n)
+}
+
+// LimitNote is the note on an unjudgeable share over the 10% of DR-091, or
+// "". The decision stands on the judged trials and the share is reported as
+// a limitation (DR-108, the decisions after the independent audit, 3).
+func (g Gate) LimitNote() string {
+	const eps = 1e-9
+	if g.UnjudgeableShare() <= 0.1+eps {
+		return ""
+	}
+	return fmt.Sprintf("unjudgeable share %.0f%% is over 10%% (DR-091): the decision stands on the judged trials; report the share as a limitation", 100*g.UnjudgeableShare())
 }

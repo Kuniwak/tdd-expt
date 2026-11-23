@@ -2,6 +2,7 @@ package compliance_test
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
@@ -81,5 +82,38 @@ func TestGate_shouldNotDecideWhenAGroupHasNoJudgedTrial(t *testing.T) {
 	// assert
 	if got != compliance.Undecidable {
 		t.Errorf("want %v, got %v", compliance.Undecidable, got)
+	}
+}
+
+func TestGate_shouldReportAnUnjudgeableShareOver10PercentAsALimitation(t *testing.T) {
+	// setup: 2 of 10 trials unjudgeable (DR-091; DR-108, the decisions after
+	// the independent audit, 3: judge on the judged trials and report the
+	// share as a limitation, without asking the owner)
+	var trials []compliance.TrialResult
+	for i := 0; i < 5; i++ {
+		trials = append(trials, compliance.TrialResult{Group: "T", Unjudgeable: i == 0}, compliance.TrialResult{Group: "C", Unjudgeable: i == 0})
+	}
+	g := compliance.ComputeGate(trials)
+
+	// execute
+	share, note := g.UnjudgeableShare(), g.LimitNote()
+
+	// assert
+	if share != 0.2 || !strings.Contains(note, "limitation") || strings.Contains(note, "owner") {
+		t.Errorf("got %v, %q", share, note)
+	}
+}
+
+func TestGate_shouldNotNoteAnUnjudgeableShareOf10PercentOrLess(t *testing.T) {
+	// setup: 1 of 10
+	var trials []compliance.TrialResult
+	for i := 0; i < 5; i++ {
+		trials = append(trials, compliance.TrialResult{Group: "T", Unjudgeable: i == 0}, compliance.TrialResult{Group: "C"})
+	}
+	g := compliance.ComputeGate(trials)
+
+	// assert
+	if g.UnjudgeableShare() != 0.1 || g.LimitNote() != "" {
+		t.Errorf("got %v, %q", g.UnjudgeableShare(), g.LimitNote())
 	}
 }

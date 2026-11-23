@@ -46,6 +46,10 @@ func main() {
 	fmt.Printf("judged T %d, C %d; unjudgeable T %d, C %d\n", gate.Judged["T"], gate.Judged["C"], gate.Unjudgeable["T"], gate.Unjudgeable["C"])
 	fmt.Printf("rho+: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTPlus, gate.PhiCPlus, gate.DeltaPlus)
 	fmt.Printf("rho-: phi_T %.2f, phi_C %.2f, Delta %.2f\n", gate.PhiTMinus, gate.PhiCMinus, gate.DeltaMinus)
+	fmt.Printf("unjudgeable share: %.0f%%\n", 100*gate.UnjudgeableShare())
+	if note := gate.LimitNote(); note != "" {
+		fmt.Println("note:", note)
+	}
 	fmt.Println("decision:", gate.Decide(*extended))
 }
 
