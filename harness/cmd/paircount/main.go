@@ -37,6 +37,8 @@ func main() {
 	start := flag.String("start", time.Now().Format("2006-01-02"), "the main experiment's first day")
 	deadline := flag.String("deadline", "2026-12-21", "the study's deadline: one month from its start on 2026-11-21 (G35)")
 	fDays := flag.Float64("f-days", 3, "days kept for the testability measurement after the trials (G26)")
+	resets := flag.Float64("resets", 1, "resets of the seven-day window still available to the main experiment (DR-108: one in the study)")
+	windowScale := flag.Float64("window-scale", 1, "the plan's seven-day window at calibration over the current one (the calibration ran on the Max plan; DR-108 moved to Ultra). 1 assumes no larger window and undercounts pairs")
 	flag.Parse()
 
 	var caps cost.Caps
@@ -59,7 +61,7 @@ func main() {
 			calCost += c.Tok
 		}
 	}
-	perDollar := used / calCost
+	perDollar := used / calCost * *windowScale
 	f5, f5Hours, err := testabilityMeans(*pilot)
 	check(err)
 
@@ -80,12 +82,12 @@ func main() {
 		// W shrinks with the time cost of the stages the cut removes.
 		w := hours * keptTime / allTime
 		u := perDollar * (capped + 2*measuredPoints*f5)
-		res := cost.PairCount(cost.PairCountInput{Days: days, PairHours: w, PairUtilization: u})
+		res := cost.PairCount(cost.PairCountInput{Days: days, PairHours: w, PairUtilization: u, ExtraWindows: *resets})
 		// Testability at every stage (formal-plan.md 3.4, G26, G38): only if
 		// both its usage fits the window with the trials and its measuring
 		// time fits the F days.
 		stages := reached / float64(len(trials))
-		usageFits := float64(res.Pairs)*perDollar*(capped+2*stages*f5) <= days/7
+		usageFits := float64(res.Pairs)*perDollar*(capped+2*stages*f5) <= days/7+*resets
 		timeFits := float64(res.Pairs)*2*stages*f5Hours <= *fDays*24
 		cuts = append(cuts, map[string]any{
 			"cut": cut.String(), "pair_hours_W": w, "capped_pair_cost": capped, "pair_utilization_u": u,
@@ -94,7 +96,7 @@ func main() {
 		})
 	}
 	out := map[string]any{
-		"days_D": days, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
+		"days_D": days, "resets": *resets, "window_scale": *windowScale, "calibration_pair_cost": calCost, "seven_day_use_of_calibration_pair": used,
 		"testability_cost_per_measurement": f5, "testability_hours_per_measurement": f5Hours,
 		"cuts": cuts, "decision": decide(cuts),
 	}

@@ -35,6 +35,21 @@ func TestPairCount_shouldTakeTheSmallerOfTheWallClockAndTheSevenDayBounds(t *tes
 	}
 }
 
+// DR-108: the seven-day window can be reset once in the study, which adds
+// one window to the D / 7 weeks.
+func TestPairCount_shouldAddTheResetsOfTheSevenDayWindow(t *testing.T) {
+	// setup: as above, with one reset
+	in := cost.PairCountInput{Days: 21, PairHours: 6, PairUtilization: 0.3, ExtraWindows: 1}
+
+	// execute
+	got := cost.PairCount(in)
+
+	// assert: window floor((3 + 1) / 0.3) = 13
+	if got.Window != 13 || got.Pairs != 13 {
+		t.Errorf("want 13 and 13, got %+v", got)
+	}
+}
+
 func TestCut_shouldDropTheSchoolsOfPlan34(t *testing.T) {
 	// setup
 	all := map[int]cost.Cost{}

@@ -38,6 +38,9 @@ type PairCountInput struct {
 	// PairUtilization is u: the share of the seven-day window one main pair
 	// uses, testability measurement included.
 	PairUtilization float64
+	// ExtraWindows is the number of resets of the seven-day window the study
+	// may use: each adds one window to the D / 7 weeks (DR-108: one reset).
+	ExtraWindows float64
 }
 
 // PairCountResult is the number of pairs and its two bounds.
@@ -45,11 +48,12 @@ type PairCountResult struct {
 	WallClock, Window, Pairs int
 }
 
-// PairCount returns |P| = min(floor(D * 24 / W), floor((D / 7) / u)).
+// PairCount returns |P| = min(floor(D * 24 / W), floor((D / 7 + E) / u)),
+// E being ExtraWindows.
 func PairCount(in PairCountInput) PairCountResult {
 	const eps = 1e-9 // 3 / 0.3 is 9.999... in floating point
 	wall := int(math.Floor(in.Days*24/in.PairHours + eps))
-	window := int(math.Floor(in.Days/7/in.PairUtilization + eps))
+	window := int(math.Floor((in.Days/7+in.ExtraWindows)/in.PairUtilization + eps))
 	return PairCountResult{WallClock: wall, Window: window, Pairs: min(wall, window)}
 }
 
