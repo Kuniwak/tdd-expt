@@ -634,3 +634,18 @@ DR-114 の反映で変えたパッケージを、これまでと同じ方法（`
 
 - cmd/caps の覆わない 12 件は、すべて `main` の中（引数の扱い、`-synthetic` とほかの引数の組み合わせの検査、表と JSON の分かれ道）である。`-synthetic` の出力は `syntheticCaps` と `writeSynthetic` のテストで覆い、`main` の分かれ道は `go run ./cmd/caps -synthetic`（JSON が出る）と `-synthetic -n 3`（止まる）を動かし、出した `caps.json` と全段階の `stage-plan.txt` を `runtrial -phase main` が読めること（記録のディレクトリがあるという後のエラーで止まること）で確かめた。
 - cmd/paircount は、足した `deadlineVerdict` の変異をすべて殺した。覆わない 3 件は、前の測定と同じく `-deadline-test` と `-caps`、`-pilot`、`-write-stage-plan` の組み合わせの検査である。
+
+## DR-116 の反映の後の測定（2026-11-24）
+
+完了しなかったターンの時間を待ちの予算に移し（`trial`、`cmd/runtrial` のテスト）、テストのしやすさの測定を組の番号の順にして止める日を足した（`cmd/testability`）後に、変えた 3 つのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ動かした。測った版は、`trial` が 31a2c47、`cmd/testability` と `cmd/runtrial` が 8162ae9 である（`git archive` で書き出した木。2 つの間に変わったのは `cmd/testability` のテストだけ）。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| trial | 39 | 2 | 1 | 95.12% | 対象外 |
+| cmd/runtrial | 101 | 0 | 86 | 100% | 対象外 |
+| cmd/testability | 19 | 0 | 52 | 100% | 対象外 |
+
+- trial の生き残り 2 件と覆わない 1 件は、前の測定と同じ（`ResendPause` のループの境界、採点の回数の数え方、`LongestPause` の定数の式。行の番号だけが変わった）。今回変えた、待ちの予算がある試行で段階の時間に完了しなかったターンを足さない行、待ちを予算の残りで終える行、予算を使い切ったかの判定の変異は、すべて殺した。
+- cmd/runtrial は、本体ではコメントだけを変え、テスト（`TestResend_*`）を変えた。覆わない 86 件は前と同じコンテナと Claude Code の起動である。`scripts/pairs.sh` の新しい組を始めない日は gremlins の対象外で、偽の `runtrial` で動かす `TestPairsScript_*`（`pairs_stop_test.go`）で確かめた。
+- cmd/testability は、足した `schedule`、`stopped`、`pairOf`、`unmeasuredPairs`、`stopTime` の変異をすべて殺した（最初の測定で `pairOf` の -1 を返す 2 行が覆われていなかったので、テストを足して測り直した）。覆わない 52 件は、すべて `main.go` の中（引数の扱い、コンテナと固定のエージェントの起動と計測、記録の中の段階ごとの止める判定）で、コンテナを要するので単体テストでは動かしていない。
+- cost は、コメントだけを変えたので測っていない。
