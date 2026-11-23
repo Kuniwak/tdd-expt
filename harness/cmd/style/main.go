@@ -1,13 +1,15 @@
 // Command style runs the qualitative coding of how the parser is written
 // (formal-plan.md 2.6, DR-102, assumption G51).
 //
-//	style blind [-scheme S] -seed N -out DIR <record dir>...   the milestones and the last stage, under shuffled ids
+//	style blind -scheme S -seed N -out DIR <record dir>...   the milestones and the last stage, under shuffled ids
 //	style code -token-file F -out DIR [-dry-run]   the fixed coder on each item without a code (codes.tsv)
 //	style review -seed N -out DIR                  the items the user reviews (review.tsv, category left empty)
 //	style agree -out DIR                           agreement of codes.tsv with the filled review.tsv
 //
-// The scheme (style.SchemeByName) picks the coding and what an item holds:
-// build (default), how the parser is written, the body (G51); overfit,
+// The scheme (style.SchemeByName, required) picks the coding and what an
+// item holds: build, how the parser is written, the body (G51; withdrawn
+// with the coding of the parser's shape, DR-108, and kept only by name);
+// overfit,
 // special cases fitted to reported inputs, the body and the inputs reported
 // up to the stage (DR-106 metric 3); testform, the form of the test cases,
 // the test files, for stage ends that have any (DR-106 metric 8). blind
@@ -51,7 +53,7 @@ func main() {
 	harness := fs.String("harness", ".", "harness module directory")
 	tokenFile := fs.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	dry := fs.Bool("dry-run", false, "write the prompts to DIR/prompts instead of running the coder")
-	schemeName := fs.String("scheme", "build", "coding scheme of blind: build, overfit or testform")
+	schemeName := fs.String("scheme", "", "coding scheme of blind (required): overfit or testform (build was withdrawn, DR-108)")
 	_ = fs.Parse(os.Args[2:])
 	if *out == "" {
 		fail(fmt.Errorf("-out is required"))
@@ -61,7 +63,7 @@ func main() {
 	switch os.Args[1] {
 	case "blind":
 		var sc style.Scheme
-		if sc, err = style.SchemeByName(*schemeName); err == nil {
+		if sc, err = blindScheme(*schemeName); err == nil {
 			err = blind(*harness, *out, sc, fs.Args(), rng)
 		}
 	case "code":
@@ -186,13 +188,20 @@ func readTSV(path string) (map[string]string, error) {
 	return m, sc.Err()
 }
 
-// scheme returns the scheme blind wrote to the coding directory; a
-// directory without scheme.txt is of build (G51).
+// blindScheme returns the scheme of -scheme. It has no default: the
+// default was build, whose coding DR-108 withdrew.
+func blindScheme(name string) (style.Scheme, error) {
+	if name == "" {
+		return style.Scheme{}, fmt.Errorf("-scheme is required: overfit or testform")
+	}
+	return style.SchemeByName(name)
+}
+
+// scheme returns the scheme blind wrote to the coding directory. A
+// directory without scheme.txt is an error rather than build, the withdrawn
+// default (DR-108).
 func scheme(out string) (style.Scheme, error) {
 	b, err := os.ReadFile(filepath.Join(out, "scheme.txt"))
-	if os.IsNotExist(err) {
-		return style.Build, nil
-	}
 	if err != nil {
 		return style.Scheme{}, err
 	}

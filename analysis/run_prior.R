@@ -36,7 +36,9 @@ if (args[2] != "-") {
   plot_prior(d, cost, file.path(out, "prior.pdf"))
 }
 for (dir in codings) {
-  scheme <- if (file.exists(file.path(dir, "scheme.txt"))) trimws(readLines(file.path(dir, "scheme.txt"))[1]) else "build"
+  # blind always writes scheme.txt; there is no default since the build scheme was withdrawn (DR-108)
+  if (!file.exists(file.path(dir, "scheme.txt"))) stop("no scheme.txt in the coding directory ", dir)
+  scheme <- trimws(readLines(file.path(dir, "scheme.txt"))[1])
   codes <- read_codes(dir)
   write_tsv(code_table(codes, pooled = pooled), paste0("codes-", scheme, ".tsv"))
   if (!pooled) write_tsv(code_pairs(codes), paste0("codes-", scheme, "-pairs.tsv"))
