@@ -274,6 +274,27 @@ func TestRun_shouldTruncateATurnStoppedAtTheTimeLimit(t *testing.T) {
 	}
 }
 
+func TestRun_shouldTruncateWhenTheLimitsAreReachedInAUsageLimitWait(t *testing.T) {
+	for _, completed := range []bool{false, true} {
+		// setup: the usage limit stopped the first turn, and the wait ends
+		// at the end of the main experiment's waits (G129)
+		until := time.Now().Add(time.Hour)
+		f := &fake{turns: map[int]session.Turn{0: {LimitedUntil: &until, Completed: completed}}}
+		cfg := f.config(func(int, cost.Cost, time.Duration, int) bool { return len(f.slept) > 0 })
+
+		// execute
+		sum, err := cfg.Run()
+
+		// assert: truncated at the stage without another turn or a scoring
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum.Outcome != trial.TruncatedAt || sum.Stage != stage.FirstJSDoc || sum.UsageLimits != 1 || sum.TruncatedAtError || len(f.messages) != 1 || f.scorings != 0 {
+			t.Errorf("completed %v: want truncation at the first stage after the wait, got %+v after %d messages and %d scorings", completed, sum, len(f.messages), f.scorings)
+		}
+	}
+}
+
 func TestRun_shouldStartAtTheGivenStageWithTheGivenMessage(t *testing.T) {
 	// setup: a trial of the pilot b starts at stage 11 of an existing project
 	// and ends at stage 13.

@@ -59,7 +59,10 @@ type TimeLeft func(k int, spent cost.Cost, run time.Duration) time.Duration
 // time of spent also includes the time of the stage's turns that ended
 // with an error; in the main experiment, Config.WaitBudget bounds them, the
 // pauses and Claude Code's retries in the other turns instead, and spent
-// has none of them (DR-115; DR-116, decision 1; G115).
+// has none of them (DR-115; DR-116, decision 1; G115). It is checked after
+// every turn, and again after a send-back, a pause before a resend, and a
+// wait for the usage limit, which may end where it truncates the trial
+// (G129).
 type Truncated func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool
 
 // Config holds the dependencies of a trial. Every field but Plan is required.
@@ -253,6 +256,13 @@ func (c Config) Run() (Summary, error) {
 			start := time.Now()
 			c.Sleep(*turn.LimitedUntil)
 			e.UsageWait = time.Since(start)
+			// The limits are checked again after the wait, which may end
+			// where they truncate the trial: in the main experiment, at the
+			// end of its waits (G129).
+			if spent, ran := used(); c.Truncated(k, spent, ran, sum.SendBacks[k]) {
+				sum.Outcome, sum.Stage = TruncatedAt, k
+				return sum, c.Log(e)
+			}
 			if !turn.Completed {
 				msg = protocol.Resume
 				if err := c.Log(e); err != nil {

@@ -156,6 +156,12 @@ type run struct {
 	// merge runs the pilot b on merged pairs of stages (docs/pilot-b-plan.md
 	// 8.4, pilotb.MergedScorer).
 	merge bool
+	// waitEnd, when not zero, is when the waits of a trial of the main
+	// experiment end: a wait for the usage limit or a pause before a resend
+	// that is under way then, or begins later, ends there, and the trial is
+	// truncated at its stage (G129). waitCut is set once a wait has ended so.
+	waitEnd time.Time
+	waitCut bool
 	// runLimitOverride, when positive, is the run-time limit of a shakedown
 	// trial in place of the pilot's, so that the accelerated fault injection
 	// stops a turn at its time limit (G125).
@@ -324,6 +330,7 @@ func newRun(o options) (*run, error) {
 		c.Plan = plan
 		r.caps, r.lastStage = &c, plan.Last()
 		r.wakeFile = filepath.Join(filepath.Dir(o.capsFile), "usage-reset")
+		r.waitEnd = mainWaitEnd
 	default:
 		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, pilot-b, calibration, or main")
 	}
@@ -717,6 +724,11 @@ func (r *run) scale() int {
 	return max(r.limitScale, 1)
 }
 
+// mainWaitEnd ends the waits of the main experiment: the day, three days
+// before the deadline, when the testability measurement stops starting
+// anything (formal-plan.md 3.4; G112, G129).
+var mainWaitEnd = time.Date(2026, 12, 18, 0, 0, 0, 0, time.Local)
+
 // stopPoll is how often a wait for the usage limit looks for the stop file.
 const stopPoll = 30 * time.Second
 
@@ -726,20 +738,40 @@ const stopPoll = 30 * time.Second
 // window (G124). now and wait stand for the clock.
 func (r *run) sleep(until time.Time, now func() time.Time, wait func(time.Duration)) {
 	began := time.Now()
-	r.waitUntil(until.Add(time.Minute), now, wait, func() bool { return r.stopped() || r.woken(began) })
+	r.waitUntil(r.cut(until.Add(time.Minute)), now, wait, func() bool { return r.stopped() || r.woken(began) })
+	r.noteCut(now)
 }
 
 // pause waits before a turn that ended with an error is sent again
 // (trial.ResendPause), or until the stop file appears.
 func (r *run) pause(d time.Duration, now func() time.Time, wait func(time.Duration)) {
-	r.waitUntil(now().Add(d), now, wait, r.stopped)
+	r.waitUntil(r.cut(now().Add(d)), now, wait, r.stopped)
+	r.noteCut(now)
+}
+
+// cut returns the end of a wait, no later than the end of the waits.
+func (r *run) cut(end time.Time) time.Time {
+	if !r.waitEnd.IsZero() && end.After(r.waitEnd) {
+		return r.waitEnd
+	}
+	return end
+}
+
+// noteCut notes, after a wait, whether the end of the waits has come, which
+// truncates the trial (G129).
+func (r *run) noteCut(now func() time.Time) {
+	if !r.waitEnd.IsZero() && !now().Before(r.waitEnd) {
+		r.waitCut = true
+	}
 }
 
 // waitUntil waits until end, or until done, which it looks at every
 // stopPoll when there is a stop or wake file.
 func (r *run) waitUntil(end time.Time, now func() time.Time, wait func(time.Duration), done func() bool) {
 	if r.stopFile == "" && r.wakeFile == "" {
-		wait(end.Sub(now()))
+		if left := end.Sub(now()); left > 0 {
+			wait(left)
+		}
 		return
 	}
 	for left := end.Sub(now()); left > 0 && !done(); left = end.Sub(now()) {
@@ -794,7 +826,7 @@ func (r *run) remember(k int, result protocol.Result) {
 // toward the wait budget instead (trial.Truncated; DR-114, addendum;
 // DR-115; DR-116, decision 1).
 func (r *run) truncated(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
-	if r.exhausted || r.stopped() {
+	if r.exhausted || r.stopped() || r.waitCut {
 		return true
 	}
 	if r.caps != nil {

@@ -112,6 +112,27 @@ func TestClassify_shouldNameATruncationAtATurnStoppedAtTheTimeLimit(t *testing.T
 	}
 }
 
+func TestClassify_shouldNameATruncationAfterAWaitForTheUsageLimit(t *testing.T) {
+	// setup: the trial was truncated at the end of the main experiment's
+	// waits, in a wait for the usage limit (G129)
+	dir := t.TempDir()
+	summary := `{"summary":{"Outcome":1},"error":""}`
+	turns := `{"Stage":1,"Turn":{"Completed":true}}` + "\n" + `{"Stage":2,"Turn":{"LimitedUntil":"2026-12-20T00:00:00Z"},"UsageWait":3600000000000}` + "\n"
+	for name, body := range map[string]string{"summary.json": summary, "turns.jsonl": turns} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// execute
+	got, reason := fault.Classify(dir)
+
+	// assert
+	if got != fault.AgentSide || reason != "truncated after a wait for the usage limit" {
+		t.Errorf("want the agent side, after a wait for the usage limit, got %v, %q", got, reason)
+	}
+}
+
 func TestClassify_shouldNotNameTheTokenCapForATruncationAfterTheTurn(t *testing.T) {
 	// setup: an earlier turn was stopped at the token cap, but the trial
 	// was truncated after its last turn, which was not

@@ -366,3 +366,77 @@ func TestNewRun_shouldTakeARunLimitInTheShakedownOnly(t *testing.T) {
 		})
 	}
 }
+
+// waitEnd is the end of the main experiment's waits in the tests below.
+var waitEnd = time.Date(2026, 12, 18, 0, 0, 0, 0, time.Local)
+
+func TestNewRun_shouldEndTheMainExperimentsWaitsThreeDaysBeforeTheDeadline(t *testing.T) {
+	// execute
+	r, err := mainRun(t, `{"Tok":{"Intercept":0},"Time":{"Intercept":0},"Scale":1,"Stage1":{"Tok":1,"Time":1}}`)
+
+	// assert: the day the testability measurement stops (G129)
+	if err != nil || !r.waitEnd.Equal(waitEnd) {
+		t.Errorf("want the waits to end at %v, got %v, %v", waitEnd, r, err)
+	}
+	if p := (&run{phase: "pilot"}); !p.waitEnd.IsZero() {
+		t.Errorf("want no end of the waits outside the main experiment")
+	}
+}
+
+func TestSleep_shouldEndAtTheEndOfTheWaitsAndTruncate(t *testing.T) {
+	// setup: a wait for the seven-day window that would last 5 days
+	clock := &fakeClock{t: waitEnd.Add(-time.Hour)}
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd}
+
+	// execute
+	r.sleep(waitEnd.Add(5*24*time.Hour), clock.now, clock.wait)
+
+	// assert
+	if !clock.t.Equal(waitEnd) || !r.truncated(4, cost.Cost{}, 0, 0) {
+		t.Errorf("want to wake at %v and truncate, got %v and %v", waitEnd, clock.t, r.truncated(4, cost.Cost{}, 0, 0))
+	}
+}
+
+func TestSleep_shouldTruncateAWaitBegunAfterTheEndOfTheWaits(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: waitEnd.Add(time.Hour)}
+	start := clock.t
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd}
+
+	// execute
+	r.sleep(waitEnd.Add(5*time.Hour), clock.now, clock.wait)
+
+	// assert
+	if !clock.t.Equal(start) || !r.truncated(4, cost.Cost{}, 0, 0) {
+		t.Errorf("want no wait and a truncation, got %v and %v", clock.t.Sub(start), r.truncated(4, cost.Cost{}, 0, 0))
+	}
+}
+
+func TestSleep_shouldNotTruncateAWaitEndingBeforeTheEndOfTheWaits(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: waitEnd.Add(-5 * time.Hour)}
+	until := waitEnd.Add(-2 * time.Hour)
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd}
+
+	// execute
+	r.sleep(until, clock.now, clock.wait)
+
+	// assert
+	if !clock.t.Equal(until.Add(time.Minute)) || r.truncated(4, cost.Cost{}, 0, 0) {
+		t.Errorf("want to wake a minute after the limit without a truncation, got %v and %v", clock.t, r.truncated(4, cost.Cost{}, 0, 0))
+	}
+}
+
+func TestPause_shouldEndAtTheEndOfTheWaitsAndTruncate(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: waitEnd.Add(-time.Minute)}
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd}
+
+	// execute
+	r.pause(4*time.Minute, clock.now, clock.wait)
+
+	// assert
+	if !clock.t.Equal(waitEnd) || !r.truncated(4, cost.Cost{}, 0, 0) {
+		t.Errorf("want to end at %v and truncate, got %v and %v", waitEnd, clock.t, r.truncated(4, cost.Cost{}, 0, 0))
+	}
+}

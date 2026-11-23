@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
@@ -53,39 +54,47 @@ func Classify(dir string) (Class, string) {
 			return AgentSide, "truncated while resending a turn that ended with an error"
 		}
 		last := lastTurn(dir)
-		if last.TokenCapped {
+		switch {
+		case last.Turn.TokenCapped:
 			return AgentSide, "truncated at a turn stopped at the token cap"
-		}
-		if last.Stopped && !last.RetryCapped {
+		case last.Turn.Stopped && !last.Turn.RetryCapped:
 			return AgentSide, "truncated at a turn stopped at the time limit"
+		case last.UsageWait > 0:
+			return AgentSide, "truncated after a wait for the usage limit"
 		}
 		return AgentSide, "truncated"
 	}
 	return None, "completed"
 }
 
-// stops is how the harness stopped a turn in its middle.
-type stops struct {
-	TokenCapped bool
-	Stopped     bool
-	RetryCapped bool
+// ending is how the last turn of a trial ended.
+type ending struct {
+	// Turn tells how the harness stopped the turn in its middle.
+	Turn struct {
+		TokenCapped bool
+		Stopped     bool
+		RetryCapped bool
+	}
+	// UsageWait is the wait for the usage limit after the turn.
+	UsageWait time.Duration
 }
 
-// lastTurn returns how the last turn of turns.jsonl was stopped in its
-// middle: at the token cap or at the time limit (formal-plan.md 1.11),
-// which names the path without the group or a value (G123, G125). It is the
-// zero value without a readable last turn.
-func lastTurn(dir string) stops {
+// lastTurn returns how the last turn of turns.jsonl ended: stopped in its
+// middle at the token cap or at the time limit (formal-plan.md 1.11), or
+// followed by a wait for the usage limit, which name the path without the
+// group or a value (G123, G125, G129). It is the zero value without a
+// readable last turn.
+func lastTurn(dir string) ending {
 	b, err := os.ReadFile(filepath.Join(dir, "turns.jsonl"))
 	if err != nil {
-		return stops{}
+		return ending{}
 	}
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	var e struct{ Turn stops }
+	var e ending
 	if json.Unmarshal([]byte(lines[len(lines)-1]), &e) != nil {
-		return stops{}
+		return ending{}
 	}
-	return e.Turn
+	return e
 }
 
 // MaxRedos is how many times a pair is redone after harness-side faults;
