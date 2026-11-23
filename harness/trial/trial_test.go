@@ -18,6 +18,8 @@ import (
 type fake struct {
 	messages []string
 	maxToks  []float64
+	retries  []time.Duration      // the retry budget passed with each turn
+	walls    []time.Duration      // the time limit passed with each turn
 	turns    map[int]session.Turn // by message index; default completed
 	failAt   map[int]bool         // scoring index -> counterexample
 	scorings int
@@ -31,17 +33,21 @@ func (f *fake) config(truncated trial.Truncated) trial.Config {
 	return trial.Config{
 		Type:   stage.TypeA,
 		Prices: cost.Prices{Input: 1e6},
-		Turn: func(sid, msg string, _ time.Duration, maxTok float64, _ time.Duration) (session.Turn, error) {
+		Turn: func(sid, msg string, maxWall time.Duration, maxTok float64, maxRetry time.Duration) (session.Turn, error) {
 			i := len(f.messages)
 			f.messages = append(f.messages, msg)
 			f.maxToks = append(f.maxToks, maxTok)
+			f.walls = append(f.walls, maxWall)
+			f.retries = append(f.retries, maxRetry)
 			t, ok := f.turns[i]
 			if !ok {
 				t = session.Turn{Completed: true}
 			}
 			t.SessionID = "s"
 			t.Tokens = map[string]cost.Tokens{"m": {Input: 1}}
-			t.Wall = time.Second
+			if t.Wall == 0 {
+				t.Wall = time.Second
+			}
 			return t, nil
 		},
 		Score: func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
@@ -688,5 +694,140 @@ func TestRun_shouldNotShortenThePauseToTheStagesTimeLeftWithAWaitBudget(t *testi
 	}
 	if want := []time.Duration{time.Minute, 2 * time.Minute}; !slices.Equal(f.paused, want) || sum.Outcome != trial.Completed {
 		t.Errorf("want pauses %v and a completed trial, got %v and %+v", want, f.paused, sum)
+	}
+}
+
+func TestRun_shouldPassNoRetryBudgetWithoutAWaitBudget(t *testing.T) {
+	// setup: the pilot's retries count toward the run time, as the rest
+	// of the turn does (G115)
+	f := &fake{}
+	cfg := f.config(never)
+	cfg.LastStage = 1
+
+	// execute
+	if _, err := cfg.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	// assert
+	if f.retries[0] != 0 {
+		t.Errorf("want no retry budget, got %v", f.retries[0])
+	}
+}
+
+func TestRun_shouldPassWhatIsLeftOfTheWaitBudgetAsTheRetryBudget(t *testing.T) {
+	// setup: the first turn ends with an error after a second and is
+	// paused a minute; the second has 10 seconds of Claude Code's retries
+	f := &fake{turns: map[int]session.Turn{0: {Error: "api_error: overloaded"}, 1: {Completed: true, Wall: time.Minute, RetryWait: 10 * time.Second}}}
+	cfg := f.config(never)
+	cfg.LastStage = 2
+	cfg.WaitBudget = time.Hour
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: the budget less the errored turn, the pause, and the retries
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{time.Hour, time.Hour - time.Second - time.Minute, time.Hour - time.Second - time.Minute - 10*time.Second}
+	if !slices.Equal(f.retries, want) {
+		t.Errorf("want retry budgets %v, got %v", want, f.retries)
+	}
+	if sum.RetryTime != 10*time.Second {
+		t.Errorf("want 10 seconds of retries, got %v", sum.RetryTime)
+	}
+}
+
+func TestRun_shouldLeaveTheRetriesOutOfTheStagesTimeWithAWaitBudget(t *testing.T) {
+	// setup: a turn of a minute, 50 seconds of which are Claude Code's
+	// retries; the stage's time cap is 30 seconds (DR-116, decision 1; G115)
+	f := &fake{turns: map[int]session.Turn{0: {Completed: true, Wall: time.Minute, RetryWait: 50 * time.Second}}}
+	var checked []time.Duration
+	cfg := f.config(func(_ int, spent cost.Cost, _ time.Duration, _ int) bool {
+		checked = append(checked, spent.Time)
+		return spent.Time >= 30*time.Second
+	})
+	cfg.TimeLeft = func(_ int, spent cost.Cost, _ time.Duration) time.Duration {
+		return max(30*time.Second-spent.Time, time.Second)
+	}
+	cfg.LastStage = 2
+	cfg.WaitBudget = time.Hour
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: the stage is checked with 10 seconds and is not truncated;
+	// the time cost keeps the whole minute (G116)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.Completed || checked[0] != 10*time.Second {
+		t.Errorf("want stage 1 checked with 10 seconds and the trial completed, got %v and %+v", checked, sum)
+	}
+	if sum.PerStage[1].Time != time.Minute {
+		t.Errorf("want the time cost of the whole turn, got %v", sum.PerStage[1].Time)
+	}
+}
+
+func TestRun_shouldCountTheRetriesTowardTheStageWithoutAWaitBudget(t *testing.T) {
+	// setup: as above, in the pilot, where the run time bounds the retries
+	f := &fake{turns: map[int]session.Turn{0: {Completed: true, Wall: time.Minute, RetryWait: 50 * time.Second}}}
+	var checked []time.Duration
+	cfg := f.config(func(_ int, spent cost.Cost, _ time.Duration, _ int) bool {
+		checked = append(checked, spent.Time)
+		return false
+	})
+	cfg.LastStage = 1
+
+	// execute
+	if _, err := cfg.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	// assert
+	if checked[0] != time.Minute {
+		t.Errorf("want stage 1 checked with the whole minute, got %v", checked)
+	}
+}
+
+func TestRun_shouldTruncateWhenTheRetriesUseUpTheWaitBudget(t *testing.T) {
+	// setup: the turn was stopped once its retries reached the retry
+	// budget, all that was left of the wait budget
+	f := &fake{turns: map[int]session.Turn{0: {Stopped: true, Wall: 2 * time.Minute, RetryWait: time.Minute}}}
+	cfg := f.config(never)
+	cfg.WaitBudget = time.Minute
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: truncated at the stage, while waiting on the API, without
+	// scoring the turn
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 1 || !sum.TruncatedAtError || f.scorings != 0 || len(f.messages) != 1 {
+		t.Errorf("want truncation at stage 1 after one turn, got %+v after %d messages and %d scorings", sum, len(f.messages), f.scorings)
+	}
+}
+
+func TestRun_shouldNotCountTheRetriesOfAnErroredTurnTwice(t *testing.T) {
+	// setup: a turn ends with an error after a minute, 50 seconds of which
+	// were retries; all of its minute is already lost (DR-093)
+	f := &fake{turns: map[int]session.Turn{0: {Error: "api_error: overloaded", Wall: time.Minute, RetryWait: 50 * time.Second}}}
+	cfg := f.config(never)
+	cfg.LastStage = 1
+	cfg.WaitBudget = time.Hour
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: the pause is a minute, and the budget left for the next
+	// turn is less the lost minute and the pause only
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.RetryTime != 0 || f.retries[1] != time.Hour-2*time.Minute {
+		t.Errorf("want no retry time apart from the lost time and %v left, got %v and %v", time.Hour-2*time.Minute, sum.RetryTime, f.retries)
 	}
 }

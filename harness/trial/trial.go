@@ -56,8 +56,9 @@ type TimeLeft func(k int, spent cost.Cost, run time.Duration) time.Duration
 // cost leaves out, so that a trial resending them stops at the run time on
 // the wall clock (DR-114, addendum; DR-115). Without a wait budget, the
 // time of spent also includes the time of the stage's turns that ended
-// with an error; in the main experiment, Config.WaitBudget bounds them and
-// the pauses instead, and spent has neither (DR-115; DR-116, decision 1).
+// with an error; in the main experiment, Config.WaitBudget bounds them, the
+// pauses and Claude Code's retries in the other turns instead, and spent
+// has none of them (DR-115; DR-116, decision 1; G115).
 type Truncated func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool
 
 // Config holds the dependencies of a trial. Every field but Plan is required.
@@ -80,7 +81,9 @@ type Config struct {
 	// with an error and the pauses before resending them over the whole
 	// trial: each pause is cut to what is left of it, and the trial is
 	// truncated at its stage once they use it up (the main experiment: the
-	// sum of the stages' time caps; DR-115, DR-116 decision 1). Neither
+	// sum of the stages' time caps; DR-115, DR-116 decision 1). It also
+	// bounds Claude Code's retries of failed API calls within the other
+	// turns, through the retry budget of each turn (G115). None of these
 	// then counts toward the stage's time cap. When zero, they are bounded
 	// by the run time, as in the pilot and the calibration.
 	WaitBudget time.Duration
@@ -147,8 +150,17 @@ type Summary struct {
 	Resends    int
 	ErrorTime  time.Duration
 	ResendWait time.Duration
+	// RetryTime is, with a wait budget (the main experiment), the time of
+	// Claude Code's retries of failed API calls (session.Turn.RetryWait)
+	// in the turns that did not end with an error, whose time is lost
+	// anyway. It stays in the time cost but counts toward the wait budget
+	// instead of the stage's time cap (G115, G116). Without a budget it is
+	// zero, and the retries count toward the limits with the rest of the
+	// turn; each turn's RetryWait is in its entry.
+	RetryTime time.Duration
 	// TruncatedAtError is true when the trial was truncated at a turn that
-	// ended with an error, while it was being sent again (DR-114).
+	// ended with an error, while it was being sent again (DR-114), or when
+	// the wait budget ran out in Claude Code's retries (G117).
 	TruncatedAtError bool
 }
 
@@ -176,27 +188,34 @@ func (c Config) Run() (Summary, error) {
 	k, msg, sid := c.FirstStage, c.FirstMessage, ""
 	scorings := map[int]int{}
 	var run time.Duration
-	// lost is the time of the turns that ended with an error at each stage.
-	lost := map[int]time.Duration{}
+	// lost is the time of the turns that ended with an error at each stage,
+	// and retried the time of Claude Code's retries in the other turns.
+	lost, retried := map[int]time.Duration{}, map[int]time.Duration{}
 	// used returns what the limits are checked against at stage k: the
 	// per-stage cost, and the trial's run time with the time of the turns
 	// that ended with an error and of the pauses before resending them,
 	// which the time cost leaves out (DR-114, addendum; G92, DR-115).
 	// Without a wait budget, the per-stage cost also has the time of the
 	// stage's turns that ended with an error; with one, that time counts
-	// toward the budget instead (DR-116, decision 1). The usage-limit waits
-	// are in neither.
+	// toward the budget instead (DR-116, decision 1), and so does the time
+	// of Claude Code's retries in the other turns, which the per-stage cost
+	// keeps (G115, G116). The usage-limit waits are in neither.
 	used := func() (cost.Cost, time.Duration) {
 		spent := sum.PerStage[k]
 		if c.WaitBudget <= 0 {
 			spent.Time += lost[k]
+		} else {
+			spent.Time -= retried[k]
 		}
 		return spent, run + sum.ErrorTime + sum.ResendWait
 	}
+	// waited is what the wait budget has been spent on.
+	waited := func() time.Duration { return sum.ErrorTime + sum.ResendWait + sum.RetryTime }
+	budgetUsed := func() bool { return c.WaitBudget > 0 && waited() >= c.WaitBudget }
 	failures := 0
 	for {
 		spent, ran := used()
-		turn, err := c.Turn(sid, msg, c.TimeLeft(k, spent, ran), c.TokLeft(k, spent), 0)
+		turn, err := c.Turn(sid, msg, c.TimeLeft(k, spent, ran), c.TokLeft(k, spent), c.retryLeft(waited()))
 		if err != nil {
 			return sum, err
 		}
@@ -211,12 +230,17 @@ func (c Config) Run() (Summary, error) {
 		e.Cost = cost.Cost{Tok: c.tokenCost(turn), Time: tt.Cost()}
 		sum.ErrorTime += tt.Lost()
 		lost[k] += tt.Lost()
+		if !incomplete && c.WaitBudget > 0 {
+			sum.RetryTime += turn.RetryWait
+			retried[k] += turn.RetryWait
+		}
 		sum.PerStage[k] = sum.PerStage[k].Add(e.Cost)
 		run += e.Cost.Time
 		// A turn stopped at the token cap truncates the trial even if the
-		// final usage came in below the running estimate.
-		if spent, ran := used(); turn.TokenCapped || c.Truncated(k, spent, ran, sum.SendBacks[k]) {
-			sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, incomplete
+		// final usage came in below the running estimate. A turn whose
+		// retries used up the wait budget truncates it too (G117).
+		if spent, ran := used(); turn.TokenCapped || c.Truncated(k, spent, ran, sum.SendBacks[k]) || !incomplete && budgetUsed() {
+			sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, incomplete || budgetUsed()
 			return sum, c.Log(e)
 		}
 		if !incomplete {
@@ -249,14 +273,13 @@ func (c Config) Run() (Summary, error) {
 			// time, would truncate the trial; the trial then stops without
 			// sending the turn again (DR-115).
 			spent, ran := used()
-			e.ResendWait = min(ResendPause(failures), c.pauseLeft(k, spent, ran, sum.ErrorTime+sum.ResendWait))
+			e.ResendWait = min(ResendPause(failures), c.pauseLeft(k, spent, ran, waited()))
 			c.Pause(e.ResendWait)
 			sum.ResendWait += e.ResendWait
 			if err := c.Log(e); err != nil {
 				return sum, err
 			}
-			budgetUsed := c.WaitBudget > 0 && sum.ErrorTime+sum.ResendWait >= c.WaitBudget
-			if spent, ran := used(); budgetUsed || c.Truncated(k, spent, ran, sum.SendBacks[k]) {
+			if spent, ran := used(); budgetUsed() || c.Truncated(k, spent, ran, sum.SendBacks[k]) {
 				sum.Outcome, sum.Stage, sum.TruncatedAtError = TruncatedAt, k, true
 				return sum, nil
 			}
@@ -300,13 +323,23 @@ func (c Config) Run() (Summary, error) {
 }
 
 // pauseLeft is the longest the next pause before resending may be: what is
-// left of the wait budget after the errored turns and the pauses so far
-// (waited), or without one the time left at the stage.
+// left of the wait budget after the errored turns, the pauses and the
+// retries so far (waited), or without one the time left at the stage.
 func (c Config) pauseLeft(k int, spent cost.Cost, run, waited time.Duration) time.Duration {
 	if c.WaitBudget > 0 {
 		return max(c.WaitBudget-waited, 0)
 	}
 	return c.TimeLeft(k, spent, run)
+}
+
+// retryLeft is the retry budget of the next turn: what is left of the wait
+// budget, or zero without one, when the retries count toward the turn's
+// time limit (G115).
+func (c Config) retryLeft(waited time.Duration) time.Duration {
+	if c.WaitBudget <= 0 {
+		return 0
+	}
+	return c.WaitBudget - waited
 }
 
 // next returns the step after a scored turn at stage k.
