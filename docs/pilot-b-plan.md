@@ -227,6 +227,8 @@ caffeinate -dims env PILOT_B_SAMPLES=../runs/samples-b scripts/pilot-b.sh ../run
 記録は `runs/pilot-b/rep<N>/<名前>/attempt<M>/` に、ログは `runs/pilot-b/pilot-b.log` に残る。
 ホストのメモリは `runs/pilot-b/hostmon/` に記録される（`cmd/hostmon-report` は b のログの形に対応していない）。
 
+すべての試行が終わったら、`go run ./cmd/pilotb ../runs/pilot-b` で、試行ごとの主な量と、8 節の規則による判定を出す（G70）。
+
 ## 12. 利用者の決定（2026-11-23、DR-104）
 
 | 案で諮った点 | 決定 |
