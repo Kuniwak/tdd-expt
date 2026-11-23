@@ -172,3 +172,65 @@ func TestSleep_shouldWaitUntilAMinuteAfterTheUsageLimitIsLifted(t *testing.T) {
 		t.Errorf("want to wake at %v, got %v", want, clock.t)
 	}
 }
+
+func TestNewRun_shouldTakeAStopFileForAPilotBTrialOnly(t *testing.T) {
+	// setup
+	stop := filepath.Join(t.TempDir(), "stop")
+	o := pilotB(t, startDir(t))
+	o.stopFile = stop
+
+	// execute
+	r, err := newRun(o)
+
+	// assert
+	if err != nil || r.stopFile != stop {
+		t.Fatalf("want the stop file %s, got %v, %v", stop, r, err)
+	}
+	o = pilotB(t, startDir(t))
+	o.phase, o.startDir, o.firstStage, o.lastStage, o.stopFile = "pilot", "", 0, 0, stop
+	if _, err := newRun(o); err == nil {
+		t.Error("another phase: want an error")
+	}
+}
+
+func TestLimits_shouldStopAPilotBTrialOnceTheStopFileExists(t *testing.T) {
+	// setup: the stop of the stage-42 measurement at the use of the
+	// seven-day window (docs/stage42-measurement-plan.md).
+	stop := filepath.Join(t.TempDir(), "stop")
+	r := &run{phase: "pilot-b", limitScale: 3, stopFile: stop}
+
+	// assert
+	if r.truncated(42, cost.Cost{}, time.Hour, 1) {
+		t.Errorf("without the stop file the trial goes on")
+	}
+	if err := os.WriteFile(stop, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !r.truncated(42, cost.Cost{}, time.Hour, 1) {
+		t.Errorf("with the stop file the trial stops")
+	}
+	if (&run{phase: "pilot-b"}).truncated(42, cost.Cost{}, time.Hour, 1) {
+		t.Errorf("a trial without a stop file goes on")
+	}
+}
+
+func TestSleep_shouldWakeEarlyOnceTheStopFileExists(t *testing.T) {
+	// setup: the stop file appears 10 minutes into a wait of 5 hours.
+	stop := filepath.Join(t.TempDir(), "stop")
+	start := time.Unix(0, 0)
+	clock := &fakeClock{t: start}
+	wait := func(d time.Duration) {
+		clock.wait(d)
+		if clock.t.Sub(start) >= 10*time.Minute {
+			_ = os.WriteFile(stop, nil, 0o644)
+		}
+	}
+
+	// execute
+	(&run{phase: "pilot-b", stopFile: stop}).sleep(start.Add(5*time.Hour), clock.now, wait)
+
+	// assert: it wakes within a minute of the stop file.
+	if waited := clock.t.Sub(start); waited < 10*time.Minute || waited > 11*time.Minute {
+		t.Errorf("want to wake 10 to 11 minutes in, got %v", waited)
+	}
+}

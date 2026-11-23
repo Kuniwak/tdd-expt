@@ -54,11 +54,12 @@ func main() {
 	firstStage := flag.Int("first-stage", 0, "first stage, after the stages the start has (-phase pilot-b only)")
 	lastStage := flag.Int("last-stage", 0, "last stage (-phase pilot-b only)")
 	limitScale := flag.Int("limit-scale", 1, "multiplies the pilot's run-time and send-back limits (-phase pilot-b only; docs/stage42-measurement-plan.md)")
+	stopFile := flag.String("stop-file", "", "the trial stops at the end of the turn once this file exists (-phase pilot-b only; docs/stage42-measurement-plan.md)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
 	r, err := newRun(options{group: *group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
-		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale})
+		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -107,6 +108,9 @@ type run struct {
 	// limitScale multiplies the pilot's limits in the pilot b (the safety
 	// net of the stage-42 measurement); 0 means 1.
 	limitScale int
+	// stopFile stops a trial of the pilot b at the end of a turn once it
+	// exists (the stop of the stage-42 measurement); empty for none.
+	stopFile string
 }
 
 // start is the existing project a trial of the pilot b takes over
@@ -172,11 +176,12 @@ type options struct {
 	group, typ                                  string
 	pair                                        uint64
 	phase, record, tokenFile, harness, capsFile string
-	// startDir, firstStage, lastStage and limitScale are for the pilot b
-	// only; a limitScale of 0 means 1.
+	// startDir, firstStage, lastStage, limitScale and stopFile are for the
+	// pilot b only; a limitScale of 0 means 1.
 	startDir              string
 	firstStage, lastStage int
 	limitScale            int
+	stopFile              string
 }
 
 func newRun(o options) (*run, error) {
@@ -195,13 +200,13 @@ func newRun(o options) (*run, error) {
 	if o.limitScale == 0 {
 		o.limitScale = 1
 	}
-	if o.phase != "pilot-b" && (o.startDir != "" || o.firstStage != 0 || o.lastStage != 0 || o.limitScale != 1) {
-		return nil, fmt.Errorf("-start-dir, -first-stage, -last-stage and -limit-scale are for -phase pilot-b only")
+	if o.phase != "pilot-b" && (o.startDir != "" || o.firstStage != 0 || o.lastStage != 0 || o.limitScale != 1 || o.stopFile != "") {
+		return nil, fmt.Errorf("-start-dir, -first-stage, -last-stage, -limit-scale and -stop-file are for -phase pilot-b only")
 	}
 	if o.limitScale < 1 {
 		return nil, fmt.Errorf("-limit-scale must be at least 1")
 	}
-	r.limitScale = o.limitScale
+	r.limitScale, r.stopFile = o.limitScale, o.stopFile
 	switch o.phase {
 	case "survey":
 		// The survey of test frameworks runs stage 1 only (DR-091).
@@ -596,10 +601,30 @@ func (r *run) scale() int {
 	return max(r.limitScale, 1)
 }
 
-// sleep waits out the usage limit until a minute after it is lifted. now and
-// wait stand for the clock.
+// stopPoll is how often a wait for the usage limit looks for the stop file.
+const stopPoll = 30 * time.Second
+
+// sleep waits out the usage limit until a minute after it is lifted, or until
+// the stop file appears, so that the trial stops at the end of the turn. now
+// and wait stand for the clock.
 func (r *run) sleep(until time.Time, now func() time.Time, wait func(time.Duration)) {
-	wait(until.Add(time.Minute).Sub(now()))
+	end := until.Add(time.Minute)
+	if r.stopFile == "" {
+		wait(end.Sub(now()))
+		return
+	}
+	for left := end.Sub(now()); left > 0 && !r.stopped(); left = end.Sub(now()) {
+		wait(min(left, stopPoll))
+	}
+}
+
+// stopped reports whether the stop file exists.
+func (r *run) stopped() bool {
+	if r.stopFile == "" {
+		return false
+	}
+	_, err := os.Stat(r.stopFile)
+	return err == nil
 }
 
 // recheck returns the counterexamples to send again (DR-096): those sent
@@ -625,9 +650,9 @@ func (r *run) remember(k int, result protocol.Result) {
 // truncated decides truncation (formal-plan.md 1.11, 3.6): the work
 // directory past its quota in any phase; the caps in the main
 // experiment; otherwise the run-time limit of the phase or 100 send-backs at
-// the stage (DR-079, DR-092).
+// the stage (DR-079, DR-092); and the stop file of the pilot b.
 func (r *run) truncated(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
-	if r.exhausted {
+	if r.exhausted || r.stopped() {
 		return true
 	}
 	if r.caps != nil {
