@@ -2,9 +2,13 @@ package stageend_test
 
 import (
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Kuniwak/tdd-expt/harness/generator"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
@@ -20,18 +24,18 @@ func TestClassify_shouldTellTheStagesElementFromEarlierOnesAndInvalidInputs(t *t
 		mode requirement.Mode
 		want stageend.Class
 	}{
-		{3, "a|b", requirement.ModeNone, stageend.New},        // uses e_3, the union
-		{3, "a.b", requirement.ModeNone, stageend.Old},        // only e_1 and e_2
-		{3, "a|", requirement.ModeNone, stageend.Invalid},     // outside the generator's language
-		{1, "a", requirement.ModeNone, stageend.New},          // stage 1: the name is e_1
-		{42, "a", requirement.ModeNone, stageend.Old},         // stage 42: a modeless call
-		{42, "a", requirement.ModeJSDoc, stageend.New},        // stage 42: a call in a mode
-		{43, "a/b", requirement.ModeNone, stageend.New},       // stage 43: the deleted "/" union
-		{43, "a|b", requirement.ModeClosure, stageend.Old},    // stage 43: a mode call without "/"
-		{43, "a/b", requirement.ModeTS, stageend.New},         // stage 43: "/" in a mode
-		{43, "(a", requirement.ModeNone, stageend.Invalid},    // invalid at every stage
-		{31, "a/b", requirement.ModeNone, stageend.New},       // e_31 is the "/" union
-		{32, "a/b", requirement.ModeNone, stageend.Old},       // ... and old one stage later
+		{3, "a|b", requirement.ModeNone, stageend.New},     // uses e_3, the union
+		{3, "a.b", requirement.ModeNone, stageend.Old},     // only e_1 and e_2
+		{3, "a|", requirement.ModeNone, stageend.Invalid},  // outside the generator's language
+		{1, "a", requirement.ModeNone, stageend.New},       // stage 1: the name is e_1
+		{42, "a", requirement.ModeNone, stageend.Old},      // stage 42: a modeless call
+		{42, "a", requirement.ModeJSDoc, stageend.New},     // stage 42: a call in a mode
+		{43, "a/b", requirement.ModeNone, stageend.New},    // stage 43: the deleted "/" union
+		{43, "a|b", requirement.ModeClosure, stageend.Old}, // stage 43: a mode call without "/"
+		{43, "a/b", requirement.ModeTS, stageend.New},      // stage 43: "/" in a mode
+		{43, "(a", requirement.ModeNone, stageend.Invalid}, // invalid at every stage
+		{31, "a/b", requirement.ModeNone, stageend.New},    // e_31 is the "/" union
+		{32, "a/b", requirement.ModeNone, stageend.Old},    // ... and old one stage later
 	}
 	for _, c := range cases {
 		if got := stageend.Classify(c.k, c.in, c.mode); got != c.want {
@@ -207,5 +211,18 @@ func TestFormatCounts(t *testing.T) {
 	got := stageend.FormatCounts([]stageend.StageCounts{{Stage: 3, By: [3]int{1, 2, 3}, Uncallable: 4}})
 	if want := "stage\tce_new\tce_old\tce_invalid\tce_uncallable\n3\t1\t2\t3\t4\n"; got != want {
 		t.Errorf("want %q, got %q", want, got)
+	}
+}
+
+func TestClassify_shouldTreatTheLastSyntaxStageLikeTheOthers(t *testing.T) {
+	// setup: inputs that use e_41, the element of the last syntax stage
+	rng := rand.New(rand.NewPCG(41, 1))
+	for i := 0; i < 5; i++ {
+		in := generator.GenerateContaining(rng, stage.LastSyntax, generator.AppendixC, requirement.Element(stage.LastSyntax)).Print(generator.Compact)
+
+		// execute and assert
+		if got := stageend.Classify(stage.LastSyntax, in, requirement.ModeNone); got != stageend.New {
+			t.Errorf("Classify(41, %q): want new, got %v", in, got)
+		}
 	}
 }
