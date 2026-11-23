@@ -152,3 +152,23 @@ func TestNewRun_shouldTakeALimitScaleForAPilotBTrialOnly(t *testing.T) {
 		}
 	}
 }
+
+// fakeClock is a clock that waiting moves forward.
+type fakeClock struct{ t time.Time }
+
+func (c *fakeClock) now() time.Time       { return c.t }
+func (c *fakeClock) wait(d time.Duration) { c.t = c.t.Add(d) }
+
+func TestSleep_shouldWaitUntilAMinuteAfterTheUsageLimitIsLifted(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: time.Unix(0, 0)}
+	until := clock.t.Add(5 * time.Hour)
+
+	// execute
+	(&run{phase: "pilot-b"}).sleep(until, clock.now, clock.wait)
+
+	// assert
+	if want := until.Add(time.Minute); !clock.t.Equal(want) {
+		t.Errorf("want to wake at %v, got %v", want, clock.t)
+	}
+}

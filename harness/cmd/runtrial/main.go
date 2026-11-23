@@ -351,7 +351,7 @@ func (r *run) execute() (trial.Summary, error) {
 			return r.score(tr, servers.Asks(), k, scope, n)
 		},
 		HookTime: hooks.since,
-		Sleep:    func(until time.Time) { time.Sleep(time.Until(until.Add(time.Minute))) },
+		Sleep:    func(until time.Time) { r.sleep(until, time.Now, time.Sleep) },
 		Truncated: func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
 			return r.truncated(k, spent, run, sendBacks)
 		},
@@ -594,6 +594,12 @@ func (r *run) sendBackLimit() int {
 // scale is the multiplier of the pilot's limits: limitScale, or 1.
 func (r *run) scale() int {
 	return max(r.limitScale, 1)
+}
+
+// sleep waits out the usage limit until a minute after it is lifted. now and
+// wait stand for the clock.
+func (r *run) sleep(until time.Time, now func() time.Time, wait func(time.Duration)) {
+	wait(until.Add(time.Minute).Sub(now()))
 }
 
 // recheck returns the counterexamples to send again (DR-096): those sent
