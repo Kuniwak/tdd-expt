@@ -20,7 +20,7 @@ import (
 // remakeDays is the days from the decision of the pilot b to the start of
 // the main experiment with a stronger subject: remaking the subject, the
 // pilot b on it, the checks of the freeze procedure, and the pilot a up to
-// its decision (assumption G82).
+// its decision (assumption G83).
 const remakeDays = 7
 
 // mainStartAfterRemaking returns the main experiment's first day after the

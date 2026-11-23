@@ -11,10 +11,39 @@
 4. 単体テストと結合テストを通す：`cd harness && go test ./...`
 5. 標本を前もって作る（組 1〜14、段階 1〜5、各段階 10 回分。組 11〜14 は欠測を補う組の分、G33）：
    `go run ./cmd/pregen -dir ../runs/samples -first-pair 1 -last-pair 14 -last-stage 5 -scorings 10 -phase pilot`
-6. 予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、DR-108 の追記の 1（段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする）に合わせて直してある（G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなければ、`pilot-b-plan.md` 8.4 節の既定のとおり、題材を強くする案を 1 つだけ試し、それで差が出たら a と本実験の手順を決め直す。それでも差が見えなければ、今の題材のまま進み、限界として書く（DR-108 の追記「独立した監査の後の決定」の 4）。
+6. 故障注入テストを動かす（`freeze-procedure.md` 3 章）：`bash scripts/fault-inject.sh ../runs/faults-6 <トークンのファイル> | tee ../runs/faults-6.txt`。すべてのシナリオが PASS であることを確かめる。故障注入テストと次の試運転を予備実験 b より先に置くのは、ハーネスの故障で b の試行を無駄にしないためである。
+7. 連続 10 試行の試運転を動かす：`caffeinate -dims scripts/pairs.sh shakedown 1 5 ../runs/shakedown/batch12 <トークンのファイル>`。5 組がハーネス側の故障なく受け入れられ、健全性チェックに合格すること、各 attempt の `groups.tsv` のモードが 600 であること（`stat -f %Lp ../runs/shakedown/batch12/pair*/attempt*/groups.tsv | sort -u` が 600 だけを出す。中身は開かない）を確かめる。その記録で、試行の後のツール（「受け入れた組が 5 組（と 10 組）になった後の判定」と「すべての試行の後の計測」の節のコマンドの `../runs/pilot` を `../runs/shakedown/batch12` に替えたもの。`cmd/testability` は 1 試行の段階 3 だけ）が最後まで動くことを確かめる。出力の値は見ない。
+8. 段階を削った列を、本物のエージェントで 1 試行だけ動かす（DR-109 の決定 1、G79、G82）。試運転は段階 3 までで段階 42 に届かず、削った後のモードと削除の段階は、これまで偽の被験者の結合テストでしか通していないためである。下の「段階を削った列の実物の試行」の節の手順で行う。
+9. 予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、DR-108 の追記の 1（段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする）に合わせて直してある（G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなければ、`pilot-b-plan.md` 8.4 節の既定のとおり、題材を強くする案を 1 つだけ試し、それで差が出たら a と本実験の手順を決め直す。それでも差が見えなければ、今の題材のまま進み、限界として書く（DR-108 の追記「独立した監査の後の決定」の 4）。題材を強くする案を試すかは、b の判定の日に `cmd/paircount -deadline-test` で決める（`pilot-b-plan.md` 8.4 節、DR-110 の追記「2 回目の独立した監査の後の決定」の 2）。
    段階 42 の上限の 3 倍の安全網（計画 1.11 の手順 5）は、本実験に残す（DR-108 の追記の 2）。`cmd/caps` は 3 倍を掛けた上限を出すので、手順は変わらない。
-7. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。
-8. 凍結したコミットで動かす：`git checkout pilot-freeze`（`runs/` は git の外にあるので、標本はそのまま残る）。凍結の後にハーネスの故障を直したら、`docs/freeze.md` の最後に書かれたコミットで動かす。
+10. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。
+11. 凍結したコミットで動かす：`git checkout pilot-freeze`（`runs/` は git の外にあるので、標本はそのまま残る）。凍結の後にハーネスの故障を直したら、`docs/freeze.md` の最後に書かれたコミットで動かす。
+
+### 段階を削った列の実物の試行（準備の手順 8）
+
+予備実験 b と同じ `-phase pilot-b` で、較正の 1 試行の段階 31 の終わりのコードを出発点にし、TypeScript を削った列（段階 1〜32、42、43）の段階 32、42、43 を、新しいセッションで 1 試行だけ動かす（G82）。
+
+```sh
+mkdir -p ../runs/cut-check
+python3 -I scripts/measure42-starts.py check ../runs/calibration/pair201/attempt1 31   # 「both trials have a usable start」を出す
+python3 -I scripts/measure42-starts.py make ../runs/calibration/pair201/attempt1 ../runs/cut-check/starts 31
+printf '# cut: typescript (formal-plan.md 3.4)\n%s 42 43\n' "$(seq -s ' ' 1 32)" > ../runs/cut-check/stage-plan.txt
+go run ./cmd/runtrial -type c -phase pilot-b -stage-plan ../runs/cut-check/stage-plan.txt -record /nonexistent -token-file /dev/null
+# 上の行が「-phase pilot-b needs -start-dir」で止まれば、段階の列は計画 3.4 の削り方として読めている
+caffeinate -dims scripts/pilot-b.sh ../runs/cut-check <トークンのファイル> 32 43 1 c S1=../runs/cut-check/starts/S1
+```
+
+`pilot-b.sh` は、実行のディレクトリに `stage-plan.txt` があれば、それを `-stage-plan` で試行に渡す。標本は前もって作らず、採点のときに引く（予備実験 b と同じ）。出発点は、`measure42-starts.py` が 2 試行を乱数で `S1` と `S2` に写したうちの `S1` で、どちらの群の試行かは表示しない（較正の試行は予備実験の記録ではないが、`stage42-measurement-plan.md` と同じく伏せておく）。
+利用枠は、較正の段階 32、42、43 のおよそ 1 試行分（段階 42 で差し戻しが 100 回に達しても約 80 ドル、Ultra の 7 日間の枠の約 5%）を見込む。
+
+終わったら、次を確かめる。この記録は予備実験 a の群の記録ではないので、値を見てよい。
+- `../runs/cut-check/pilot-b.log` の行が `none` か `agent` で始まり、`health=ok` であること（ハーネス側の故障がないこと）。
+- 記録の段階の列が上の列であること：`cat ../runs/cut-check/rep1/S1/attempt*/stage-plan.txt`。
+- 段階 42 と 43 で採点されたこと：`ls -d ../runs/cut-check/rep1/S1/attempt1/scoring/42-* | wc -l` と `ls -d ../runs/cut-check/rep1/S1/attempt1/scoring/43-* | wc -l` がともに 1 以上であること。
+- 試行の後のツールが、この記録で最後まで動くこと：`go run ./cmd/metrics -harness . ../runs/cut-check/rep1/S1/attempt1`、`go run ./cmd/subjecttests -harness . ../runs/cut-check/rep1/S1/attempt1`、`go run ./cmd/overfit -harness . ../runs/cut-check/rep1/S1/attempt1`。
+
+段階 42 か 43 に届く前に上限（稼働 8 時間、1 段階の差し戻し 100 回）で打ち切られたら、届かなかった段階を確かめられなかったこととして利用者に伝える。上限を広げてやり直すかは利用者が決める。
+JSDuck も削る列（段階 1〜28、42）を確かめるときは、上の 31 を 27 に、列を `printf '# cut: typescript+jsduck (formal-plan.md 3.4)\n%s 42\n' "$(seq -s ' ' 1 28)"` に、段階を `28 42` に替える。
 
 ## 盲検の規則（計画 3.1）
 
@@ -24,8 +53,11 @@
 - `groups.tsv` を開かない（`cat`、`less`、エディタ、`grep` で中身を出さない）。記録の名前と群の対応が分かるからである。
 - それでも、試行が動いている間のプロセスの確認は、`pgrep -f "phase pilot" | wc -l` で件数だけを見る。引数を表示しない。
 - 記録を確かめるときは、T と C の順を混ぜ、群のラベルが分からない形で表示する。試行ごとの値を並べない。
-- 群ごとのファイル（`design.tsv`、`testability.jsonl`、`stage-end.tsv`、`stage-end-restore.txt`、`residual.tsv`、`summary.json`、`compliance.json`、`compliance-secondary.json`、`subject-tests.jsonl`、`overfit.tsv`、`overfit-matches.tsv`、`health.txt`、`<記録の名前>.out`（DR-109 より前の記録では `T.out` と `C.out`）、`groups.tsv`、群の列を持つ `runs/pilot/cost.tsv`）を開かない。`cost.tsv` は `cmd/caps` と `run_mde.R` に渡すだけにする。集計は、両群をまとめて出す道具（`cmd/observe`、`cmd/paircount`、`cmd/missing`、`framework-survey.mjs`）を使う。
-- 試行のディレクトリ（`runs/pilot/pair*/attempt*/` とその下）を、時刻や大きさが出る形（`ls -l`、`ls -t`、`du`、`stat`、`find -ls` など）で列挙しない。T と C の更新時刻や大きさの違いから、試行の長さやコードの量が群ごとに分かるためである。件数を確かめるときは `ls -d ... | wc -l` のように数だけを出す。
+- **試行のディレクトリ（`runs/pilot/pair*/attempt*/`）の下は、何も開かない**（許可リストの規則。2 回目の独立した監査の A1）。記録のディレクトリ（`<記録の名前>/`。DR-109 より前の記録では `T/` と `C/`）とその中のすべて、attempt のディレクトリの `groups.tsv`、`<記録の名前>.out`（前の記録では `T.out` と `C.out`）、`health.txt` が対象である。「開く」には、中身を表示すること（`cat`、`less`、`head`、エディタ、`grep`、`jq`）のほか、中を列挙すること（`ls`、`find`、`tree`）、数えること（`ls ... | wc -l`、`du`）、時刻や大きさを見ること（`ls -l`、`stat`）を含む。前の規則は開かないファイルを名前で並べていたが、その一覧から、群が分かるもの（T 群だけ `work/CLAUDE.md` が入る `probe.json` の `files`、`scoring/*/subject/`、`work/`、`claude-home/`）と、結果を含むもの（`turns.jsonl`、`scoring/` のディレクトリの数）が抜けていた。名前で並べる形では、ファイルが足されるたびに抜けうるので、許すものを並べる形に改めた。
+- 試行のディレクトリの下に触れてよいのは、次の 2 つだけである。
+  - **決められた道具**：この手順書にコマンドとして書いた道具に、記録のパスか runs のディレクトリを渡して動かすこと。`scripts/pairs.sh`、`scripts/accepted.sh`、`scripts/records.sh`、`scripts/check-snapshots.sh`、`scripts/drop-pair.sh`、`cmd/classify`（下の「ハーネスの故障を盲検のまま調べる」の形で）、`cmd/compliance`、`cmd/delta`、`cmd/observe`、`cmd/hostmon-report`、`cmd/metrics`、`cmd/testability`、`cmd/stageend`、`cmd/subjecttests`、`cmd/overfit`、`cmd/dataset`、`cmd/missing`、`cmd/caps`、`cmd/paircount`、テストフレームワークの数え直しの `framework-survey.mjs` と `grep -rlE ... | wc -l`、`analysis/` の `run_mde.R` と `check_inference.R`。見てよいのは、各節で見てよいとした出力（`cmd/delta` の φ、Δ、判定、両群をまとめた量、ハーネスの健全さに関わる量）だけである。道具が記録に書くファイル（`compliance.json`、`design.tsv` など）は開かない。群の列を持つ `runs/pilot/cost.tsv` も開かず、`cmd/caps` と `run_mde.R` に渡すだけにする。
+  - **`host-versions.json`**：オラクルのホストの版。判定の節のコマンドで、受け入れた組の両群をまとめて重複を除いた形でだけ見る。
+- 試行のディレクトリより上（`runs/pilot/` の `pairs.log`、`types.txt`、`done.txt`、`missing.txt`、`gate.json`、`hostmon/`）は、群の分からないものなので開いてよい。組と attempt の数を確かめるときは、`ls -d ../runs/pilot/pair*/attempt* | wc -l` のように attempt の数までにする。
 - 記録の仕組みに言及した試行を読むこと（G25）は、予備実験の判定（`cmd/delta`）とパラメータの決定（上限、組の数、MDE）の後に回す。予備実験の間は、`cmd/observe` の件数だけを見る（`cmd/observe` は既定で件数だけを出す。試行の名前は、判定とパラメータの決定の後に `-list-mentions` で出す）。
 破れたら `docs/blinding-log.md` に記録する。
 
@@ -85,6 +117,18 @@ go run ./cmd/hostmon-report ../runs/pilot
 `exceeded` の列は、区間で一度でも起きた G45 の条件（G45 への再追記）を示す。`vm-mem` はコンテナのメモリの合計が割り当ての 90% 以上、`pressure` は圧迫の段階が 2 以上、`oom` はコンテナの OOM のイベント、`vm-pid` は仮想マシンの PID の変化である。T と C は同じ仮想マシンで同時に動くので、メモリが 100% 近くになると一方の試行が他方に悪影響を与えうる。そういう組に印が付く。超えた組もやり直さず、受け入れた組として使う（G45 への追記、利用者の決定）。印の付いた組の数と超えた基準を記録し、利用者に伝える。報告では、印の付いた組を除いた感度分析を添え、結論を弱める材料にする。`gap_s` が大きい組も、監視が止まっていたとして伝える。
 出力は群のラベルを含まない。
 
+## ハーネスの故障を盲検のまま調べる
+
+`pairs.log` の `faults=[...]` に `harness` が出たとき、または故障の理由を知りたいときは、記録を開かずに、`cmd/classify` で両試行の故障の分類と理由を出す。
+
+```sh
+for r in $(bash scripts/records.sh ../runs/pilot/pair<組>/attempt<M>); do go run ./cmd/classify "$r"; done | sort
+```
+
+`cmd/classify` は、1 試行につき「分類 理由」の 1 行を出す。理由の中の記録のパスは `<record>` に、群の probe の基準のファイル（`probe-baseline-T.json` と `-C.json`）の名前は `probe-baseline-<group>.json` に置き換える。記録の名前は出さず、2 行を並べ替えるので、どちらの行がどちらの群かも分からない（G82）。probe の不一致のエラーは、2026-11-23 の直しより後の記録では、基準のファイルの名前を含まない（`probe: differs from the baseline: <違った欄>`）。
+理由に段階の番号が出ることがある（例：`stage 3: scoring container: ...`）。群のラベルがないので、群ごとの進み具合は分からない。
+`<記録の名前>.out`、`summary.json`、`health.txt` は開かない。健全性チェックの失敗の理由（`health.txt`）は、この方法では見られない。理由が要るときは、利用者に伝える。
+
 ## 受け入れた組が 5 組（と 10 組）になった後の判定
 
 試行が動いていないときに、次を動かす。
@@ -95,7 +139,9 @@ go run ./cmd/delta ../runs/pilot                     # 最初の 5 組で φ と
 go run ./cmd/observe ../runs/pilot                   # 計画 3.3 の観測（両群をまとめて）：文脈の長さ、自動要約、記録用の細工への言及、拒否された npm の取得、hook の時間、介入と利用上限、parse の時間、作業ディレクトリの最大
 ```
 
-オラクルのホストの版が凍結の記録（`docs/freeze.md`）と同じかを、群のラベルなしで確かめる（G41）：`cat ../runs/pilot/pair*/attempt*/?/host-versions.json | sort -u`。違っていれば利用者に伝える。
+オラクルのホストの版が凍結の記録（`docs/freeze.md`）と同じかを、群のラベルなしで確かめる（G41）：`bash scripts/accepted.sh ../runs/pilot | sed 's|$|/host-versions.json|' | xargs cat | sort -u`。受け入れた組の記録を、前の形（`T`、`C`）と乱数の名前の形の両方で読み、重複を除いた行だけを出す（前の `?/host-versions.json` の glob は、乱数の名前の記録に合わなかった。両方の形の合成の記録で確かめた）。違っていれば利用者に伝える。
+
+`cmd/delta` は、本実験に進むか進まないかの最終の判定が出たとき、その日付と判定を `../runs/pilot/gate.json` に書く（10 組に広げる判定は書かない）。すでにあれば書き換えず、最初の日付を残す。本実験の開始日は、この日付の翌日に決まる（DR-110 の追記「2 回目の独立した監査の後の決定」の 1。下の「本実験の組の数」）。`gate.json` は手で書き換えたり消したりしない。
 
 `cmd/compliance` がある記録で失敗したら、`cmd/delta` を動かす前に G42 に従う。
 副次の計算（DR-106 の指標 4〜7）だけが失敗した場合は、`cmd/delta` が読む `compliance.json` は書かれているので、判定はそのまま進める。失敗は組ごとに群のラベルなしで標準エラーに出て、その記録の `compliance-secondary.json` にパスを伏せたエラーが残る（G73）。件数を記録し、利用者に伝える。
@@ -157,14 +203,18 @@ go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration > ../run
 
 ## 本実験の組の数（計画 3.4、G26、G29、G35）
 
+次のコマンドで動かす。この形に固定し、ほかの引数を足さない（DR-110 の追記「2 回目の独立した監査の後の決定」の 1。計画 3.4）。
+
 ```sh
 mkdir -p ../runs/main
-go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot -start <本実験の開始日> \
-  -resets <残っている 7 日間の枠のリセットの回数> [-window-scale <今の 7 日間の枠 ÷ 較正のときの枠。既定は 2>] \
-  -write-stage-plan ../runs/main/stage-plan.txt
+go run ./cmd/paircount -calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot \
+  -resets <残っている 7 日間の枠のリセットの回数> -write-stage-plan ../runs/main/stage-plan.txt
 ```
 
-較正は Max プランで動かしたが、利用者は 2026-11-22 に Ultra プランに上げた（DR-108）。5 時間の枠はないものとして、W から利用上限の待ち時間を除く（DR-108 の追記の 5 の続き。前の見積もりに戻すには `-five-hour-window`）。`-window-scale` は、Ultra プランの 7 日間の枠を Max プランの枠で割った値で、既定は公式の料金ページから求めた 2 である（DR-108 の追記の 5、G69 への追記）。1 にすると組の数を少なめに見積もる。7 日間の枠のリセットは研究の期間に 1 回だけ使えるので、まだ使っていなければ `-resets 1`、使っていれば `-resets 0` とする（G69）。`-resets` は `pairs_with_reset` だけに効く。
+本実験の開始日（`-start`）は渡さない。`cmd/paircount` が `../runs/pilot/gate.json`（`cmd/delta` が書いた判定の日付）の翌日を使い、出力の `start` に出す。`gate.json` がないか、判定が「進む」でなければ止まる。ほかの値（`-deadline` 2026-12-21、`-f-days` 3、`-window-scale` 2、`-five-hour-window` なし）も既定のまま渡さない。これらに既定と違う値を渡すと、`cmd/paircount` は標準エラーに警告を出し、出力の `deviations` にその値を並べる。予備実験の結果を見た後に値を選ぶ余地をなくすためである。`deviations` が空でない出力は使わず、既定の値で動かし直す。やむをえず既定と違う値を使うときは、利用者が決め、コマンドと理由を `docs/freeze.md` に書く。
+出力の `command`（渡した引数）、`start`、`deviations`、`decision` を `docs/freeze.md` に追記する。
+
+較正は Max プランで動かしたが、利用者は 2026-11-22 に Ultra プランに上げた（DR-108）。5 時間の枠はないものとして、W から利用上限の待ち時間を除く（DR-108 の追記の 5 の続き）。7 日間の枠の比は、Ultra プランの 7 日間の枠を Max プランの枠で割った値で、公式の料金ページから求めた 2 に固定する（`-window-scale` の既定。DR-108 の追記の 5、G69 への追記）。7 日間の枠のリセットは研究の期間に 1 回だけ使えるので、まだ使っていなければ `-resets 1`、使っていれば `-resets 0` とする（G69）。`-resets` は `pairs_with_reset` だけに効く。
 
 出力の `pairs` が目標の |P| で、7 日間の枠のリセットを含めない。`pairs_with_reset` は、リセットを使った場合の組の数で、参考として並べて出す（DR-108 の追記「独立した監査の後の決定」の 1）。`decision` が次のどれかを示す（計画 3.4、G35）。
 - `pairs` が 10 組以上：その組の数で、全段階で本実験を行う。
@@ -187,6 +237,7 @@ cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs:ro -e
 
 群を 0 にしてばらつきを推定するので、群の効果は出ない。
 `<|P|>` の後に `200 stage_plan=/runs/main/stage-plan.txt` を足し、`cmd/paircount` が選んだ段階の列の $n$ と節目で模擬する（全段階なら足さなくても同じ）。中心と節目は計画 3.4 の表の値になる（G75、G79）。シードは 1 に固定している（計画 7 章）。
+`<|P|>` には、`cmd/paircount` の `decision` が使った組の数を渡す。リセットを使わずに 10 組以上なら `pairs` を渡す。7 日間の枠のリセットを使った場合（`decision` が「use the reset of the seven-day window」を含む場合。段階を削った場合も含む）は、選ばれた削り方の `pairs_with_reset` を渡す。目標の |P| の `pairs` はリセットを含めないためである（DR-108 の追記「独立した監査の後の決定」の 1）。
 `<|P|>` を 10 にしてもう一度動かし、両方の MDE を報告する。`cmd/paircount` の |P| は多めに出るからである（G40）。
 
 ## 本実験の開始
