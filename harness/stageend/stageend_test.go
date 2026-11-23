@@ -8,12 +8,11 @@ import (
 	"testing"
 
 	"github.com/Kuniwak/tdd-expt/harness/generator"
-	"github.com/Kuniwak/tdd-expt/harness/stage"
-
 	"github.com/Kuniwak/tdd-expt/harness/protocol"
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 	"github.com/Kuniwak/tdd-expt/harness/sample"
 	"github.com/Kuniwak/tdd-expt/harness/scorer"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/stageend"
 )
 
