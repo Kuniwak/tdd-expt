@@ -25,6 +25,9 @@ metric_kinds <- c(
   # F2
   TouchedFiles = "count", TouchedFunctions = "count", Rework = "diff", CoChange = "diff",
   PropagationCost = "diff", TouchedFunctionShare = "diff", McCabeMaxGrowth = "diff", McCabeMaxGrowthPos = "count",
+  # the additional rework rate with the changes undone inside a stage, and
+  # its note (G2 as DR-108 revised it)
+  ReworkWithin = "diff", BranchSwitches = "count",
   # F3, F4
   Duplication = "diff", TypeEscapes = "count",
   # Shape of the code
@@ -38,7 +41,7 @@ metric_kinds <- c(
 
 # Metrics measured on the change of a stage, also reported as their mean
 # over stages 2..k (audit 8, assumption G49) under the name <metric>_mean.
-change_metrics <- c("TouchedFiles", "TouchedFunctions", "TouchedFunctionShare", "Rework", "NewFunctionLines",
+change_metrics <- c("TouchedFiles", "TouchedFunctions", "TouchedFunctionShare", "Rework", "ReworkWithin", "NewFunctionLines",
                     "McCabeMaxGrowth", "TestFilesGrowth", "TestSuitesGrowth", "TestCasesGrowth", "NamedFunctionsGrowth")
 
 all_kinds <- c(metric_kinds, setNames(metric_kinds[change_metrics], paste0(change_metrics, "_mean")))

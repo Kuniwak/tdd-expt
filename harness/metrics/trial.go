@@ -178,6 +178,10 @@ func Trial(rec, image, script string) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
+	within, withSnaps, err := ReworkWithinRecord(rec)
+	if err != nil {
+		return nil, err
+	}
 	var rows []Row
 	var history [][]string
 	prev, prevDir := Static{}, ""
@@ -210,6 +214,10 @@ func Trial(rec, image, script string) ([]Row, error) {
 		c := ChangeValues(prev, statics[i], oldLines, changes, history)
 		v.TouchedFiles, v.TouchedFunctions, v.Rework, v.CoChange = c.TouchedFiles, c.TouchedFunctions, c.Rework, c.CoChange
 		v.TouchedFunctionShare, v.NewFunctionLines = c.TouchedFunctionShare, c.NewFunctionLines
+		v.ReworkWithin, v.BranchSwitches = math.NaN(), math.NaN()
+		if w, ok := within[k]; ok && withSnaps {
+			v.ReworkWithin, v.BranchSwitches = w.Share(), float64(w.BranchSwitches)
+		}
 		history = append(history, c.Touched)
 		rows = append(rows, Row{Stage: k, Values: v})
 		prev, prevDir = statics[i], dirs[i]

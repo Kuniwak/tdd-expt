@@ -10,6 +10,8 @@ check(near(pair_diff(0, 3, "count"), log(1 / 4)) && near(pair_diff(0, 0, "count"
 check(near(pair_diff(0.2, 0.5, "diff"), -0.3) && near(pair_diff(-2, 3, "diff"), -5), "diff: T - C, negative values allowed")
 check(is.na(pair_diff(NA, 1, "diff")) && is.na(pair_diff(1, NA, "count")), "NA on either side gives NA")
 check(identical(sum(is.na(pair_diff(c(1, NA, 3), c(1, 1, 0), "ratio"))), 2L), "vectorized, with NA where undefined")
+check(metric_kinds[["ReworkWithin"]] == "diff" && "ReworkWithin_mean" %in% names(all_kinds) && metric_kinds[["BranchSwitches"]] == "count",
+      "the rework within a stage is a share with a stage mean; its note a count")
 check(all(names(metric_kinds) %in% names(all_kinds)) && all(paste0(change_metrics, "_mean") %in% names(all_kinds)), "every metric and stage mean has a kind")
 
 # ---- stage means of the change metrics (audit 8) ----

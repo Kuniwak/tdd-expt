@@ -91,6 +91,9 @@ func TestTrial_shouldTellTheAuditsThreeStylesApart(t *testing.T) {
 			if len(rows) != 10 {
 				t.Fatalf("want 10 stages, got %d", len(rows))
 			}
+			if !math.IsNaN(rows[9].ReworkWithin) || !math.IsNaN(rows[9].BranchSwitches) {
+				t.Errorf("want NaN without a snapshot repository, got %v, %v", rows[9].ReworkWithin, rows[9].BranchSwitches)
+			}
 			got, w := rows[9].Values, want[style]
 			if got.McCabeMax != w.McCabeMax || got.McCabeSum != w.McCabeSum || got.McCabeMaxShare != w.McCabeMax/w.McCabeSum ||
 				got.NamedFunctions != w.NamedFunctions || got.MutualRecursionMax != w.MutualRecursionMax || got.SelfRecursion != w.SelfRecursion ||

@@ -70,6 +70,12 @@ type Values struct {
 	TouchedFiles, TouchedFunctions, Rework, CoChange, PropagationCost float64
 	// TouchedFunctionShare (audit 7) as ChangeMetrics has it.
 	TouchedFunctionShare float64
+	// ReworkWithin is the additional rework rate of G2 as DR-108 revised it
+	// (WithinStage.Share): the start lines changed at least once inside the
+	// stage, undone changes included. BranchSwitches is its note, the git
+	// checkout and git switch calls of the stage. Both are NaN without a
+	// snapshot repository.
+	ReworkWithin, BranchSwitches float64
 	// McCabeMaxGrowth is McCabeMax minus that of the previous stage end (0
 	// before the first), and McCabeMaxGrowthPos the sum of its positive values
 	// up to this stage (audit 2). See Growth.
