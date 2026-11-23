@@ -55,6 +55,7 @@ func main() {
 	firstStage := flag.Int("first-stage", 0, "first stage, after the stages the start has (-phase pilot-b only)")
 	lastStage := flag.Int("last-stage", 0, "last stage (-phase pilot-b only)")
 	limitScale := flag.Int("limit-scale", 1, "multiplies the pilot's run-time and send-back limits (-phase pilot-b only; docs/stage42-measurement-plan.md)")
+	stagePlan := flag.String("stage-plan", "", "the plan of stages (stage-plan.txt of cmd/paircount; default: every stage)")
 	stopFile := flag.String("stop-file", "", "the trial stops at the end of the turn once this file exists (-phase pilot-b only; docs/stage42-measurement-plan.md)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
@@ -65,7 +66,7 @@ func main() {
 		os.Exit(1)
 	}
 	r, err := newRun(options{group: group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
-		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile})
+		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile, stagePlan: *stagePlan})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -215,6 +216,8 @@ type options struct {
 	firstStage, lastStage int
 	limitScale            int
 	stopFile              string
+	// stagePlan is the file of the plan of stages; empty for every stage.
+	stagePlan string
 }
 
 func newRun(o options) (*run, error) {
@@ -240,13 +243,19 @@ func newRun(o options) (*run, error) {
 		return nil, fmt.Errorf("-limit-scale must be at least 1")
 	}
 	r.limitScale, r.stopFile = o.limitScale, o.stopFile
+	plan, err := stage.LoadPlan(o.stagePlan)
+	if err != nil {
+		return nil, err
+	}
+	r.plan = plan
 	switch o.phase {
 	case "survey":
 		// The survey of test frameworks runs stage 1 only (DR-091).
 		r.lastStage = 1
 	case "calibration":
-		// Calibration trials run every stage without cost caps (DR-092).
-		r.lastStage = stage.Count
+		// Calibration trials run every stage of the plan without cost caps
+		// (DR-092).
+		r.lastStage = plan.Last()
 	case "shakedown":
 		r.lastStage = 3
 	case "pilot":
@@ -260,6 +269,9 @@ func newRun(o options) (*run, error) {
 		s, err := newStart(o.startDir, o.firstStage, o.lastStage)
 		if err != nil {
 			return nil, err
+		}
+		if !plan.Contains(o.firstStage) || !plan.Contains(o.lastStage) {
+			return nil, fmt.Errorf("-first-stage and -last-stage must be stages of the plan")
 		}
 		r.start, r.lastStage = s, o.lastStage
 	case "main":
@@ -277,7 +289,8 @@ func newRun(o options) (*run, error) {
 		if c.Stage1.Tok <= 0 || c.Stage1.Time <= 0 {
 			return nil, fmt.Errorf("caps: no stage-1 cap (Stage1); compute caps.json again with cmd/caps")
 		}
-		r.caps, r.lastStage = &c, stage.Count
+		c.Plan = plan
+		r.caps, r.lastStage = &c, plan.Last()
 	default:
 		return nil, fmt.Errorf("-phase must be survey, shakedown, pilot, pilot-b, calibration, or main")
 	}
@@ -297,7 +310,11 @@ func newRun(o options) (*run, error) {
 		return nil, err
 	}
 	r.harness = abs
-	return r, os.MkdirAll(o.record, 0o755)
+	if err := os.MkdirAll(o.record, 0o755); err != nil {
+		return nil, err
+	}
+	// The tools after the trial read the plan from the record.
+	return r, os.WriteFile(r.path(stage.PlanFile), plan.Format(), 0o644)
 }
 
 func (r *run) path(name string) string { return filepath.Join(r.record, name) }
