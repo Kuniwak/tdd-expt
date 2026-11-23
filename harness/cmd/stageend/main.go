@@ -24,10 +24,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/dataset"
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/generator"
@@ -82,15 +84,43 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
+		var failed [][]int
 		for _, g := range []string{"T", "C"} {
 			rec := filepath.Join(runs, "pair"+a.Pair, a.Attempt, g)
-			if err := t.record(rec, pair); err != nil {
+			f, err := t.record(rec, pair)
+			if err != nil {
 				// Name the record by pair and attempt only (blinding, G42).
-				fail(fmt.Errorf("pair %s %s: %s", a.Pair, a.Attempt, strings.ReplaceAll(err.Error(), rec, "<record>")))
+				fail(blind.Error(rec, err))
 			}
+			failed = append(failed, f)
+		}
+		if note := restoreNote(a.Pair, a.Attempt, failed...); note != "" {
+			fmt.Fprintln(os.Stderr, note)
 		}
 		fmt.Fprintf(os.Stderr, "pair %s %s measured\n", a.Pair, a.Attempt)
 	}
+}
+
+// restoreNote reports the stage ends of a pair whose dependencies could not
+// be restored, pooling both trials and sorting the stages so that neither
+// the trial nor the order the trials ran in shows (blinding, G42). The
+// errors, which may name packages, stay in each record's
+// stage-end-restore.txt.
+func restoreNote(pair, attempt string, failed ...[]int) string {
+	var all []int
+	for _, f := range failed {
+		all = append(all, f...)
+	}
+	if len(all) == 0 {
+		return ""
+	}
+	sort.Ints(all)
+	stages := make([]string, len(all))
+	for i, k := range all {
+		stages[i] = strconv.Itoa(k)
+	}
+	return fmt.Sprintf("pair %s %s: restoring the dependencies failed at %d stage ends (stages %s; details in stage-end-restore.txt of each record)",
+		pair, attempt, len(all), strings.Join(stages, " "))
 }
 
 func fail(err error) {
@@ -112,51 +142,85 @@ func readDomains(path string) []string {
 	return out
 }
 
-func (t tool) record(rec string, pair uint64) error {
+// record measures one trial record and returns the stages whose
+// dependencies could not be restored; their errors go to the record's
+// stage-end-restore.txt.
+func (t tool) record(rec string, pair uint64) ([]int, error) {
+	failed, err := t.measureRecord(rec, pair)
+	if len(failed) > 0 {
+		var b strings.Builder
+		for _, f := range failed {
+			fmt.Fprintf(&b, "%s\t%s\n", f.what, strings.ReplaceAll(f.detail, "\n", " "))
+		}
+		if werr := os.WriteFile(filepath.Join(rec, "stage-end-restore.txt"), []byte(b.String()), 0o644); werr != nil && err == nil {
+			err = werr
+		}
+	}
+	var stages []int
+	for _, f := range failed {
+		stages = append(stages, f.stage)
+	}
+	return stages, err
+}
+
+// restoreFailure is a stage end whose dependencies could not be restored.
+type restoreFailure struct {
+	stage        int
+	what, detail string
+}
+
+func (t tool) measureRecord(rec string, pair uint64) ([]restoreFailure, error) {
+	var failed []restoreFailure
 	sent, err := stageend.Counterexamples(rec)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(rec, "counterexamples.tsv"), []byte(stageend.FormatCounts(stageend.CountCounterexamples(sent))), 0o644); err != nil {
-		return err
+		return nil, err
 	}
 	stages, dirs, err := metrics.StageEnds(rec)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	scratch, err := os.MkdirTemp("", "stageend-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.RemoveAll(scratch)
 	var rows []stageend.Row
 	for i, k := range stages {
 		cases, err := t.cases(pair, k)
 		if err != nil {
-			return err
+			return failed, err
 		}
-		row, err := t.measure(dirs[i], filepath.Join(scratch, strconv.Itoa(k)), k, cases)
+		row, warn, err := t.measure(dirs[i], filepath.Join(scratch, strconv.Itoa(k)), k, cases)
 		if err != nil {
-			return fmt.Errorf("stage %d: %w", k, err)
+			return failed, fmt.Errorf("stage %d: %w", k, err)
+		}
+		if warn != "" {
+			failed = append(failed, restoreFailure{stage: k, what: "stage " + strconv.Itoa(k), detail: warn})
 		}
 		rows = append(rows, row)
 	}
 	if err := os.WriteFile(filepath.Join(rec, "stage-end.tsv"), []byte(stageend.FormatRows(rows)), 0o644); err != nil {
-		return err
+		return failed, err
 	}
 	// The residual defect rate, for a trial that completed stage 43.
 	if len(stages) == 0 || stages[len(stages)-1] != stage.Count {
-		return nil
+		return failed, nil
 	}
 	cases, err := t.residualCases(pair)
 	if err != nil {
-		return err
+		return failed, err
 	}
-	row, err := t.measure(dirs[len(dirs)-1], filepath.Join(scratch, "residual"), stage.Count, cases)
+	row, warn, err := t.measure(dirs[len(dirs)-1], filepath.Join(scratch, "residual"), stage.Count, cases)
 	if err != nil {
-		return fmt.Errorf("residual: %w", err)
+		return failed, fmt.Errorf("residual: %w", err)
 	}
-	return os.WriteFile(filepath.Join(rec, "residual.tsv"), []byte(stageend.FormatRows([]stageend.Row{row})), 0o644)
+	if warn != "" {
+		failed = append(failed, restoreFailure{stage: stage.Count, what: "residual", detail: warn})
+	}
+	return failed, os.WriteFile(filepath.Join(rec, "residual.tsv"), []byte(stageend.FormatRows([]stageend.Row{row})), 0o644)
 }
 
 // residualCases returns the residual sample of the pair (DR-074): N' =
@@ -201,23 +265,24 @@ func (t tool) cases(pair uint64, k int) ([]sample.Case, error) {
 // no node_modules (runtrial removes them): when it cannot be loaded and
 // declares dependencies, they are restored (restore) and the copy is
 // measured again. A copy that still cannot be loaded has q_r(k) missing.
-func (t tool) measure(subject, scratch string, k int, cases []sample.Case) (stageend.Row, error) {
+// warn is the error of a restore that failed, which the caller keeps out of
+// the terminal (blinding, G42).
+func (t tool) measure(subject, scratch string, k int, cases []sample.Case) (row stageend.Row, warn string, err error) {
 	if err := scorer.CopySubject(subject, scratch); err != nil {
-		return stageend.Row{}, err
+		return stageend.Row{}, "", err
 	}
-	row, err := t.score(scratch, k, cases)
+	row, err = t.score(scratch, k, cases)
 	if err != nil || !row.LoadError || !stageend.DeclaresDependencies(scratch) {
-		return row, err
+		return row, "", err
 	}
 	if err := t.restore(scratch); err != nil {
 		// The install failed (a denied package, A12, or one the registry no
 		// longer has): the copy stays unloadable and q_r(k) missing.
-		fmt.Fprintf(os.Stderr, "stage %d: restoring the dependencies failed: %v\n", k, err)
-		return row, nil
+		return row, err.Error(), nil
 	}
 	row, err = t.score(scratch, k, cases)
 	row.Restored = true
-	return row, err
+	return row, "", err
 }
 
 // restore installs the dependencies of the copy in scratch as the trial

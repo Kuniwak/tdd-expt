@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
@@ -89,7 +90,8 @@ func main() {
 	}
 	for _, rec := range flag.Args() {
 		if err := t.record(rec, only); err != nil {
-			fail(fmt.Errorf("%s: %w", rec, err))
+			// Name the record by pair and attempt only (blinding, G42).
+			fail(blind.Error(rec, err))
 		}
 	}
 }

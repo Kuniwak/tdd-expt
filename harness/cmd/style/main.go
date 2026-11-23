@@ -21,6 +21,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"math/rand/v2"
@@ -31,6 +32,7 @@ import (
 	"syscall"
 	"time"
 
+	blinding "github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/env"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/session"
@@ -95,7 +97,7 @@ func blind(harness, out string, sc style.Scheme, records []string, rng *rand.Ran
 	for _, rec := range records {
 		stages, dirs, err := metrics.StageEnds(rec)
 		if err != nil {
-			return err
+			return blinding.Error(rec, err)
 		}
 		targets := style.Targets(stages)
 		var tdirs []string
@@ -105,13 +107,13 @@ func blind(harness, out string, sc style.Scheme, records []string, rng *rand.Ran
 		var sent []stageend.Sent
 		if sc.Name == style.Overfit.Name {
 			if sent, err = stageend.Counterexamples(rec); err != nil {
-				return err
+				return blinding.Error(rec, err)
 			}
 		}
 		var statics []metrics.Static
 		if sc.Name != style.TestForm.Name {
 			if statics, err = metrics.RunStatic(env.AgentImage, script, tdirs); err != nil {
-				return err
+				return blinding.Error(rec, err)
 			}
 		}
 		for i, k := range targets {
@@ -119,7 +121,7 @@ func blind(harness, out string, sc style.Scheme, records []string, rng *rand.Ran
 			switch sc.Name {
 			case style.TestForm.Name:
 				if it.Body, err = metrics.TestFiles(tdirs[i]); err != nil {
-					return err
+					return blinding.Error(rec, err)
 				}
 				if len(it.Body) == 0 {
 					without++ // no tests to code
@@ -138,7 +140,12 @@ func blind(harness, out string, sc style.Scheme, records []string, rng *rand.Ran
 	}
 	ids, err := style.Blind(items, out, rng)
 	if err != nil {
-		return err
+		// The error may name any record's path (blinding, G42).
+		msg := err.Error()
+		for _, rec := range records {
+			msg = blinding.Scrub(msg, rec)
+		}
+		return errors.New(msg)
 	}
 	fmt.Fprintf(os.Stderr, "%d items, %d stage ends without test files\n", len(ids), without)
 	return os.WriteFile(filepath.Join(out, "scheme.txt"), []byte(sc.Name+"\n"), 0o644)

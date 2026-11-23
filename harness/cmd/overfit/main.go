@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Kuniwak/tdd-expt/harness/blind"
 	"github.com/Kuniwak/tdd-expt/harness/metrics"
 	"github.com/Kuniwak/tdd-expt/harness/overfit"
 	"github.com/Kuniwak/tdd-expt/harness/stageend"
@@ -25,7 +26,8 @@ func main() {
 	flag.Parse()
 	for _, rec := range flag.Args() {
 		if err := record(*harness, *image, rec); err != nil {
-			fmt.Fprintln(os.Stderr, rec+":", err)
+			// Name the record by pair and attempt only (blinding, G42).
+			fmt.Fprintln(os.Stderr, blind.Error(rec, err))
 			os.Exit(2)
 		}
 	}
