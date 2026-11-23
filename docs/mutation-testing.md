@@ -462,3 +462,17 @@ G4（`metrics/static.mjs`）、G2（`metrics/within.go`）、G8（`session`、`t
 
 覆わない変異は、これまでと同じく、コンテナ、オラクル、記録とファイルの読み込み、Claude Code の起動を使う部分である。削った段階の列の採点と標本は、本物のオラクルと採点のサーバーを使う結合テスト（`scorer/cut_e2e_test.go`、`sample/cut_oracle_test.go`）で確かめた（`HARNESS_UNIT_ONLY` を付けない `go test ./...` に含まれる）。
 `scripts/pairs.sh` は gremlins の対象外で、偽の `runtrial` で動かすテスト（`cmd/runtrial/pairs_plan_test.go`）で確かめた。`analysis/stages.R` と記録の読み込み（`design.R`、`compliance.R`、`prior.R`）、`run_*.R` の変更は、`check_stages.R` とほかの `check_*.R` で確かめた。
+
+## DR-110 の反映の後の測り直し（2026-11-23、G72、G77、G80）
+
+予備実験 a の判定で一方の群の φ が求まらない場合の規則（`compliance` の `Decide`）と `cmd/delta` の出力を変えた後に、これまでと同じ方法（`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ順に）で測った。測った版は e24e107 である。強さは殺した ÷（殺した + 生き残った）で、時間切れは殺したに数えず括弧に書く。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| compliance | 259（時間切れ 8） | 15 | 91 | 94.53% | 合格 |
+| cmd/delta | 6 | 0 | 4 | 100% | 対象外 |
+
+compliance は初回から 80% を超えた。今回変えた `Decide` と足した `Defined` の変異はすべて殺した（T の群と C の群のどちらの φ が求まらない場合も、5 組と 10 組で確かめるテストを足したため）。
+生き残りは前の記録と同じ行にある（`delta.go:76` の 0.2 − ε の境界 2 件、`delta.go:115` の 0.1 + ε の境界、`record.go:125`、`refactor.go:51`、`verify.go`）。`Undecidable` を除いたので行の番号がずれた。
+cmd/delta は、今回足した `report` の `undefined` の出し分けと注記の変異をすべて殺した。覆わない 4 件は `main` と記録の読み出しである。
+`analysis/secondary.R` と `run_secondary.R` の変更（`payback_ratio`、`design_conditions`、`design_statement`、`primary=`）は gremlins の対象外で、`check_secondary.R`（手で作った打ち切りの組、両方の向きの文と書かない場合、合成データで `run_secondary.R` を `primary=` 付きで動かすこと）とほかの `check_*.R` で確かめた。

@@ -104,7 +104,7 @@ go run ./cmd/observe ../runs/pilot                   # 計画 3.3 の観測（�
 
 判定の規則は `cmd/delta` が実装しており、その出力の「decision」に従う。規則は次のとおり（計画 2.5、DR-082、DR-097、G21、G33）。
 - **5 組の後**：Δ+ と Δ- のどちらかが 0.4 を超えれば本実験に進む。両方が 0.0 未満なら進まない。それ以外なら、組を足して受け入れた組を 10 組にし、10 組で判定する。足すときは、まだ使っていない次の番号から `scripts/pairs.sh pilot <次の番号> <次の番号 + 不足の数 - 1> …` で動かす（欠測が出たら、さらに次の番号で補う）。
-- 一方の群のすべての試行が判定できないときは、`cmd/delta` は判定を出さない（undecidable）。利用者に諮る（G38）。
+- 一方の群のすべての試行が判定できないとき（その群の φ が求まらない）は、5 組の後なら Δ によらず 10 組に広げる（`decision` は延長）。10 組の後もなお求まらなければ、本実験に進まない（`decision` は do not proceed）。`cmd/delta` は求まらない φ と Δ を `undefined` と出し、この規則の `note:` の行を足す（G38、DR-110）。
 - **10 組の後**：Δ+ と Δ- のどちらかが 0.2 以上なら本実験に進む。そうでなければ進まない。
 - Δ は、受け入れた組を番号の順に並べた最初の 5 組（10 組）で求める。判定できない試行（DR-099）は分母から除き、群別の件数を記録する。閾値は変えない。
 
@@ -207,3 +207,5 @@ caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トーク
 - `cmd/dataset` は段階を走らせる順に振り直して書く（モードの段階は 33 か 29）。解析の記録の読み込み（`design.R`、`compliance.R`、`prior.R`）も記録の `stage-plan.txt` で振り直す。
 - 上限の表は `go run ./cmd/caps -caps ../runs/caps.json -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps.tsv` で作る。
 - 解析のスクリプトには `stage_plan=/runs/main/stage-plan.txt` を渡す（`run_primary.R`、`run_secondary.R`、`run_mde.R`、`run_design.R`、`run_compliance.R`、`run_prior.R`）。`n=` と `milestones=` は一緒に渡さない。
+
+計画 4.2 の設計の文は、`run_primary.R` の後に、`run_secondary.R` に `primary=/runs/main/primary/primary.tsv` を渡して出す（`models=1` が要る）。条件ごとの判定は `design-conditions.tsv`、文は `design.txt` に出る。条件 3 の比は、打ち切られた試行を判定する向きに不利な側に倒した値で、2.6 節の `secondary-trials.tsv` の `final_tok` と `final_time` とは違いうる（DR-110、G72）。
