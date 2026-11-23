@@ -44,9 +44,8 @@ func main() {
 	}
 	d := pilotb.Decide(by)
 	out := map[string]any{
-		"decision": map[bool]string{true: "the subject shows the styles apart in cost: go on to pilot a",
-			false: "no difference seen: more repetitions or a stronger subject (the owner decides)"}[d.Differs],
-		"tokens": map[string]any{"R_vs_X": view(d.RX), "R_vs_A": view(d.RA)},
+		"decision": decisionText(d.Differs),
+		"tokens":   map[string]any{"R_vs_X": view(d.RX), "R_vs_A": view(d.RA)},
 		"minutes": map[string]any{"R_vs_X": view(pilotb.Compare(by["R"], by["X"], pilotb.Minutes)),
 			"R_vs_A": view(pilotb.Compare(by["R"], by["A"], pilotb.Minutes))},
 		"note": "a truncated trial ranks above every completed one and enters the median at its lower bound, so the ratio is conservative; trials truncated at stage 11 rank highest, tied, and enter the median as infinite (DR-108 addendum 1): an infinite ratio is at or above the cap",
@@ -74,4 +73,10 @@ func view(c pilotb.Comparison) map[string]any {
 	}
 	return map[string]any{"medians": []any{num(c.Medians[0]), num(c.Medians[1])}, "ratio": num(c.Ratio),
 		"apart": c.Apart, "differs": c.Differs, "n": c.N, "missing": c.Missing}
+}
+
+// decisionText is the decision of docs/pilot-b-plan.md 8 for the output.
+func decisionText(differs bool) string {
+	return map[bool]string{true: "the subject shows the styles apart in cost: go on to pilot a",
+		false: "no difference seen: more repetitions or a stronger subject (the owner decides)"}[differs]
 }
