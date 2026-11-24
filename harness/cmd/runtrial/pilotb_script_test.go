@@ -328,3 +328,30 @@ func TestPilotBScript_shouldNotMergeStagesByDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestPilotBScript_shouldRecordATrialStoppedInItsFourthAttemptAsMissing(t *testing.T) {
+	// setup: repetition 1 of R stopped in its fourth attempt
+	skipUnlessScripts(t)
+	bin, path := fakeBin(t)
+	runs := filepath.Join(t.TempDir(), "pilot-b")
+	for _, a := range []string{"attempt1", "attempt2", "attempt3", "attempt4"} {
+		if err := os.MkdirAll(filepath.Join(runs, "rep1", "R", a), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// exercise
+	runPilotB(t, runs, bin, path)
+
+	// verify: the other 3 trials run; repetition 1 of R is missing without
+	// a fifth attempt
+	if calls := lines(t, filepath.Join(runs, "..", "calls.log")); len(calls) != 3 {
+		t.Errorf("want 3 trials, got %d: %v", len(calls), calls)
+	}
+	if _, err := os.Stat(filepath.Join(runs, "rep1", "R", "attempt5")); err == nil {
+		t.Error("want no fifth attempt")
+	}
+	if missing := lines(t, filepath.Join(runs, "missing.txt")); len(missing) != 1 || missing[0] != "1 R" {
+		t.Errorf("want repetition 1 of R missing, got %q", missing)
+	}
+}

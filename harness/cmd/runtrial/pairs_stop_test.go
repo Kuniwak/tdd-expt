@@ -99,3 +99,35 @@ func TestPairsScript_shouldNotStopTheOtherPhasesAfterTheLastDay(t *testing.T) {
 		t.Errorf("want the 4 trials of the pilot's pairs 1 and 2, got %d", n)
 	}
 }
+
+func TestPairsScript_shouldRecordAPairStoppedInItsFourthAttemptAsMissing(t *testing.T) {
+	// setup: pair 1 stopped in its fourth attempt (a power loss); every
+	// attempt directory counts as an attempt with a harness-side fault
+	skipUnlessScripts(t)
+	bin, path, log := pairsBin(t)
+	runs := t.TempDir()
+	for _, a := range []string{"attempt1", "attempt2", "attempt3", "attempt4"} {
+		if err := os.MkdirAll(filepath.Join(runs, "pair1", a), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// execute
+	cmd := pairsCmd(bin, path, []string{"pilot", "1", "1", runs, "/dev/null"})
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("pairs.sh: %v\n%s", err, out)
+	}
+
+	// assert: no attempt is run, and the pair is missing
+	if n := len(runtrialPlans(t, log)); n != 0 {
+		t.Errorf("want no trial, got %d", n)
+	}
+	for _, a := range []string{"attempt5", "attempt4/groups.tsv"} {
+		if _, err := os.Stat(filepath.Join(runs, "pair1", a)); err == nil {
+			t.Errorf("want no %s", a)
+		}
+	}
+	if missing := lines(t, filepath.Join(runs, "missing.txt")); len(missing) != 1 || !strings.HasPrefix(missing[0], "1 ") {
+		t.Errorf("want pair 1 missing, got %q", missing)
+	}
+}

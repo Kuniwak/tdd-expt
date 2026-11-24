@@ -99,9 +99,10 @@ for pair in $(seq "$first" "$last"); do
     echo "$pair $type" >> "$runs/types.txt"
   fi
   # An attempt directory left by a stopped run counts as an attempt with a
-  # harness-side fault (formal-plan.md 3.6: power loss).
+  # harness-side fault (formal-plan.md 3.6: power loss); a pair stopped in its
+  # fourth attempt runs no more and is recorded as missing.
   used=$(ls -d "$runs/pair$pair"/attempt* 2>/dev/null | wc -l | tr -d ' ')
-  for attempt in $(seq $((used + 1)) 4); do
+  for ((attempt = used + 1; attempt <= 4; attempt++)); do
     if too_late; then stop_late; break 2; fi
     check_host
     dir="$runs/pair$pair/attempt$attempt"

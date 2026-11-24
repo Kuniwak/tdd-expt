@@ -435,3 +435,36 @@ func TestMeasure42Starts_shouldCopyTheLastScoringOfStage41ByDefault(t *testing.T
 		}
 	}
 }
+
+func TestMeasure42Script_shouldRecordATrialStoppedInItsFourthAttemptAsMissing(t *testing.T) {
+	// setup: S1 stopped in its fourth attempt
+	skipUnlessScripts(t)
+	bin, path := fakeMeasureBin(t)
+	runs := filepath.Join(t.TempDir(), "measure42")
+	calib := calibration(t)
+	for _, a := range []string{"attempt1", "attempt2", "attempt3", "attempt4"} {
+		if err := os.MkdirAll(filepath.Join(runs, "S1", a), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// exercise
+	runMeasure42(t, calib, runs, bin, path)
+
+	// verify: only S2 runs; S1 is missing without a fifth attempt
+	n := 0
+	for _, c := range lines(t, filepath.Join(runs, "..", "calls.log")) {
+		if strings.HasPrefix(c, "runtrial ") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("want 1 trial, got %d", n)
+	}
+	if _, err := os.Stat(filepath.Join(runs, "S1", "attempt5")); err == nil {
+		t.Error("want no fifth attempt")
+	}
+	if missing := lines(t, filepath.Join(runs, "missing.txt")); len(missing) != 1 || missing[0] != "S1" {
+		t.Errorf("want S1 missing, got %q", missing)
+	}
+}

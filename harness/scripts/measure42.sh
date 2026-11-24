@@ -23,7 +23,8 @@
 # records tell the groups apart, so they are never shown (blinding).
 # The script can be started again after it stopped: the starts and the
 # samples are kept, done and missing trials are skipped, and a stopped trial
-# goes on from its next attempt.
+# goes on from its next attempt; one stopped in its fourth is recorded as
+# missing.
 # Usage: measure42.sh <calibration attempt dir> <runs dir> <token file>
 #   e.g. measure42.sh ../runs/calibration/pair201/attempt1 ../runs/measure42 <token file>
 # Paths are relative to harness/. The token file is passed to runtrial only.
@@ -93,7 +94,7 @@ run_trial() {
   local name=$1 t="$runs/$1" used attempt d class health
   mkdir -p "$t"
   used=$(ls -d "$t"/attempt*/ 2>/dev/null | wc -l | tr -d ' ')
-  for attempt in $(seq $((used + 1)) 4); do
+  for ((attempt = used + 1; attempt <= 4; attempt++)); do
     d="$t/attempt$attempt"
     "$bin/runtrial" -type $type -pair $pair -phase pilot-b -start-dir "$runs/starts/$name" \
       -first-stage $stage -last-stage $stage -limit-scale $scale -stop-file "$stop" \

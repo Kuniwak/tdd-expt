@@ -10,7 +10,8 @@
 # A trial with a harness-side fault or a failed health check is redone, at
 # most 3 times; a trial failing a fourth time is recorded as missing. The
 # script can be started again after it stopped: done and missing trials are
-# skipped, and a stopped trial goes on from its next attempt.
+# skipped, and a stopped trial goes on from its next attempt; one stopped in
+# its fourth is recorded as missing.
 # Usage: pilot-b.sh <runs dir> <token file> <first stage> <last stage> <reps> <type> [<name>=<start dir>...] [samples dir via PILOT_B_SAMPLES]
 # Without starts, the three starts of the pilot b, pilotb/start/{R,X,A}
 # (DR-104), are used.
@@ -74,7 +75,7 @@ run_trial() {
   local rep=$1 name=$2 t="$runs/rep$1/$2" used attempt d class health
   mkdir -p "$t"
   used=$(ls -d "$t"/attempt*/ 2>/dev/null | wc -l | tr -d ' ')
-  for attempt in $(seq $((used + 1)) 4); do
+  for ((attempt = used + 1; attempt <= 4; attempt++)); do
     d="$t/attempt$attempt"
     "$bin/runtrial" -type "$type" -pair $((3000 + rep)) -phase pilot-b -start-dir "$(start_of "$name")" \
       -first-stage "$first" -last-stage "$last" -record "$d" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${plan:+-stage-plan "$plan"} ${merge:+-merge} > "$d.out" 2>&1
