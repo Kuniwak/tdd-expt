@@ -716,3 +716,21 @@ API の再試行の時間を時間コストから除き（`cost`、`trial`）、
 - session は、初回に、hook の時間を読むのにかかった時間を延ばす分から引く式（`extra - time.Since(ran)`）の 2 件（`+` にするものと符号を反転するもの）が生き残った。テストの hook はすぐに答えるので、区別できなかった。読むのに 0.5 秒かかる hook のテストを足し（cae0411）、2 件とも殺した。残りの 10 件は、前の測定と同じ種類（`Spec` の設定の検査の境界、ストリームから数えたトークンの有無の境界、読み込みのエラーの否定、`tool_result` の判定、出力のトークンが同じ値のときの比較、トークンの上限の境界、`clock` の世代、監視の周期と時間の境界）である。時間の上限を延ばす分岐と `ResetUnknown` の変異は、すべて殺した。
 - cmd/runtrial は、足した `hookClock` の `since`、`pending`、`after` の変異をすべて殺した。覆わない 79 件は、前と同じくコンテナと Claude Code の起動である。
 - cmd/observe は、足した再開の数の集計の変異をすべて殺した。覆わない 23 件は `main` と記録を読む入出力の中である。
+
+## 9 回目の独立した監査と DR-120 の対応の後（2026-11-24、G134〜G140）
+
+オラクルのホストの版の比べ方（`hostver`、`cmd/hostversions`）、hook の時間の読み取りの時間切れとデータ競合と送り直しの前の待ちの記録（`cmd/runtrial`、`trial`）、打ち切りの理由の文（`fault`）、2026-12-18 の 0 時を過ぎた試行の打ち切り（`trial`、`cmd/runtrial`、`fault`）を変えた後に、変えた 5 つのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ動かした。測った版は 0137751 で、`hostver` と `cmd/hostversions` は分岐を if の列に書き直した後の e13fb93（どちらも `git archive` で書き出した木）である。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| fault | 11 | 0 | 0 | 100% | 合格 |
+| trial | 45 | 2 | 1 | 95.74% | 対象外 |
+| cmd/runtrial | 122 | 0 | 77 | 100% | 対象外 |
+| hostver | 11（初回 8） | 0 | 2（初回 5） | 100% | 対象外 |
+| cmd/hostversions | 10（初回 4） | 0 | 0（初回 6） | 100% | 対象外 |
+
+- fault は、足した再試行で待ちの予算が尽きた打ち切りと期限による打ち切りの理由、その優先順の変異をすべて殺した。閾値（A17）の 80% を超えた。
+- trial の生き残り 2 件と覆わない 1 件は、前の測定と同じ（`ResendPause` のループの境界、採点の回数の数え方、`LongestPause` の定数の式）である。`Pause` が実際に待った時間を記録と予算に入れる行と、0 時を過ぎたらターンを送らない `Ended` の変異は、すべて殺した。
+- cmd/runtrial は、足した `hookClock` の読み直しと時間切れ、`pause` の待った時間、`ended`、`truncated` の期限の判定、`summary` の変異をすべて殺した。覆わない 77 件は、前と同じコンテナと Claude Code の起動に加え、読み取りの時間切れの定数（`10 * time.Second`。定数の式で、値はテストで確かめている）と `docker exec` の呼び出しである。`hookClock` のデータ競合は、`go test -race` で検出するテスト（`TestHookClock_shouldLetTheSessionAndTheTrialReadAtOnce`）で確かめた。`scripts/pairs.sh` のホストの版の確かめは gremlins の対象外で、偽の `hostversions` で動かす `TestPairsScript_*`（`pairs_host_test.go`）で確かめた。
+- hostver と cmd/hostversions は、初回（0137751）に、`switch` の `case` の式の変異を `gremlins` が覆わないと数えた。テストはすべての分岐を通っている（`go test -cover` で 100%）。分岐を if の列に書き直し（振る舞いは同じ）、すべて殺した。hostver の覆わない 2 件は、ホストの `node`、`java`、`ruby` を動かす `Versions` の中である。
+- `analysis/primary.R` と `run_primary.R` の `timing=` は gremlins の対象外で、`check_primary.R` で確かめた。
