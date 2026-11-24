@@ -341,3 +341,42 @@ func TestCountChanged_shouldFailOnAnAcceptedPairWithoutItsFaultsLine(t *testing.
 		t.Error("want an error")
 	}
 }
+
+func TestAddedLines_shouldPutTheReasonOnTheNextLineAndBeReadBack(t *testing.T) {
+	// setup
+	path := freeze(t, frozen)
+	reason := "Ruby could not be restored: host-versions: the old build is gone"
+
+	// execute
+	lines, err := hostver.AddedLines(addedAt, newer, reason)
+
+	// assert: the line of versions, then the reason, which the record
+	// reads past (G144)
+	if err != nil || lines != hostver.AddedLine(addedAt, newer)+"\n"+reason {
+		t.Fatalf("want the added line and the reason on the next line, got %q, %v", lines, err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(lines + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	got, err := hostver.Frozen(path)
+	if err != nil || !maps.Equal(got, newer) {
+		t.Errorf("want the added versions read back, got %v, %v", got, err)
+	}
+}
+
+func TestAddedLines_shouldRefuseAReasonThatIsNotOneLineOfText(t *testing.T) {
+	for _, reason := range []string{"", "  ", "two\nlines", "host-versions: {}", "host-versions-added: x"} {
+		// execute
+		_, err := hostver.AddedLines(addedAt, newer, reason)
+
+		// assert
+		if err == nil {
+			t.Errorf("%q: want an error", reason)
+		}
+	}
+}

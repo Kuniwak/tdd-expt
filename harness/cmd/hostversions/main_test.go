@@ -205,7 +205,7 @@ func TestRun_shouldFailToCountWithAMalformedDoneTxt(t *testing.T) {
 	}
 }
 
-func TestRun_shouldPrintTheLineOfAddedVersions(t *testing.T) {
+func TestRun_shouldPrintTheLineOfAddedVersionsAndTheReasonOnTheNextLine(t *testing.T) {
 	// setup
 	at := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
 	now = func() time.Time { return at }
@@ -213,16 +213,27 @@ func TestRun_shouldPrintTheLineOfAddedVersions(t *testing.T) {
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-add"}, versions)
+	code := run(&out, []string{"-add", "Ruby could not be restored"}, versions)
 
-	// assert (DR-121)
-	if code != 0 || out.String() != hostver.AddedLine(at, host)+"\n" {
-		t.Errorf("want the added line, got %d, %q", code, out.String())
+	// assert (DR-121, G144)
+	if code != 0 || out.String() != hostver.AddedLine(at, host)+"\nRuby could not be restored\n" {
+		t.Errorf("want the added line and the reason, got %d, %q", code, out.String())
+	}
+}
+
+func TestRun_shouldPrintNoAddedLineWithABadReason(t *testing.T) {
+	// execute
+	var out bytes.Buffer
+	code := run(&out, []string{"-add", "two\nlines"}, versions)
+
+	// assert
+	if code != 2 || strings.Contains(out.String(), "host-versions-added") {
+		t.Errorf("want 2 and no added line, got %d, %q", code, out.String())
 	}
 }
 
 func TestRun_shouldFailOnUnknownArguments(t *testing.T) {
-	for _, args := range [][]string{{"-check"}, {"-count"}, {"-count", "a"}, {"-count", "a", "b", "c"}, {"-add", "x"}, {"-what", "x"}} {
+	for _, args := range [][]string{{"-check"}, {"-count"}, {"-count", "a"}, {"-count", "a", "b", "c"}, {"-add"}, {"-add", "a", "b"}, {"-what", "x"}} {
 		// execute
 		var out bytes.Buffer
 		code := run(&out, args, versions)

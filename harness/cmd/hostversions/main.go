@@ -4,8 +4,9 @@
 //
 //	hostversions                          the line for docs/freeze.md
 //	hostversions -check <freeze.md>       exit 1 when the host differs from it
-//	hostversions -add                     the line of versions to add to
-//	                                      docs/freeze.md (DR-121)
+//	hostversions -add <reason>            the line of versions to add to
+//	                                      docs/freeze.md (DR-121) and the
+//	                                      reason, one line, on the next line
 //	hostversions -count <freeze.md> <runs dir>
 //	                                      the accepted pairs after whose
 //	                                      attempt the host differed, and by
@@ -46,14 +47,19 @@ func run(w io.Writer, args []string, versions func() map[string]string) int {
 	if args[0] == "-check" && len(args) == 2 {
 		return check(w, args[1], versions())
 	}
-	if args[0] == "-add" && len(args) == 1 {
-		fmt.Fprintln(w, hostver.AddedLine(now(), versions()))
+	if args[0] == "-add" && len(args) == 2 {
+		lines, err := hostver.AddedLines(now(), versions(), args[1])
+		if err != nil {
+			fmt.Fprintln(w, "hostversions:", err)
+			return 2
+		}
+		fmt.Fprintln(w, lines)
 		return 0
 	}
 	if args[0] == "-count" && len(args) == 3 {
 		return count(w, args[1], args[2])
 	}
-	fmt.Fprintln(w, "usage: hostversions [-check <freeze.md> | -add | -count <freeze.md> <runs dir>]")
+	fmt.Fprintln(w, "usage: hostversions [-check <freeze.md> | -add <reason> | -count <freeze.md> <runs dir>]")
 	return 2
 }
 

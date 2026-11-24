@@ -78,6 +78,22 @@ func AddedLine(at time.Time, v map[string]string) string {
 	return addedPrefix + at.UTC().Format(time.RFC3339) + " " + string(b)
 }
 
+// AddedLines returns the line of versions added at the time and, on the
+// next line, the reason they were added (G144): text after the versions on
+// their own line would not be read as JSON. The reason must be one line of
+// text that does not start like a line of versions.
+func AddedLines(at time.Time, v map[string]string, reason string) (string, error) {
+	switch {
+	case strings.TrimSpace(reason) == "":
+		return "", errors.New("hostver: no reason for the added versions")
+	case strings.ContainsAny(reason, "\r\n"):
+		return "", errors.New("hostver: the reason for the added versions is more than one line")
+	case strings.HasPrefix(reason, prefix) || strings.HasPrefix(reason, addedPrefix):
+		return "", fmt.Errorf("hostver: the reason for the added versions starts like a line of versions: %q", reason)
+	}
+	return AddedLine(at, v) + "\n" + reason, nil
+}
+
 // Version is one set of versions of the freeze record: the frozen line,
 // with a zero At, or a line added at At (DR-121).
 type Version struct {
