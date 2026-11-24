@@ -4,23 +4,35 @@
 //
 //	hostversions                          the line for docs/freeze.md
 //	hostversions -check <freeze.md>       exit 1 when the host differs from it
-//	hostversions -count <runs dir>        the accepted pairs after whose
-//	                                      attempt the host differed, no groups
+//	hostversions -add                     the line of versions to add to
+//	                                      docs/freeze.md (DR-121)
+//	hostversions -count <freeze.md> <runs dir>
+//	                                      the accepted pairs after whose
+//	                                      attempt the host differed, and by
+//	                                      the versions of freeze.md; no groups
 //
 // -check compares nothing when freeze.md does not exist, before the fixing
 // before the pilot b writes the line, and says so (G137). It exits 2 on any
-// other error, also when freeze.md has more than one line of the versions.
+// other error, also when freeze.md has more than one frozen line of the
+// versions. Versions added to freeze.md (DR-121) replace the frozen ones for
+// -check from then on.
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/hostver"
 )
+
+// now is the time of an added line; a variable for the tests.
+var now = time.Now
 
 func main() {
 	os.Exit(run(os.Stdout, os.Args[1:], hostver.Versions))
@@ -34,10 +46,14 @@ func run(w io.Writer, args []string, versions func() map[string]string) int {
 	if args[0] == "-check" && len(args) == 2 {
 		return check(w, args[1], versions())
 	}
-	if args[0] == "-count" && len(args) == 2 {
-		return count(w, args[1])
+	if args[0] == "-add" && len(args) == 1 {
+		fmt.Fprintln(w, hostver.AddedLine(now(), versions()))
+		return 0
 	}
-	fmt.Fprintln(w, "usage: hostversions [-check <freeze.md> | -count <runs dir>]")
+	if args[0] == "-count" && len(args) == 3 {
+		return count(w, args[1], args[2])
+	}
+	fmt.Fprintln(w, "usage: hostversions [-check <freeze.md> | -add | -count <freeze.md> <runs dir>]")
 	return 2
 }
 
@@ -61,18 +77,41 @@ func check(w io.Writer, freeze string, got map[string]string) int {
 
 // count counts, from pairs.log and done.txt of the runs directory, the
 // accepted pairs after whose attempt the host's versions differed from the
-// freeze record, without the groups (G136).
-func count(w io.Writer, runs string) int {
-	c, err := countChanged(runs)
+// freeze record (G136), and the accepted pairs by the versions of the
+// record they ran on (DR-121), without the groups. Without the record,
+// before the fixing before the pilot b, there are no versions (G137).
+func count(w io.Writer, freeze, runs string) int {
+	versions, err := hostver.Record(freeze)
+	if errors.Is(err, fs.ErrNotExist) {
+		versions, err = nil, nil
+	}
+	if err != nil {
+		fmt.Fprintln(w, "hostversions:", err)
+		return 2
+	}
+	c, err := countChanged(runs, versions)
 	if err != nil {
 		fmt.Fprintln(w, "hostversions:", err)
 		return 2
 	}
 	fmt.Fprintf(w, "accepted pairs whose host versions differed after their attempt: %d of %d (attempts with the difference: %d)\n", c.Changed, c.Accepted, c.Attempts)
+	if versions == nil {
+		fmt.Fprintln(w, "accepted pairs by host versions: no freeze record")
+		return 0
+	}
+	var by []string
+	for i, v := range versions {
+		name := "frozen"
+		if i > 0 {
+			name = "added at " + v.At.UTC().Format(time.RFC3339)
+		}
+		by = append(by, fmt.Sprintf("%s %d", name, c.ByVersion[i]))
+	}
+	fmt.Fprintf(w, "accepted pairs by host versions: %s\n", strings.Join(by, ", "))
 	return 0
 }
 
-func countChanged(runs string) (hostver.Changed, error) {
+func countChanged(runs string, versions []hostver.Version) (hostver.Changed, error) {
 	log, err := os.Open(filepath.Join(runs, "pairs.log"))
 	if err != nil {
 		return hostver.Changed{}, err
@@ -83,5 +122,5 @@ func countChanged(runs string) (hostver.Changed, error) {
 		return hostver.Changed{}, err
 	}
 	defer done.Close()
-	return hostver.CountChanged(log, done)
+	return hostver.CountChanged(log, done, versions)
 }

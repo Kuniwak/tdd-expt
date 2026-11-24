@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/hostver"
 )
@@ -106,35 +107,78 @@ func TestRun_shouldFailTheCheckOnARecordWithTwoLines(t *testing.T) {
 	}
 }
 
-func TestRun_shouldCountTheAcceptedPairsWithAHostChangeFromPairsLog(t *testing.T) {
-	// setup: pair 1 accepted after an attempt after which node differed,
-	// pair 2 accepted without a change
+// writeRuns writes pairs.log and done.txt of a runs directory: pair 1
+// accepted at 2026-12-01 00:00:01 after an attempt after which node
+// differed, pair 2 accepted at 2026-12-02 00:00:00 without a change.
+func writeRuns(t *testing.T) string {
+	t.Helper()
 	runs := t.TempDir()
 	log := "2026-12-01T00:00:00Z pair 1 attempt 1: host versions differ after the attempt: node\n" +
 		"2026-12-01T00:00:01Z pair 1 attempt 1: faults=[none none ] health=ok\n" +
-		"2026-12-01T00:00:02Z pair 2 attempt 1: faults=[none none ] health=ok\n"
+		"2026-12-02T00:00:00Z pair 2 attempt 1: faults=[none none ] health=ok\n"
 	if err := os.WriteFile(filepath.Join(runs, "pairs.log"), []byte(log), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(runs, "done.txt"), []byte("1 a attempt1\n2 b attempt1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return runs
+}
+
+func TestRun_shouldCountTheAcceptedPairsWithAHostChangeAndByVersion(t *testing.T) {
+	// setup: versions added on 2026-12-01 at 12:00, between the two pairs
+	freeze := writeFreeze(t, host)
+	newer := map[string]string{"java": "openjdk 21", "node": "v22.12.0", "ruby": "ruby 3.3.6"}
+	f, _ := os.OpenFile(freeze, os.O_APPEND|os.O_WRONLY, 0o644)
+	_, _ = f.WriteString(hostver.AddedLine(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), newer) + "\n")
+	f.Close()
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", runs}, versions)
+	code := run(&out, []string{"-count", freeze, writeRuns(t)}, versions)
 
 	// assert
-	want := "accepted pairs whose host versions differed after their attempt: 1 of 2 (attempts with the difference: 1)\n"
+	want := "accepted pairs whose host versions differed after their attempt: 1 of 2 (attempts with the difference: 1)\n" +
+		"accepted pairs by host versions: frozen 1, added at 2026-12-01T12:00:00Z 1\n"
 	if code != 0 || out.String() != want {
 		t.Errorf("want 0 and %q, got %d, %q", want, code, out.String())
+	}
+}
+
+func TestRun_shouldCountWithoutTheFreezeRecordBeforeItExists(t *testing.T) {
+	// execute: the shakedown, before the fixing before the pilot b (G137)
+	var out bytes.Buffer
+	code := run(&out, []string{"-count", filepath.Join(t.TempDir(), "freeze.md"), writeRuns(t)}, versions)
+
+	// assert
+	want := "accepted pairs whose host versions differed after their attempt: 1 of 2 (attempts with the difference: 1)\n" +
+		"accepted pairs by host versions: no freeze record\n"
+	if code != 0 || out.String() != want {
+		t.Errorf("want 0 and %q, got %d, %q", want, code, out.String())
+	}
+}
+
+func TestRun_shouldFailToCountWithAMalformedFreezeRecord(t *testing.T) {
+	// setup
+	freeze := filepath.Join(t.TempDir(), "freeze.md")
+	if err := os.WriteFile(freeze, []byte("# Freeze\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	var out bytes.Buffer
+	code := run(&out, []string{"-count", freeze, writeRuns(t)}, versions)
+
+	// assert
+	if code != 2 {
+		t.Errorf("want 2, got %d, %q", code, out.String())
 	}
 }
 
 func TestRun_shouldFailToCountWithoutPairsLog(t *testing.T) {
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", t.TempDir()}, versions)
+	code := run(&out, []string{"-count", writeFreeze(t, host), t.TempDir()}, versions)
 
 	// assert
 	if code != 2 || out.Len() == 0 {
@@ -153,7 +197,7 @@ func TestRun_shouldFailToCountWithAMalformedDoneTxt(t *testing.T) {
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", runs}, versions)
+	code := run(&out, []string{"-count", writeFreeze(t, host), runs}, versions)
 
 	// assert
 	if code != 2 {
@@ -161,8 +205,24 @@ func TestRun_shouldFailToCountWithAMalformedDoneTxt(t *testing.T) {
 	}
 }
 
+func TestRun_shouldPrintTheLineOfAddedVersions(t *testing.T) {
+	// setup
+	at := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	now = func() time.Time { return at }
+	defer func() { now = time.Now }()
+
+	// execute
+	var out bytes.Buffer
+	code := run(&out, []string{"-add"}, versions)
+
+	// assert (DR-121)
+	if code != 0 || out.String() != hostver.AddedLine(at, host)+"\n" {
+		t.Errorf("want the added line, got %d, %q", code, out.String())
+	}
+}
+
 func TestRun_shouldFailOnUnknownArguments(t *testing.T) {
-	for _, args := range [][]string{{"-check"}, {"-count"}, {"-count", "a", "b"}, {"-what", "x"}} {
+	for _, args := range [][]string{{"-check"}, {"-count"}, {"-count", "a"}, {"-count", "a", "b", "c"}, {"-add", "x"}, {"-what", "x"}} {
 		// execute
 		var out bytes.Buffer
 		code := run(&out, args, versions)

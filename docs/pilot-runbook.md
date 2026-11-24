@@ -233,9 +233,9 @@ go run ./cmd/observe ../runs/pilot                   # 計画 3.3 の観測（�
 
 `cmd/observe` の `usage limits without a reset time (G127)` の行は、解除の時刻の分からない利用上限で止まったターンの数と、利用上限の後に「続けてください。」で再開したターンの数（合計と試行ごとの最大）を、両群をまとめて出す。解除の時刻が分からないと、1 時間ごとに「続けてください。」が会話に積もりうる（G127 への追記）。予備実験と本実験の後に、この 3 つの数を記録する。群ごとには出さない。
 
-オラクルのホストの版は、`pairs.sh` が組の各 attempt を始める前に凍結の記録（`docs/freeze.md`）と比べ、違えばハーネス側の故障として、その attempt を始めずに止まる（`pairs.log` に `not started: host versions differ` と違う道具の名前が出る）。ホストの版を凍結の記録に戻してから `pairs.sh` を同じ引数で動かし直す。予備実験 b の前の固定（`pre-pilot-b`）より前は `freeze.md` がないので比べず、`pairs.log` にそのことを書く（G41、G136、G137）。
+オラクルのホストの版は、`pairs.sh` が組の各 attempt を始める前に凍結の記録（`docs/freeze.md`）と比べ、違えばハーネス側の故障として、その attempt を始めずに止まる（`pairs.log` に `not started: host versions differ` と違う道具の名前が出る）。ホストの版を凍結の記録の最後の版に戻してから `pairs.sh` を同じ引数で動かし直す。本実験の途中で戻せないときは、「本実験の開始」の節のとおり、新しい版を凍結の記録に追記して続ける（DR-121）。予備実験 b の前の固定（`pre-pilot-b`）より前は `freeze.md` がないので比べず、`pairs.log` にそのことを書く（G41、G136、G137）。
 `pairs.sh` は attempt の後にもホストの版を凍結の記録と比べ、違えば `pairs.log` に `pair <組> attempt <K>: host versions differ after the attempt: <違う道具>` の行を書く（群のラベルを含まない）。attempt の途中でホストの版が変わった組は止めず、やり直しもせず、故障の分類と健全性チェックのとおりに扱い、受け入れられたら ITT として解析に残し、数を報告する。比べられなかったときは `host versions not compared after the attempt` の行を書く。この行が出たら、利用者に伝える。
-数は、受け入れた組のうち、受け入れた attempt にこの行のある組の数で、`go run ./cmd/hostversions -count ../runs/pilot` が `pairs.log` と `done.txt` から群のラベルなしに数える（G41、G136）。`accepted pairs whose host versions differed after their attempt: <組の数> of <受け入れた組の数> (attempts with the difference: <行の数>)` の 1 行を出す。組の数が 1 以上なら利用者に伝える。
+数は、受け入れた組のうち、受け入れた attempt にこの行のある組の数で、`go run ./cmd/hostversions -count ../docs/freeze.md ../runs/pilot` が `pairs.log` と `done.txt` から群のラベルなしに数える（G41、G136）。`accepted pairs whose host versions differed after their attempt: <組の数> of <受け入れた組の数> (attempts with the difference: <行の数>)` の行と、受け入れた組を凍結の記録の版ごとに数えた `accepted pairs by host versions: frozen <組の数>, added at <追記の日時> <組の数>, ...` の行を出す（追記がなければ `frozen` だけ。`freeze.md` がない試運転では `no freeze record`。DR-121、G144）。1 行目の組の数が 1 以上なら利用者に伝える。
 
 `cmd/delta` は、本実験に進むか進まないかの最終の判定が出たとき、その日付と判定を `../runs/pilot/gate.json` に書く（10 組に広げる判定は書かない）。すでにあれば書き換えず、最初の日付を残す。本実験の開始日は、この日付の翌日に決まる（DR-110 の追記「2 回目の独立した監査の後の決定」の 1。下の「本実験の組の数」）。`gate.json` は手で書き換えたり消したりしない。
 
@@ -382,6 +382,7 @@ caffeinate -dims scripts/pairs.sh main 1001 <1000 + |P|> ../runs/main <トーク
 
 新しい組とやり直しの attempt は、期限の 6 日前（2026-12-15）までしか始めない。`pairs.sh` は、その日の後には組も attempt も始めず、`pairs.log` に `not started` の行を書いて終わる。その時点で動いている組は、上限か完了まで続け、受け入れられたら解析に入れる。受け入れた組だけを解析に入れる（計画 3.4、DR-116 の決定 2、G29）。
 2026-12-18 の 0 時を過ぎたら、`runtrial` がまだ動いている試行をすべて、その時点の段階で打ち切る。利用上限か送り直しの前の待ちに入っている試行は、そこで待ちを終え、次のターンを送らない。その後に待ちに入る試行も、待たずに打ち切る。待ちに入っていない試行は、ターンの途中では切らず、今のターンが終わった時点で打ち切る（DR-118 の決定 3、DR-120、G129、G139）。打ち切りの理由は `cmd/classify` で `truncated by the deadline of the main experiment's trials (2026-12-18)` になり（群のラベルを含まない。G140）、組はやり直さない。期限（2026-12-21）は変えない。
+本実験の途中で `pairs.sh` が `not started: host versions differ` で止まり、ホストの版を凍結の記録の最後の版に戻せないときは、新しい版を凍結の記録に追記して続ける（DR-121、G144）。`pairs.sh` が止まっている間に、`go run ./cmd/hostversions -add` が出す `host-versions-added: <日時> {...}` の 1 行を、追記した日時と、戻せなかった理由の文と一緒に `docs/freeze.md` の末尾に書き足してコミットし、`pairs.sh` を同じ引数で動かし直す。既存の行は変えず、`host-versions: ` の行も足さない（2 行あると `cmd/hostversions` はエラーで止まる）。その後は、`pairs.sh` が最後に追記した版と比べる。追記は `pairs.sh` が止まっている間にだけ行う。`cmd/hostversions -count` は、組の版を、受け入れた attempt が終わった時刻に有効だった版として数えるためである。戻せるかどうかの判断と追記は利用者が行い、Claude は追記の前に利用者に伝える。
 本実験で動かす組は、組 1001〜`<1000 + |P|>` の固定の範囲である。組が欠測になっても（`missing.txt` に書かれても）、予備実験のように次の番号の組で補わない（計画 3.4）。範囲の外の組を `pairs.sh main` で動かさない。欠測の組の数は、解析で報告する。
 
 Claude Code がエラーで終えたターンは、予備実験と同じく回復するまで送り直す。そのターンの時間と送り直しの前の待ち（最大 30 分）は、段階の時間の上限 $B^{\text{time}}_k$ の判定に入らず、試行全体の待ちの予算（`caps.json` の全段階の時間の上限の和）から差し引かれる。そのターンのトークンは、段階のトークンの上限の判定に入る。予算が尽きたら、その時点の段階で打ち切りになる（計画 1.9、1.11、DR-115、DR-116）。ターンの途中で Claude Code が API の呼び出しを再試行している時間（stream-json の `api_retry` の出来事から次の別の出来事まで）も、完了したターンを含め、時間コストに入らず（計画 1.10、DR-117 の決定 2）、段階の時間の上限とターンの時間の上限にも入らず、待ちの予算から差し引かれる。再試行の途中で予算が尽きたら、そのターンを止め、その時点の段階で打ち切りになる（G115〜G117）。短い障害や、Claude Code が内部で数分かけて再試行してから終えたエラーで、早い段階が打ち切られないためである。回復しないエラーが続くと、予算が尽きるまで日単位でかかりうる。`pairs.log` が長く進まないか、`/usage` が長く増えないなど、すべての試行が同時に送り直しを続けている兆しに気づいたら、利用者に報告する（DR-115）。
@@ -410,7 +411,7 @@ Claude Code がエラーで終えたターンは、予備実験と同じく回�
 recs=$(bash scripts/accepted.sh ../runs/main)
 go run ./cmd/testability -token-file <トークンのファイル> -stop-on 2026-12-18 $recs   # F5（testability.jsonl）。組の番号の順に測り、期限の 3 日前に止める。最初に動かす。各流派の最後の段階だけで測るときは -stages（上の節）
 go run ./cmd/hostmon-report ../runs/main > ../runs/main/hostmon-report.tsv   # ホストのメモリの印（G45）。run_primary.R の hostmon=
-go run ./cmd/hostversions -count ../runs/main                              # attempt の後にオラクルのホストの版が違った受け入れた組の数（G136）。報告に書く
+go run ./cmd/hostversions -count ../docs/freeze.md ../runs/main          # attempt の後にオラクルのホストの版が違った受け入れた組の数（G136）と、版ごとの受け入れた組の数（DR-121）。報告に書く
 go run ./cmd/compliance -harness . ../runs/main                          # 遵守と遵守の内訳（compliance.json、compliance-secondary.json）
 go run ./cmd/observe ../runs/main                                        # 文脈の長さ、自動要約（注記があれば利用者に伝える。G86）、利用上限の後の再開の数（G127 への追記）、API の再試行の時間の分布（G115 への追記）ほか
 go run ./cmd/metrics -harness . $recs                                    # 設計の指標（design.tsv）

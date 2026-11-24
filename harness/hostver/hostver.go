@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Versions returns the version output of the host tools the oracles run on.
@@ -66,31 +67,88 @@ func Compare(path string, got map[string]string) (Comparison, error) {
 	return Comparison{Compared: true, Differ: differ(want, got)}, nil
 }
 
-// Frozen returns the versions of the freeze record at path, which has
-// exactly one line of them: the fixing before the pilot b writes it, and
-// the freeze checks it (G137).
-func Frozen(path string) (map[string]string, error) {
+// addedPrefix starts a line of versions added to the freeze record when
+// the host's versions changed during the main experiment and could not be
+// restored (DR-121): the time it was added (RFC 3339, UTC) and the versions.
+const addedPrefix = "host-versions-added: "
+
+// AddedLine returns the line of versions added at the time.
+func AddedLine(at time.Time, v map[string]string) string {
+	b, _ := json.Marshal(v) // a map of strings always marshals
+	return addedPrefix + at.UTC().Format(time.RFC3339) + " " + string(b)
+}
+
+// Version is one set of versions of the freeze record: the frozen line,
+// with a zero At, or a line added at At (DR-121).
+type Version struct {
+	At       time.Time
+	Versions map[string]string
+}
+
+// Record returns the versions of the freeze record at path in their order:
+// its one frozen line (G137), then the lines added to it, which must be in
+// the order of their times (DR-121).
+func Record(path string) ([]Version, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	var lines []string
+	var frozen []Version
+	var added []Version
 	for _, l := range strings.Split(string(b), "\n") {
 		if rest, ok := strings.CutPrefix(l, prefix); ok {
-			lines = append(lines, rest)
+			var v map[string]string
+			if err := json.Unmarshal([]byte(rest), &v); err != nil {
+				return nil, fmt.Errorf("%s: the line of the host versions: %w", path, err)
+			}
+			frozen = append(frozen, Version{Versions: v})
+			continue
+		}
+		if rest, ok := strings.CutPrefix(l, addedPrefix); ok {
+			v, err := parseAdded(rest)
+			if err != nil {
+				return nil, fmt.Errorf("%s: a line of added host versions: %w", path, err)
+			}
+			if len(added) > 0 && !v.At.After(added[len(added)-1].At) {
+				return nil, fmt.Errorf("%s: added host versions of %s after those of %s", path, v.At.Format(time.RFC3339), added[len(added)-1].At.Format(time.RFC3339))
+			}
+			added = append(added, v)
 		}
 	}
-	if len(lines) == 0 {
+	if len(frozen) == 0 {
 		return nil, fmt.Errorf("%s: no line starting with %q", path, prefix)
 	}
-	if len(lines) > 1 {
-		return nil, fmt.Errorf("%s: %d lines starting with %q, want one", path, len(lines), prefix)
+	if len(frozen) > 1 {
+		return nil, fmt.Errorf("%s: %d lines starting with %q, want one; add versions with %q (DR-121)", path, len(frozen), prefix, addedPrefix)
 	}
-	var want map[string]string
-	if err := json.Unmarshal([]byte(lines[0]), &want); err != nil {
-		return nil, fmt.Errorf("%s: the line of the host versions: %w", path, err)
+	return append(frozen, added...), nil
+}
+
+func parseAdded(rest string) (Version, error) {
+	at, js, ok := strings.Cut(rest, " ")
+	if !ok {
+		return Version{}, errors.New("no versions after the time")
 	}
-	return want, nil
+	t, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return Version{}, err
+	}
+	var v map[string]string
+	if err := json.Unmarshal([]byte(js), &v); err != nil {
+		return Version{}, err
+	}
+	return Version{At: t, Versions: v}, nil
+}
+
+// Frozen returns the versions the host must have: those added last to the
+// freeze record at path, or its frozen line when none was added (G137,
+// DR-121).
+func Frozen(path string) (map[string]string, error) {
+	r, err := Record(path)
+	if err != nil {
+		return nil, err
+	}
+	return r[len(r)-1].Versions, nil
 }
 
 // differ names the tools whose versions differ between want and got, sorted.
@@ -117,26 +175,44 @@ const ChangedLine = "host versions differ after the attempt: "
 
 var changedLine = regexp.MustCompile(`pair (\d+) attempt (\d+): ` + regexp.QuoteMeta(ChangedLine))
 
+var faultsLine = regexp.MustCompile(`^(\S+) pair (\d+) attempt (\d+): faults=`)
+
 // Changed counts, without the groups, the attempts after which the host's
-// versions differed from the freeze record, and how many of the accepted
-// pairs were accepted at such an attempt.
+// versions differed from the freeze record, how many of the accepted pairs
+// were accepted at such an attempt, and the accepted pairs by the versions
+// of the freeze record they ran on.
 type Changed struct {
 	// Accepted is the number of accepted pairs; Changed those of them whose
 	// accepted attempt had the host change.
 	Accepted, Changed int
 	// Attempts counts every attempt with the line, accepted or not.
 	Attempts int
+	// ByVersion counts the accepted pairs by the versions of the record in
+	// effect when their accepted attempt ended (DR-121), in the order of
+	// the record; nil without a record.
+	ByVersion []int
 }
 
-// CountChanged reads pairs.log and done.txt of a runs directory.
-func CountChanged(log, done io.Reader) (Changed, error) {
+// CountChanged reads pairs.log and done.txt of a runs directory, and the
+// versions of the freeze record (nil when there is none). Versions are
+// added only while pairs.sh is stopped, so an attempt ran on the versions
+// in effect when it ended, unless it has the line of a change.
+func CountChanged(log, done io.Reader, versions []Version) (Changed, error) {
 	changed := map[string]bool{}
+	ended := map[string]time.Time{}
 	var c Changed
 	sc := bufio.NewScanner(log)
 	for sc.Scan() {
 		if m := changedLine.FindStringSubmatch(sc.Text()); m != nil {
 			changed[m[1]+" attempt"+m[2]] = true
 			c.Attempts++
+		}
+		if m := faultsLine.FindStringSubmatch(sc.Text()); m != nil {
+			t, err := time.Parse(time.RFC3339, m[1])
+			if err != nil {
+				return Changed{}, fmt.Errorf("pairs.log: %w", err)
+			}
+			ended[m[2]+" attempt"+m[3]] = t
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -155,6 +231,28 @@ func CountChanged(log, done io.Reader) (Changed, error) {
 		if changed[f[0]+" "+f[2]] {
 			c.Changed++
 		}
+		if versions != nil {
+			if c.ByVersion == nil {
+				c.ByVersion = make([]int, len(versions))
+			}
+			end, ok := ended[f[0]+" "+f[2]]
+			if !ok {
+				return Changed{}, fmt.Errorf("pairs.log has no faults line of the accepted pair %s %s", f[0], f[2])
+			}
+			c.ByVersion[inEffect(versions, end)]++
+		}
 	}
 	return c, sc.Err()
+}
+
+// inEffect is the index of the versions in effect at the time: the last
+// added at or before it, or the frozen line.
+func inEffect(versions []Version, t time.Time) int {
+	i := 0
+	for j, v := range versions {
+		if j > 0 && !v.At.After(t) {
+			i = j
+		}
+	}
+	return i
 }

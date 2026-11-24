@@ -1,11 +1,13 @@
 package hostver_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/hostver"
 )
@@ -161,11 +163,11 @@ const doneTxt = "1 a attempt1\n2 b attempt2\n3 a attempt1\n5 c attempt2\n"
 
 func TestCountChanged_shouldCountTheAcceptedPairsWhoseAttemptHadTheHostChange(t *testing.T) {
 	// execute
-	got, err := hostver.CountChanged(strings.NewReader(pairsLog), strings.NewReader(doneTxt))
+	got, err := hostver.CountChanged(strings.NewReader(pairsLog), strings.NewReader(doneTxt), nil)
 
 	// assert: pairs 1 and 5 of the 4 accepted; 4 attempts with the line
 	want := hostver.Changed{Accepted: 4, Changed: 2, Attempts: 4}
-	if err != nil || got != want {
+	if err != nil || got.Accepted != want.Accepted || got.Changed != want.Changed || got.Attempts != want.Attempts || got.ByVersion != nil {
 		t.Errorf("want %+v, got %+v, %v", want, got, err)
 	}
 }
@@ -176,17 +178,163 @@ func TestCountChanged_shouldCountNothingWithoutTheLine(t *testing.T) {
 		"2026-12-01T00:00:01Z pair 1 attempt 1: faults=[none none ] health=ok\n"
 
 	// execute
-	got, err := hostver.CountChanged(strings.NewReader(log), strings.NewReader("1 a attempt1\n"))
+	got, err := hostver.CountChanged(strings.NewReader(log), strings.NewReader("1 a attempt1\n"), nil)
 
 	// assert
-	if want := (hostver.Changed{Accepted: 1}); err != nil || got != want {
-		t.Errorf("want %+v, got %+v, %v", want, got, err)
+	if err != nil || got.Accepted != 1 || got.Changed != 0 || got.Attempts != 0 {
+		t.Errorf("want one accepted pair and no change, got %+v, %v", got, err)
 	}
 }
 
 func TestCountChanged_shouldFailOnAMalformedDoneTxt(t *testing.T) {
 	// execute
-	_, err := hostver.CountChanged(strings.NewReader(pairsLog), strings.NewReader("1 a\n"))
+	_, err := hostver.CountChanged(strings.NewReader(pairsLog), strings.NewReader("1 a\n"), nil)
+
+	// assert
+	if err == nil {
+		t.Error("want an error")
+	}
+}
+
+// appendAdded appends a line of versions added on the day to the record.
+func appendAdded(t *testing.T, path string, at time.Time, v map[string]string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("\nAdded because Ruby could not be restored.\n\n```\n" + hostver.AddedLine(at, v) + "\n```\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var (
+	newer   = map[string]string{"java": frozen["java"], "node": frozen["node"], "ruby": "ruby 3.4.0"}
+	addedAt = time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+)
+
+func TestAddedLine_shouldBeOneLineWithTheTimeAndTheVersions(t *testing.T) {
+	// execute
+	line := hostver.AddedLine(addedAt, newer)
+
+	// assert
+	want := `host-versions-added: 2026-12-05T10:00:00Z {"java":"openjdk version \"21.0.2\"\nOpenJDK Runtime","node":"v22.11.0","ruby":"ruby 3.4.0"}`
+	if line != want {
+		t.Errorf("want %q, got %q", want, line)
+	}
+}
+
+func TestFrozen_shouldReturnTheVersionsAddedLast(t *testing.T) {
+	// setup: the frozen line, then two added lines (DR-121)
+	path := freeze(t, frozen)
+	appendAdded(t, path, addedAt, map[string]string{"node": "v23"})
+	appendAdded(t, path, addedAt.Add(time.Hour), newer)
+
+	// execute
+	got, err := hostver.Frozen(path)
+
+	// assert
+	if err != nil || !maps.Equal(got, newer) {
+		t.Errorf("want the last added versions, got %v, %v", got, err)
+	}
+}
+
+func TestRecord_shouldListTheFrozenAndTheAddedVersionsInOrder(t *testing.T) {
+	// setup
+	path := freeze(t, frozen)
+	appendAdded(t, path, addedAt, newer)
+
+	// execute
+	got, err := hostver.Record(path)
+
+	// assert
+	if err != nil || len(got) != 2 || !got[0].At.IsZero() || !maps.Equal(got[0].Versions, frozen) ||
+		!got[1].At.Equal(addedAt) || !maps.Equal(got[1].Versions, newer) {
+		t.Errorf("want the frozen and the added versions, got %+v, %v", got, err)
+	}
+}
+
+func TestCompare_shouldCompareWithTheVersionsAddedLast(t *testing.T) {
+	// setup
+	path := freeze(t, frozen)
+	appendAdded(t, path, addedAt, newer)
+
+	// execute
+	c, err := hostver.Compare(path, newer)
+
+	// assert
+	if err != nil || !c.Compared || len(c.Differ) != 0 {
+		t.Errorf("want the host to match the added versions, got %+v, %v", c, err)
+	}
+}
+
+func TestFrozen_shouldFailOnAMalformedAddedLine(t *testing.T) {
+	for _, line := range []string{"host-versions-added: yesterday {}", "host-versions-added: 2026-12-05T10:00:00Z {", "host-versions-added: 2026-12-05T10:00:00Z"} {
+		// setup
+		path := freeze(t, frozen)
+		f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+		_, _ = f.WriteString(line + "\n")
+		f.Close()
+
+		// execute
+		_, err := hostver.Frozen(path)
+
+		// assert
+		if err == nil {
+			t.Errorf("%q: want an error", line)
+		}
+	}
+}
+
+func TestFrozen_shouldFailOnAnAddedLineWithoutTheFrozenLine(t *testing.T) {
+	// setup
+	path := filepath.Join(t.TempDir(), "freeze.md")
+	if err := os.WriteFile(path, []byte(hostver.AddedLine(addedAt, newer)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	_, err := hostver.Frozen(path)
+
+	// assert
+	if err == nil {
+		t.Error("want an error")
+	}
+}
+
+func TestFrozen_shouldFailOnAddedLinesOutOfOrder(t *testing.T) {
+	// setup
+	path := freeze(t, frozen)
+	appendAdded(t, path, addedAt, newer)
+	appendAdded(t, path, addedAt.Add(-time.Hour), frozen)
+
+	// execute
+	_, err := hostver.Frozen(path)
+
+	// assert
+	if err == nil {
+		t.Error("want an error for an added line older than the one before it")
+	}
+}
+
+func TestCountChanged_shouldCountTheAcceptedPairsByTheVersionsInEffectAtTheEndOfTheirAttempt(t *testing.T) {
+	// setup: versions added on 2026-12-01 at 00:00:06, after pairs 1 to 3
+	// and before pairs 4 and 5 ended (pair 4 is missing)
+	versions := []hostver.Version{{Versions: frozen}, {At: time.Date(2026, 12, 1, 0, 0, 6, 0, time.UTC), Versions: newer}}
+
+	// execute
+	got, err := hostver.CountChanged(strings.NewReader(pairsLog), strings.NewReader(doneTxt), versions)
+
+	// assert: pairs 1, 2, 3 under the frozen versions, pair 5 under the added
+	if err != nil || !slices.Equal(got.ByVersion, []int{3, 1}) {
+		t.Errorf("want 3 and 1, got %+v, %v", got, err)
+	}
+}
+
+func TestCountChanged_shouldFailOnAnAcceptedPairWithoutItsFaultsLine(t *testing.T) {
+	// execute
+	_, err := hostver.CountChanged(strings.NewReader(""), strings.NewReader("1 a attempt1\n"), []hostver.Version{{Versions: frozen}})
 
 	// assert
 	if err == nil {
