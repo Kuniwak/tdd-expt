@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
+	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
 func TestLimits_shouldStopACalibrationTrialAt72Hours(t *testing.T) {
@@ -438,5 +440,136 @@ func TestPause_shouldEndAtTheEndOfTheWaitsAndTruncate(t *testing.T) {
 	// assert: it tells the minute it waited, not the 4 asked for
 	if !clock.t.Equal(waitEnd) || !r.truncated(4, cost.Cost{}, 0, 0) || waited != time.Minute {
 		t.Errorf("want to end at %v after a minute and truncate, got %v after %v and %v", waitEnd, clock.t, waited, r.truncated(4, cost.Cost{}, 0, 0))
+	}
+}
+
+func TestLimits_shouldTruncateAMainTrialAtTheEndOfATurnAfterTheEndOfTheWaits(t *testing.T) {
+	// setup: a turn that was not waiting ends after 2026-12-18 0:00, below
+	// every cap (DR-120)
+	clock := &fakeClock{t: waitEnd.Add(time.Minute)}
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd, now: clock.now}
+
+	// execute
+	got := r.truncated(4, cost.Cost{}, 0, 0)
+
+	// assert
+	if !got || !r.deadlineCut {
+		t.Errorf("want a truncation by the deadline, got %v, %v", got, r.deadlineCut)
+	}
+}
+
+func TestLimits_shouldNotTruncateAMainTrialBeforeTheEndOfTheWaits(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: waitEnd.Add(-time.Nanosecond)}
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd, now: clock.now}
+
+	// execute
+	got := r.truncated(4, cost.Cost{}, 0, 0)
+
+	// assert
+	if got || r.deadlineCut {
+		t.Errorf("want no truncation, got %v, %v", got, r.deadlineCut)
+	}
+}
+
+func TestLimits_shouldTruncateAMainTrialExactlyAtTheEndOfTheWaits(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: waitEnd}
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd, now: clock.now}
+
+	// assert
+	if !r.truncated(4, cost.Cost{}, 0, 0) {
+		t.Error("want a truncation at 0:00")
+	}
+}
+
+func TestLimits_shouldNotTruncateAPilotTrialByTheDeadline(t *testing.T) {
+	// setup: the pilot has no end of the waits
+	clock := &fakeClock{t: waitEnd.Add(time.Hour)}
+	r := &run{phase: "pilot", now: clock.now}
+
+	// assert
+	if r.truncated(4, cost.Cost{}, 0, 0) || r.deadlineCut {
+		t.Error("want no truncation of the pilot")
+	}
+}
+
+func TestLimits_shouldNameAWaitEndedByTheDeadlineAsTheDeadline(t *testing.T) {
+	// setup: a wait for the usage limit ended at 0:00 (G129)
+	clock := &fakeClock{t: waitEnd.Add(-time.Hour)}
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd, now: clock.now}
+	r.sleep(waitEnd.Add(5*time.Hour), clock.now, clock.wait)
+
+	// execute
+	got := r.truncated(4, cost.Cost{}, 0, 0)
+
+	// assert
+	if !got || !r.deadlineCut {
+		t.Errorf("want a truncation by the deadline, got %v, %v", got, r.deadlineCut)
+	}
+}
+
+func TestLimits_shouldNotNameATruncationAtTheCapsAsTheDeadline(t *testing.T) {
+	// setup: the stop file of pilot b, before the deadline
+	stop := filepath.Join(t.TempDir(), "stop")
+	if err := os.WriteFile(stop, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clock := &fakeClock{t: waitEnd.Add(time.Hour)}
+	r := &run{phase: "pilot-b", stopFile: stop, now: clock.now}
+
+	// assert
+	if !r.truncated(4, cost.Cost{}, 0, 0) || r.deadlineCut {
+		t.Errorf("want a truncation not by the deadline, got %v", r.deadlineCut)
+	}
+}
+
+func TestSummary_shouldTellATruncationByTheDeadline(t *testing.T) {
+	// setup
+	r := &run{deadlineCut: true}
+
+	// execute
+	got := r.summary(trial.Summary{Outcome: trial.TruncatedAt}, nil)
+
+	// assert
+	if got["deadline"] != true || got["error"] != "" {
+		t.Errorf("want deadline true and no error, got %v", got)
+	}
+}
+
+func TestSummary_shouldNotTellTheDeadlineOtherwise(t *testing.T) {
+	// execute
+	got := (&run{}).summary(trial.Summary{}, errors.New("broken"))
+
+	// assert
+	if got["deadline"] != false || got["error"] != "broken" {
+		t.Errorf("want deadline false and the error, got %v", got)
+	}
+}
+
+func TestEnded_shouldTellTheEndOfTheMainExperimentsTrials(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: waitEnd.Add(-time.Second)}
+	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd, now: clock.now}
+
+	// execute
+	before := r.ended()
+	clock.t = waitEnd
+	at := r.ended()
+
+	// assert
+	if before || !at || !r.deadlineCut {
+		t.Errorf("want false and then true by the deadline, got %v, %v, %v", before, at, r.deadlineCut)
+	}
+}
+
+func TestEnded_shouldNeverTellItInThePilot(t *testing.T) {
+	// setup
+	clock := &fakeClock{t: waitEnd.Add(time.Hour)}
+	r := &run{phase: "pilot", now: clock.now}
+
+	// assert
+	if r.ended() || r.deadlineCut {
+		t.Error("want the pilot's trials never ended")
 	}
 }

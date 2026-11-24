@@ -40,6 +40,9 @@ func Classify(dir string) (Class, string) {
 	var s struct {
 		Summary trial.Summary `json:"summary"`
 		Error   string        `json:"error"`
+		// Deadline tells a truncation by the end of the main experiment's
+		// trials on 2026-12-18 (DR-120, G129).
+		Deadline bool `json:"deadline"`
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
 		return HarnessSide, "malformed summary: " + err.Error()
@@ -51,9 +54,15 @@ func Classify(dir string) (Class, string) {
 		last := lastTurn(dir)
 		// A turn whose API retries used up the wait budget is stopped there
 		// and truncates the trial like a resend does (G117), but is named
-		// apart from it (G134).
+		// apart from it (G134), also after the deadline (G140).
 		if last.Turn.RetryCapped {
 			return AgentSide, "truncated at a turn whose API retries used up the wait budget"
+		}
+		// The deadline names the truncation however the trial was at it:
+		// waiting or at the end of a turn (DR-120, G140). A turn stopped at
+		// the token cap or the time limit never has it.
+		if s.Deadline {
+			return AgentSide, "truncated by the deadline of the main experiment's trials (2026-12-18)"
 		}
 		// A turn that kept ending with an error is sent again until a cap
 		// truncates the trial; the pair is not redone (DR-114).

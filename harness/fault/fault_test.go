@@ -175,3 +175,55 @@ func TestClassify_shouldNotNameTheTokenCapForATruncationAfterTheTurn(t *testing.
 		t.Errorf("want the agent side, truncated, got %v, %q", got, reason)
 	}
 }
+
+func TestClassify_shouldNameATruncationByTheDeadline(t *testing.T) {
+	cases := map[string]string{
+		// a turn that was not waiting ended after 2026-12-18 0:00 (DR-120)
+		"after a turn": `{"Stage":2,"Turn":{"Completed":true}}`,
+		// a wait for the usage limit ended at 0:00 (G129)
+		"after a wait": `{"Stage":2,"Turn":{"LimitedUntil":"2026-12-20T00:00:00Z"},"UsageWait":3600000000000}`,
+		// a pause before a resend ended at 0:00 (G129)
+		"after a pause": `{"Stage":2,"Turn":{"Error":"api_error: overloaded"},"ResendWait":60000000000}`,
+	}
+	for name, turn := range cases {
+		t.Run(name, func(t *testing.T) {
+			// setup
+			dir := t.TempDir()
+			summary := `{"summary":{"Outcome":1,"TruncatedAtError":true},"error":"","deadline":true}`
+			for name, body := range map[string]string{"summary.json": summary, "turns.jsonl": turn + "\n"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// execute
+			got, reason := fault.Classify(dir)
+
+			// assert
+			if got != fault.AgentSide || reason != "truncated by the deadline of the main experiment's trials (2026-12-18)" {
+				t.Errorf("want the agent side, by the deadline, got %v, %q", got, reason)
+			}
+		})
+	}
+}
+
+func TestClassify_shouldNameATurnsOwnStopBeforeTheDeadline(t *testing.T) {
+	// setup: the last turn's retries used up the wait budget and it ended
+	// after 0:00; it truncates the trial without the deadline too (G140)
+	dir := t.TempDir()
+	summary := `{"summary":{"Outcome":1,"TruncatedAtError":true},"error":"","deadline":true}`
+	turns := `{"Stage":2,"Turn":{"Stopped":true,"RetryCapped":true}}` + "\n"
+	for name, body := range map[string]string{"summary.json": summary, "turns.jsonl": turns} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// execute
+	_, reason := fault.Classify(dir)
+
+	// assert
+	if reason != "truncated at a turn whose API retries used up the wait budget" {
+		t.Errorf("want the retries named, got %q", reason)
+	}
+}

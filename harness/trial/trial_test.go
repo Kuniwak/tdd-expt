@@ -658,6 +658,47 @@ func TestRun_shouldCountThePausesBeforeResendsTowardTheRunTimeButNotTheStage(t *
 	}
 }
 
+func TestRun_shouldSendNoTurnOnceTheTrialsHaveEnded(t *testing.T) {
+	// setup: the trials end (2026-12-18 0:00 in the main experiment) while
+	// the first turn is scored; it passes stage 1 (DR-120)
+	f := &fake{}
+	cfg := f.config(never)
+	ended := false
+	score := cfg.Score
+	cfg.Score = func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
+		ended = true
+		return score(k, scope, n)
+	}
+	cfg.Ended = func() bool { return ended }
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: truncated at stage 2 without its turn
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Outcome != trial.TruncatedAt || sum.Stage != 2 || len(f.messages) != 1 || sum.TruncatedAtError {
+		t.Errorf("want truncation at stage 2 after one turn, got %+v after %d messages", sum, len(f.messages))
+	}
+}
+
+func TestRun_shouldSendTheFirstTurnUnlessTheTrialsHaveEnded(t *testing.T) {
+	// setup
+	f := &fake{}
+	cfg := f.config(never)
+	cfg.LastStage = 1
+	cfg.Ended = func() bool { return false }
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert
+	if err != nil || sum.Outcome != trial.Completed || len(f.messages) != 1 {
+		t.Errorf("want a completed trial, got %+v, %v", sum, err)
+	}
+}
+
 func TestRun_shouldCountTheTimeThePauseWaitedWhenItEndsEarly(t *testing.T) {
 	// setup: two turns end with an error, then one completes; each pause
 	// ends after 10 seconds (at the end of the main experiment's waits,

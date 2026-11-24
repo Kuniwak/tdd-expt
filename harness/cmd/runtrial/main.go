@@ -78,7 +78,7 @@ func main() {
 	r.agentEnv = agentEnv
 	r.samples = sample.Store{Dir: *samples, Plan: r.plan}
 	sum, err := r.execute()
-	if werr := r.writeJSON("summary.json", map[string]any{"summary": sum, "error": errString(err)}); werr != nil && err == nil {
+	if werr := r.writeJSON("summary.json", r.summary(sum, err)); werr != nil && err == nil {
 		err = werr
 	}
 	if err != nil {
@@ -161,8 +161,14 @@ type run struct {
 	// experiment end: a wait for the usage limit or a pause before a resend
 	// that is under way then, or begins later, ends there, and the trial is
 	// truncated at its stage (G129). waitCut is set once a wait has ended so.
-	waitEnd time.Time
-	waitCut bool
+	// A trial that is not waiting then is truncated at its stage at the end
+	// of its turn (DR-120). deadlineCut is set once the trial is truncated
+	// so, which the reason names (G140).
+	waitEnd     time.Time
+	waitCut     bool
+	deadlineCut bool
+	// now tells the time when the turns end; time.Now when nil.
+	now func() time.Time
 	// runLimitOverride, when positive, is the run-time limit of a shakedown
 	// trial in place of the pilot's, so that the accelerated fault injection
 	// stops a turn at its time limit (G125).
@@ -454,6 +460,7 @@ func (r *run) execute() (trial.Summary, error) {
 		Truncated: func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
 			return r.truncated(k, spent, run, sendBacks)
 		},
+		Ended:        r.ended,
 		TimeLeft:     r.timeLeft,
 		TokLeft:      r.tokLeft,
 		WaitBudget:   r.waitBudget(),
@@ -907,15 +914,46 @@ func (r *run) remember(k int, result protocol.Result) {
 // includes the turns that ended with an error and the pauses before
 // resending them; in the main experiment, spent has neither, which count
 // toward the wait budget instead (trial.Truncated; DR-114, addendum;
-// DR-115; DR-116, decision 1).
+// DR-115; DR-116, decision 1). In the main experiment, it truncates every
+// trial from the end of the waits on: after a wait ended there (G129), and
+// at the end of a turn that was not waiting (DR-120).
 func (r *run) truncated(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
-	if r.exhausted || r.stopped() || r.waitCut {
+	if r.exhausted || r.stopped() {
+		return true
+	}
+	if r.waitCut || r.ended() {
+		r.deadlineCut = true
 		return true
 	}
 	if r.caps != nil {
 		return r.caps.Reached(k, spent)
 	}
 	return run >= r.runLimit() || sendBacks >= r.sendBackLimit()
+}
+
+// ended tells whether the main experiment's trials have ended, at the end
+// of the waits (DR-120), and notes that they were truncated so.
+func (r *run) ended() bool {
+	if r.waitEnd.IsZero() || r.clock().Before(r.waitEnd) {
+		return false
+	}
+	r.deadlineCut = true
+	return true
+}
+
+// clock returns the time now.
+func (r *run) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
+}
+
+// summary is the contents of summary.json: the trial's summary, the
+// harness's error, and whether the trial was truncated by the end of the
+// main experiment's trials on 2026-12-18 (DR-120, G140).
+func (r *run) summary(sum trial.Summary, err error) map[string]any {
+	return map[string]any{"summary": sum, "error": errString(err), "deadline": r.deadlineCut}
 }
 
 // timeLeft is how long the next turn may run: until the stage's time cap in

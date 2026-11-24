@@ -104,6 +104,10 @@ type Config struct {
 	Scope func(k int) protocol.Scope
 	// Log receives one entry per turn.
 	Log func(Entry) error
+	// Ended, when set, tells that the trials have ended: the main
+	// experiment's trials on 2026-12-18 0:00. No turn is sent then, and the
+	// trial is truncated at the stage it is at (DR-120, G139).
+	Ended func() bool
 	// Next, when set, gives the step after a scored turn at stage k in place
 	// of the plan's next stage (protocol.NextIn): the merged stages of the
 	// pilot b (docs/pilot-b-plan.md 8.4) go two stages on.
@@ -216,6 +220,10 @@ func (c Config) Run() (Summary, error) {
 	budgetUsed := func() bool { return c.WaitBudget > 0 && waited() >= c.WaitBudget }
 	failures := 0
 	for {
+		if c.Ended != nil && c.Ended() {
+			sum.Outcome, sum.Stage = TruncatedAt, k
+			return sum, nil
+		}
 		spent, ran := used()
 		turn, err := c.Turn(sid, msg, c.TimeLeft(k, spent, ran), c.TokLeft(k, spent), c.retryLeft(waited()))
 		if err != nil {
