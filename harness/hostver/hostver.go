@@ -42,15 +42,17 @@ func Line(v map[string]string) string {
 
 // Comparison is the host's versions against the freeze record.
 type Comparison struct {
-	// Compared is false before the freeze, without a record (G137).
+	// Compared is false without a record, before the fixing before the
+	// pilot b writes it (G137).
 	Compared bool
 	// Differ names the tools whose versions differ, sorted.
 	Differ []string
 }
 
 // Compare compares the versions got with the line of the freeze record at
-// path. Without the record, before the freeze, it compares nothing (G137);
-// a record without a readable line is an error.
+// path. Without the record, before the fixing before the pilot b, it
+// compares nothing (G137); a record without exactly one readable line is an
+// error.
 func Compare(path string, got map[string]string) (Comparison, error) {
 	want, err := Frozen(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -62,22 +64,31 @@ func Compare(path string, got map[string]string) (Comparison, error) {
 	return Comparison{Compared: true, Differ: differ(want, got)}, nil
 }
 
-// Frozen returns the versions of the freeze record at path.
+// Frozen returns the versions of the freeze record at path, which has
+// exactly one line of them: the fixing before the pilot b writes it, and
+// the freeze checks it (G137).
 func Frozen(path string) (map[string]string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
+	var lines []string
 	for _, l := range strings.Split(string(b), "\n") {
 		if rest, ok := strings.CutPrefix(l, prefix); ok {
-			var want map[string]string
-			if err := json.Unmarshal([]byte(rest), &want); err != nil {
-				return nil, fmt.Errorf("%s: the line of the host versions: %w", path, err)
-			}
-			return want, nil
+			lines = append(lines, rest)
 		}
 	}
-	return nil, fmt.Errorf("%s: no line starting with %q", path, prefix)
+	if len(lines) == 0 {
+		return nil, fmt.Errorf("%s: no line starting with %q", path, prefix)
+	}
+	if len(lines) > 1 {
+		return nil, fmt.Errorf("%s: %d lines starting with %q, want one", path, len(lines), prefix)
+	}
+	var want map[string]string
+	if err := json.Unmarshal([]byte(lines[0]), &want); err != nil {
+		return nil, fmt.Errorf("%s: the line of the host versions: %w", path, err)
+	}
+	return want, nil
 }
 
 // differ names the tools whose versions differ between want and got, sorted.

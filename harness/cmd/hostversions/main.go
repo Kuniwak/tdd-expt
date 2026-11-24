@@ -7,8 +7,9 @@
 //	hostversions -count <freeze.md> <record dir>...
 //	                                      the records that differ, no groups
 //
-// -check compares nothing before the freeze, when freeze.md does not exist,
-// and says so (G137). It exits 2 on any other error.
+// -check compares nothing when freeze.md does not exist, before the fixing
+// before the pilot b writes the line, and says so (G137). It exits 2 on any
+// other error, also when freeze.md has more than one line of the versions.
 package main
 
 import (
@@ -47,7 +48,7 @@ func check(w io.Writer, freeze string, got map[string]string) int {
 		return 2
 	}
 	if !c.Compared {
-		fmt.Fprintf(w, "host versions not compared: no %s before the freeze (G137)\n", freeze)
+		fmt.Fprintf(w, "host versions not compared: no %s before the fixing before the pilot b (G137)\n", freeze)
 		return 0
 	}
 	if len(c.Differ) > 0 {

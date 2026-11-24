@@ -87,6 +87,25 @@ func TestRun_shouldFailTheCheckOnARecordWithoutTheLine(t *testing.T) {
 	}
 }
 
+func TestRun_shouldFailTheCheckOnARecordWithTwoLines(t *testing.T) {
+	// setup: the fixing before the pilot b wrote the line; the freeze must
+	// not write another (G137)
+	path := filepath.Join(t.TempDir(), "freeze.md")
+	line := hostver.Line(host)
+	if err := os.WriteFile(path, []byte("```\n"+line+"\n```\n```\n"+line+"\n```\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	var out bytes.Buffer
+	code := run(&out, []string{"-check", path}, versions)
+
+	// assert
+	if code != 2 || !strings.Contains(out.String(), "2 lines") {
+		t.Errorf("want 2 naming the two lines, got %d, %q", code, out.String())
+	}
+}
+
 func TestRun_shouldCountTheRecordsThatDiffer(t *testing.T) {
 	// setup
 	runs := t.TempDir()

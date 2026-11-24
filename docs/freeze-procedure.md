@@ -24,7 +24,7 @@ A1〜A20 と G1〜G79 の判定の結果は DR-107、DR-108、DR-110 にあり�
    4. 自動要約の出来事の形の確認（手順 7 の後半）：短いセッションで自動要約を起こし、stream-json の `subtype` を確かめて、`cmd/observe` のテストのフィクスチャ（`cmd/observe/testdata/compact-auto.jsonl`）にする（runbook の「自動要約の出来事の形の確認」。G86）。形が違えば、凍結の前に数え方を直す。
    5. 段階を削った列を、本物のエージェントで 1 試行だけ動かすこと（`-phase pilot-b`、段階 32→42→43。手順 8 と runbook の「段階を削った列の実物の試行」。G82）。
    6. 本実験の経路（`-phase main`、`caps.json` の上限、ターンの途中のトークンの上限、待ちの予算、`pairs.sh main`）を、本物のエージェントで 1 組だけ通すこと（手順 8 の後半と runbook の「本実験の経路の実物の組」）。`cmd/caps -synthetic` の合成の上限（段階 2 の最初のターンの途中でトークンの上限に当たる。G114）、全段階の `stage-plan.txt`、組 5001 の段階 1〜2 の標本を `runs/main-check/` に置き、`pairs.sh main 5001 5001` を動かす。標準出力は捨て、終了コード、`pairs.log` の 1 行（`faults=[agent agent ] health=ok`）、`cmd/classify` を並べ替えて `uniq -c` でまとめた行（`2 agent truncated at a turn stopped at the token cap`）だけを見る。
-   7. 予備実験 b の前の固定（4 章の「予備実験 b の前の固定」）：計画とハーネスの sha256 を `docs/freeze.md` に記録し、そのコミットに `pre-pilot-b` のタグを付ける。計画付録 A の「予備実験を始める前」の記録は、予備実験 b の前のこの記録である。
+   7. 予備実験 b の前の固定（4 章の「予備実験 b の前の固定」）：計画とハーネスの sha256 と、オラクルのホストの版の行を `docs/freeze.md` に記録し、そのコミットに `pre-pilot-b` のタグを付ける。計画付録 A の「予備実験を始める前」の記録は、予備実験 b の前のこの記録である。
    8. 予備実験 b と、その判定（手順 9、`pilot-b-plan.md` 8 節）。差が見えなくても、題材は変えずに進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
 
 あわせて、次の見込みを承知のうえで進めるかを確かめる。
@@ -148,6 +148,7 @@ A1〜A20 と G1〜G79 の判定の結果は DR-107、DR-108、DR-110 にあり�
   - b の対象のコミットのハッシュ。
   - 計画（`docs/formal-plan.md` と `docs/pilot-b-plan.md`）の sha256（`shasum -a 256 docs/formal-plan.md docs/pilot-b-plan.md`）。
   - ハーネスと解析のコードの sha256（`git ls-tree -r <b の対象のコミット> harness analysis | shasum -a 256`。各ファイルの blob のハッシュとパスの一覧の sha256 で、作業ツリーの状態によらない）。
+  - オラクルが使うホストの Node、JDK、Ruby の版。`cd harness && go run ./cmd/hostversions` が出す `host-versions: ` で始まる 1 行を、そのまま 1 行で書く（コードブロックの中でよい）。この行は `freeze.md` に 1 行だけ置き、凍結のときも書き足さない（2 行あると `cmd/hostversions` はエラーで止まる）。この記録の後は、ホストの版を変えず（G41）、`pairs.sh` が組の各 attempt の前にこの行とホストの版を比べる（G136、G137）。
 - `pre-pilot-b` のタグから凍結の対象のコミットまでの `harness/`、`analysis/`、`docs/formal-plan.md`、`docs/pilot-b-plan.md` の差分は、ハーネスの故障の修正に限る。修正のたびに、そのコミットと理由を `freeze.md` に追記する。凍結のときに `git diff --stat pre-pilot-b <凍結の対象のコミット> -- harness analysis docs/formal-plan.md docs/pilot-b-plan.md` を `freeze.md` に書き、追記したコミットのほかに差分がないことを確かめる（G121）。
 - b の判定は題材と手順を変えない（DR-115 の決定 3）。b の結果を理由にした計画やハーネスの変更は、ハーネスの故障の修正に当たらないので、しない。
 
@@ -160,7 +161,7 @@ A1〜A20 と G1〜G79 の判定の結果は DR-107、DR-108、DR-110 にあり�
 - 前もって作った標本の一覧の sha256（`find runs/samples -type f | sort | xargs shasum -a 256 | shasum -a 256`）。
 - エージェントと解析のイメージの ID（`docker image inspect --format '{{.Id}}' tdd-expt-agent:latest tdd-expt-analysis:latest`）。凍結の後はイメージを作り直さない（`build.sh` は `apt-get update` を使うので、作り直すと中身が変わりうる）。
 - Docker の仮想マシンのメモリ（`docker info --format '{{.MemTotal}}'`、G44）。
-- オラクルが使うホストの Node、JDK、Ruby の版。`cd harness && go run ./cmd/hostversions` が出す `host-versions: ` で始まる 1 行を、そのまま 1 行で書く（コードブロックの中でよい）。`pairs.sh` は組の各 attempt の前にこの行とホストの版を比べ、違えば止まる（G136）。凍結の後は更新しない（G41）。
+- オラクルが使うホストの Node、JDK、Ruby の版は、予備実験 b の前の固定で書いた `host-versions: ` の行のまま、書き足さない。凍結のときのホストの版がその行と同じことを、`cd harness && go run ./cmd/hostversions -check ../docs/freeze.md; echo $?` が `0` だけを出すことで確かめる（G137）。違えば凍結に進まず、ホストの版をその行に戻す。`pairs.sh` は組の各 attempt の前にこの行とホストの版を比べ、違えば止まる（G136）。凍結の後も更新しない（G41）。
 
 凍結の対象のコミットの `scripts/` と `cmd/runtrial` に `-group` の引数が残っていないこと（`grep -rn -- '-group ' harness/scripts harness/cmd/runtrial/main.go` が何も出さないこと）を確かめる（DR-109 の決定 2）。
 

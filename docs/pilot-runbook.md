@@ -14,14 +14,14 @@
    `mv ../runs/samples ../runs/samples-2026-11-22.2`
    `go run ./cmd/pregen -dir ../runs/samples -first-pair 1 -last-pair 14 -last-stage 5 -scorings 10 -phase pilot`
 6. 故障注入テストを動かす（`freeze-procedure.md` 3 章）：`bash scripts/fault-inject.sh ../runs/faults-6 <トークンのファイル> | tee ../runs/faults-6.txt`。すべてのシナリオが PASS であることを確かめる。故障注入テストと次の試運転を予備実験 b より先に置くのは、ハーネスの故障で b の試行を無駄にしないためである。
-7. 連続 10 試行の試運転を動かす：`caffeinate -dims scripts/pairs.sh shakedown 1 5 ../runs/shakedown/batch12 <トークンのファイル>`。5 組のどの attempt にもハーネス側の故障がなく、健全性チェックに合格すること（`pairs.log` が、組 1〜5 の `attempt 1` の 5 行と、その前の `host versions not compared` の 5 行（凍結の前なので比べない。G137）だけで、どの行の `faults=[...]` にも `harness` がなく `health=ok` であり、`done.txt` が 5 行で `missing.txt` が空であること）、各 attempt の `groups.tsv` のモードが 600 であること（`stat -f %Lp ../runs/shakedown/batch12/pair*/attempt*/groups.tsv | sort -u` が 600 だけを出す。中身は開かない）を確かめる。その記録で、試行の後のツール（「受け入れた組が 5 組（と 10 組）になった後の判定」と「すべての試行の後の計測」の節のコマンドの `../runs/pilot` を `../runs/shakedown/batch12` に替えたもの。`cmd/testability` は 1 試行の段階 3 だけ）が最後まで動くことを確かめる（`cmd/testability` は、標準エラーに `failed with an error` の行が出ないことも確かめる。G118）。出力の値は見ない。
+7. 連続 10 試行の試運転を動かす：`caffeinate -dims scripts/pairs.sh shakedown 1 5 ../runs/shakedown/batch12 <トークンのファイル>`。5 組のどの attempt にもハーネス側の故障がなく、健全性チェックに合格すること（`pairs.log` が、組 1〜5 の `attempt 1` の 5 行と、その前の `host versions not compared` の 5 行（予備実験 b の前の固定より前なので比べない。G137）だけで、どの行の `faults=[...]` にも `harness` がなく `health=ok` であり、`done.txt` が 5 行で `missing.txt` が空であること）、各 attempt の `groups.tsv` のモードが 600 であること（`stat -f %Lp ../runs/shakedown/batch12/pair*/attempt*/groups.tsv | sort -u` が 600 だけを出す。中身は開かない）を確かめる。その記録で、試行の後のツール（「受け入れた組が 5 組（と 10 組）になった後の判定」と「すべての試行の後の計測」の節のコマンドの `../runs/pilot` を `../runs/shakedown/batch12` に替えたもの。`cmd/testability` は 1 試行の段階 3 だけ）が最後まで動くことを確かめる（`cmd/testability` は、標準エラーに `failed with an error` の行が出ないことも確かめる。G118）。出力の値は見ない。
    やり直しの後に受け入れた組は、合格に数えない（G98）。1 つの attempt でもハーネス側の故障か健全性チェックの失敗があれば、「ハーネスの故障を盲検のまま調べる」の節の形で理由を調べ、ハーネスの欠陥なら TDD で直し、新しいディレクトリ（`batch13` など）で試運転を初めからやり直す。
    試行の後のツールは、群ごとの値を見ない形で動かす。`cmd/delta` は群ごとの φ と Δ を出すので、`go run ./cmd/delta ../runs/shakedown/batch12 > /dev/null; echo "delta: $?"` のように標準出力を捨て、終了コードだけを見る。`cmd/delta` が書く `batch12/gate.json` も開かない。ほかの道具の標準出力も、`mkdir -p ../runs/shakedown/batch12-out` の後に `go run ./cmd/observe ../runs/shakedown/batch12 > ../runs/shakedown/batch12-out/observe.txt; echo "observe: $?"` のように道具ごとのファイルに送り、そのファイルは開かず、終了コードだけを見る（`cmd/dataset` は判定の節のとおり `../runs/shakedown/batch12/cost.tsv` に送り、開かない）。両群をまとめた出力の道具も同じ形にそろえるのは、どの道具が群ごとの値を出しうるかを一つずつ確かめなくて済むためである（G99）。標準エラーは、群のラベルのない進み具合とエラーだけなので見てよい。下の「試運転の記録での読んだ割合と TypeScript の印」の節で見てよいとした出力（`read-ranges.jq` の 2 つの数、`run_reading.R` の `rows:` の行、所要時間）は、その節のとおりに見る。
    あわせて、読んだ割合の道具と TypeScript の印の道具を、この記録で確かめる（G85、G86）。下の「試運転の記録での読んだ割合と TypeScript の印」の節の手順で行う。
    試運転の後に、自動要約の出来事の形を確かめ、テストのフィクスチャにする（G86）。下の「自動要約の出来事の形の確認」の節の手順で行う。
 8. 段階を削った列を、本物のエージェントで 1 試行だけ動かす（DR-109 の決定 1、G79、G82）。試運転は段階 3 までで段階 42 に届かず、削った後のモードと削除の段階は、偽の被験者の結合テストでしか通していないためである。下の「段階を削った列の実物の試行」の節の手順で行う。
    あわせて、本実験の経路（`-phase main`、`caps.json` の上限、ターンの途中のトークンの上限、待ちの予算、`pairs.sh main`）を、本物のエージェントで 1 組だけ通す。この経路も偽の被験者でしか通していないためである。段階 2 の最初のターンの途中でトークンの上限に当たる合成の `caps.json` を使い、段階 1 と段階 2 の最初のターンだけを動かす。下の「本実験の経路の実物の組」の節の手順で行う。
-9. 予備実験 b の前に、計画とハーネスの sha256 を `docs/freeze.md` に記録し、そのコミットに `pre-pilot-b` のタグを付ける（`freeze-procedure.md` 4 章の「予備実験 b の前の固定」）。そのタグから凍結までのハーネス、解析、計画の差分は、ハーネスの故障の修正に限り、そのコミットと理由を `freeze.md` に書く（G121）。
+9. 予備実験 b の前に、計画とハーネスの sha256 と、オラクルのホストの版の行（`go run ./cmd/hostversions` の出力）を `docs/freeze.md` に記録し、そのコミットに `pre-pilot-b` のタグを付ける（`freeze-procedure.md` 4 章の「予備実験 b の前の固定」）。この記録の後は、`pairs.sh` がホストの版をこの行と比べる（G136、G137）。そのタグから凍結までのハーネス、解析、計画の差分は、ハーネスの故障の修正に限り、そのコミットと理由を `freeze.md` に書く（G121）。
    そのうえで、予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする（DR-108 の追記の 1、G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなくても、題材は変えず、今の題材のまま予備実験 a に進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
    段階 42 の上限の 3 倍の安全網（計画 1.11 の手順 5）は、本実験に残す（DR-108 の追記の 2）。`cmd/caps` は 3 倍を掛けた上限を出す。
 10. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。
@@ -111,7 +111,7 @@ for r in $(bash scripts/records.sh ../runs/main-check/pair5001/attempt1); do go 
 
 この組は両群の記録なので、予備実験と同じ盲検の規則に従う（`runs/main-check/pair5001/` の下は開かない。最上位で開いてよいファイルは盲検の規則の一覧にある）。`pairs.sh` の標準出力は捨て、終了コードと、群のラベルのない次のものだけを見る。
 - `pairs: 0` が出ること。
-- `pairs.log` が、`pair 5001: host versions not compared` で始まる 1 行（凍結の前なので `freeze.md` がない。G137）と `pair 5001 attempt 1: faults=[agent agent ] health=ok` の 1 行だけで、`done.txt` が 1 行、`missing.txt` が空であること。
+- `pairs.log` が、`pair 5001: host versions not compared` で始まる 1 行（予備実験 b の前の固定より前なので `freeze.md` がない。G137）と `pair 5001 attempt 1: faults=[agent agent ] health=ok` の 1 行だけで、`done.txt` が 1 行、`missing.txt` が空であること。
 - `cmd/classify` の行が `2 agent truncated at a turn stopped at the token cap` の 1 行だけであること（両試行がターンの途中でトークンの上限に当たって打ち切られ、どちらの行がどちらの群かは並べ替えと `uniq -c` で分からない。G123）。
 
 `attempt 2` の行があるか、`harness` か `health=fail` が出たら、ハーネスの欠陥として、「ハーネスの故障を盲検のまま調べる」の節の形で理由を調べ、TDD で直してから新しいディレクトリ（`runs/main-check2` など）でやり直す。`agent truncated`（ターンの後の判定での打ち切り）や `agent truncated while resending a turn that ended with an error`（送り直しの途中か、ターンを止めずに待ちの予算が尽きた打ち切り）、`agent truncated at a turn whose API retries used up the wait budget`（ターンの中の API の再試行で待ちの予算が尽きた打ち切り。G117、G134）の行、`none` の行（打ち切られずに終わった）が出たら、ターンの途中のトークンの上限が働かなかったおそれがあるので、利用者に伝える。
@@ -227,7 +227,7 @@ go run ./cmd/observe ../runs/pilot                   # 計画 3.3 の観測（�
 
 `cmd/observe` の `usage limits without a reset time (G127)` の行は、解除の時刻の分からない利用上限で止まったターンの数と、利用上限の後に「続けてください。」で再開したターンの数（合計と試行ごとの最大）を、両群をまとめて出す。解除の時刻が分からないと、1 時間ごとに「続けてください。」が会話に積もりうる（G127 への追記）。予備実験と本実験の後に、この 3 つの数を記録する。群ごとには出さない。
 
-オラクルのホストの版は、`pairs.sh` が組の各 attempt を始める前に凍結の記録（`docs/freeze.md`）と比べ、違えばハーネス側の故障として、その attempt を始めずに止まる（`pairs.log` に `not started: host versions differ` と違う道具の名前が出る）。ホストの版を凍結の記録に戻してから `pairs.sh` を同じ引数で動かし直す。凍結の前は `freeze.md` がないので比べず、`pairs.log` にそのことを書く（G41、G136、G137）。
+オラクルのホストの版は、`pairs.sh` が組の各 attempt を始める前に凍結の記録（`docs/freeze.md`）と比べ、違えばハーネス側の故障として、その attempt を始めずに止まる（`pairs.log` に `not started: host versions differ` と違う道具の名前が出る）。ホストの版を凍結の記録に戻してから `pairs.sh` を同じ引数で動かし直す。予備実験 b の前の固定（`pre-pilot-b`）より前は `freeze.md` がないので比べず、`pairs.log` にそのことを書く（G41、G136、G137）。
 試行が動いた後に違いが分かった組（attempt の途中でホストの版が変わった組）は、ITT として解析に残し、数を報告する。数は群のラベルなしで数える（G41）：`bash scripts/accepted.sh ../runs/pilot | xargs go run ./cmd/hostversions -count ../docs/freeze.md`。受け入れた組の記録の `host-versions.json` を凍結の記録と比べ、違う記録の数、読めない記録の数、それらを含む組の数を出す。1 以上なら利用者に伝える。
 
 `cmd/delta` は、本実験に進むか進まないかの最終の判定が出たとき、その日付と判定を `../runs/pilot/gate.json` に書く（10 組に広げる判定は書かない）。すでにあれば書き換えず、最初の日付を残す。本実験の開始日は、この日付の翌日に決まる（DR-110 の追記「2 回目の独立した監査の後の決定」の 1。下の「本実験の組の数」）。`gate.json` は手で書き換えたり消したりしない。

@@ -96,6 +96,23 @@ func TestCompare_shouldFailOnAFreezeRecordWithoutTheVersions(t *testing.T) {
 	}
 }
 
+func TestFrozen_shouldFailOnARecordWithTwoLinesOfTheVersions(t *testing.T) {
+	// setup: the line of pre-pilot-b and a second one written at the freeze
+	path := filepath.Join(t.TempDir(), "freeze.md")
+	body := "```\n" + hostver.Line(frozen) + "\n```\n\n```\n" + hostver.Line(frozen) + "\n```\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// execute
+	_, err := hostver.Frozen(path)
+
+	// assert
+	if err == nil {
+		t.Error("want an error for two lines of the versions")
+	}
+}
+
 func TestCompare_shouldFailOnAMalformedLine(t *testing.T) {
 	// setup
 	path := filepath.Join(t.TempDir(), "freeze.md")

@@ -25,8 +25,8 @@
 # Before each attempt, cmd/hostversions compares the versions of the host's
 # Node, JDK and Ruby, on which the oracles run, with the freeze record
 # docs/freeze.md; when they differ, the script stops as on a harness-side
-# fault without starting the attempt (G41, G136). Before the freeze there
-# is no record and nothing is compared (G137).
+# fault without starting the attempt (G41, G136). Before the fixing before
+# the pilot b writes the record, nothing is compared (G137).
 # PAIRS_BIN, a directory with runtrial, classify, health and hostversions,
 # PAIRS_TODAY, the day (YYYY-MM-DD) in place of today's, and PAIRS_FREEZE,
 # the freeze record in place of ../docs/freeze.md, exist for the tests.
