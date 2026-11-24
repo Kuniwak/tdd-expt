@@ -52,7 +52,7 @@ mkdir -p "$runs/hostmon"
 # The host monitor (assumptions-goal2.md G45) runs while the trials run.
 HOSTMON_PARENT=$$ bash scripts/hostmon.sh "$runs/hostmon" > /dev/null 2>> "$runs/hostmon/hostmon.err" &
 hostmon=$!
-trap 'kill "$hostmon" 2> /dev/null' EXIT
+trap 'kill "$hostmon" 2> /dev/null; wait "$hostmon" 2> /dev/null' EXIT
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$runs/pilot-b.log"; }
 touch "$runs/done.txt" "$runs/missing.txt"
 if [ ! -s "$runs/order.txt" ]; then

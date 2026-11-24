@@ -71,7 +71,7 @@ mkdir -p "$runs/hostmon"
 HOSTMON_PARENT=$$ bash scripts/hostmon.sh "$runs/hostmon" > /dev/null 2>> "$runs/hostmon/hostmon.err" &
 hostmon=$!
 watcher=
-trap 'kill "$hostmon" $watcher 2> /dev/null' EXIT
+trap 'kill "$hostmon" $watcher 2> /dev/null; wait "$hostmon" 2> /dev/null' EXIT
 
 # watch writes the stop file once the trials have used the seven-day window.
 watch() {

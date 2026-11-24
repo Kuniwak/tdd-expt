@@ -54,7 +54,9 @@ mkdir -p "$runs"
 mkdir -p "$runs/hostmon"
 HOSTMON_PARENT=$$ bash scripts/hostmon.sh "$runs/hostmon" > /dev/null 2>> "$runs/hostmon/hostmon.err" &
 hostmon=$!
-trap 'kill "$hostmon" 2> /dev/null' EXIT
+# The script waits for the monitor to end, so that nothing writes to the runs
+# directory after it.
+trap 'kill "$hostmon" 2> /dev/null; wait "$hostmon" 2> /dev/null' EXIT
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$runs/pairs.log"; }
 # record_name prints a random record name: 12 hexadecimal digits.
 record_name() { od -An -N6 -tx1 /dev/urandom | tr -d ' \n'; }
