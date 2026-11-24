@@ -98,5 +98,31 @@ check(!is.null(rp3) && identical(unique(rp3$interval), "model") && isTRUE(all.eq
         isTRUE(all.equal(rp3$hi - rp3$estimate, z * rp3$se_effect)),
       "run_primary.R interval=model writes model intervals with the same p values")
 
+# ---- interval= from run_timing.R's decision in timing.txt (2.3, G130, G138) ----
+tdir <- tempfile(); dir.create(tdir)
+timing_file <- function(name, last) {
+  path <- file.path(tdir, name)
+  writeLines(c("pairs 20, stages 4..43", "exceeds 24 hours: yes", last), path)
+  path
+}
+t_model <- timing_file("model.txt", "run_primary.R: interval=model")
+t_boot <- timing_file("boot.txt", "run_primary.R: interval=boot")
+t_none <- timing_file("none.txt", "exceeds 24 hours: no")
+t_bad <- timing_file("bad.txt", "run_primary.R: interval=wald")
+check(identical(timing_interval(t_model), "model") && identical(timing_interval(t_boot), "boot"), "timing.txt: the interval of its last line")
+check(inherits(tryCatch(timing_interval(t_none), error = function(e) e), "error"), "timing.txt without the decision is an error")
+check(inherits(tryCatch(timing_interval(t_bad), error = function(e) e), "error"), "timing.txt with an unknown interval is an error")
+check(identical(choose_interval(timing = t_model), "model") && identical(choose_interval("model", t_model), "model"),
+      "the interval of timing.txt, alone or with the same interval=")
+check(inherits(tryCatch(choose_interval("boot", t_model), error = function(e) e), "error"), "an interval= that differs from timing.txt is an error")
+check(identical(choose_interval(), "boot") && identical(choose_interval("model"), "model"), "without timing=: interval=, by default boot")
+status4 <- system2("Rscript", c(file.path(model_dir, "run_primary.R"), file.path(dir, "cost.tsv"), file.path(dir, "out4"), "B_perm=19", "B_boot=10", "n=34", paste0("timing=", t_model)),
+                   stdout = FALSE, stderr = FALSE)
+rp4 <- if (status4 == 0) read.delim(file.path(dir, "out4", "primary.tsv")) else NULL
+check(!is.null(rp4) && identical(unique(rp4$interval), "model"), "run_primary.R timing= takes the interval of timing.txt")
+status5 <- suppressWarnings(system2("Rscript", c(file.path(model_dir, "run_primary.R"), file.path(dir, "cost.tsv"), file.path(dir, "out5"), "B_perm=19", "B_boot=10", "n=34",
+                                                 paste0("timing=", t_model), "interval=boot"), stdout = FALSE, stderr = FALSE))
+check(status5 != 0 && !file.exists(file.path(dir, "out5", "primary.tsv")), "run_primary.R stops when interval= differs from timing.txt")
+
 if (length(failures) > 0) quit(status = 1)
 cat("all checks passed\n")

@@ -13,6 +13,9 @@
 #                        model's standard errors (model, when run_timing.R
 #                        projects more than 24 hours; 2.3). The permutation
 #                        test is the same either way.
+#   timing=<timing.txt>  the output of run_timing.R: the interval of its line
+#                        "run_primary.R: interval=..."; an interval= given
+#                        too must be the same, or the script stops (G138)
 #   n=43 center=<centre of l_k> milestones=<k,k,...>   the stages after a cut
 #                        of 3.4 (stages 4..n; the centre and milestones of
 #                        that cut unless given; G35, G75)
@@ -25,8 +28,9 @@ source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "exclude.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) stop("usage: run_primary.R <cost.tsv> <out dir> [key=value ...]")
-opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1", interval = "boot")
+opt <- list(B_perm = "2000", B_boot = "1000", se = "model", seed = "1")
 for (a in args[-(1:2)]) { kv <- strsplit(a, "=", fixed = TRUE)[[1]]; opt[[kv[1]]] <- paste(kv[-1], collapse = "=") }
+opt$interval <- choose_interval(opt$interval, opt$timing)
 out <- args[2]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 tsv <- read.delim(args[1], colClasses = c(pair = "character", trial = "character", type = "character", metric = "character"))

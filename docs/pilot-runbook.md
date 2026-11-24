@@ -354,8 +354,9 @@ cd .. && docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e AN
 それに、1 指標あたりの推定の回数（実際のデータの 1 回、並べ替えの $B_{\text{perm}} = 2{,}000$ 回か $2^{|P|} \le B_{\text{perm}}$ なら $2^{|P|}$ 回、区間のブートストラップの $B_{\text{boot}} = 1{,}000$ 回）と 2 指標を掛けて、主要な表 1 回分の時間を出す。判定に使う主要な解析の時間は、それに、印の付いた組を除いた 3 つの感度分析（それぞれ $|P| - 1$ 組として数える）の時間を足したものである（計画 2.3、DR-118 の決定 4、G133）。副次的な解析のブートストラップは含めない。
 `cmd/caps` が係数 8 でも打ち切りの割合が 20% を超えると報告した場合だけ、その割合を `cens=` に渡す。
 出力の最後の 2 行が `exceeds 24 hours: yes|no` と `run_primary.R: interval=boot|model` である。
-`yes` なら、計画 2.3 の規則のとおり、本実験の `run_primary.R` に `interval=model` を渡し、区間（4.1 節）と効果量の標準誤差（2.6 節）をモデルが出す標準誤差から求める（推定値 ± 1.96 × 標準誤差。G131）。並べ替え検定は変わらない。
-`no` なら `interval=boot`（既定）のままにする。
+`yes` なら、計画 2.3 の規則のとおり、本実験の `run_primary.R` は区間（4.1 節）と効果量の標準誤差（2.6 節）をモデルが出す標準誤差から求める（`interval=model`。推定値 ± 1.96 × 標準誤差。G131）。並べ替え検定は変わらない。
+`no` ならペアのブートストラップから求める（`interval=boot`）。
+`run_primary.R` は `timing=/runs/main/timing.txt` を渡されると、この最後の行から `interval=` を読む。手で書き写した `interval=` も渡し、食い違えば `run_primary.R` は何も書かずに止まる（G138）。
 どちらを使ったかは `primary.tsv` の `interval` 列に残るので、報告に書く。
 `runs/main/timing.txt` は、本実験を始める前に、ほかの値のファイルと一緒に sha256 を `docs/freeze.md` に追記する（G122）。
 
@@ -431,7 +432,7 @@ done
 cd ..
 an() { docker run --rm -v "$PWD/analysis":/analysis -v "$PWD/runs":/runs -e ANALYSIS_DIR=/analysis -w /analysis tdd-expt-analysis:latest Rscript "$@"; }
 plan=stage_plan=/runs/main/stage-plan.txt
-an run_primary.R /runs/main/cost.tsv /runs/main/primary seed=1 $plan runs=/runs/main hostmon=/runs/main/hostmon-report.tsv mde=/runs/main/mde.tsv interval=<timing.txt の最後の行の値>
+an run_primary.R /runs/main/cost.tsv /runs/main/primary seed=1 $plan runs=/runs/main hostmon=/runs/main/hostmon-report.tsv mde=/runs/main/mde.tsv timing=/runs/main/timing.txt interval=<timing.txt の最後の行の値>
 an run_secondary.R /runs/main/cost.tsv /runs/main/secondary seed=1 $plan caps=/runs/main/caps.tsv \
   human=0:/runs/main/caps-h0.tsv,2:/runs/main/caps-h2.tsv,5:/runs/main/caps-h5.tsv,15:/runs/main/caps-h15.tsv primary=/runs/main/primary/primary.tsv
 an run_design.R /runs/main /runs/main/cost.tsv /runs/main/design - 1000 $plan

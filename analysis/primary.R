@@ -97,3 +97,23 @@ statements <- function(tab, mdes = NULL, n = last_stage) {
     statement(r, mde, n)
   }, character(1))
 }
+
+# The interval= that run_timing.R decided, from the last line of its output
+# timing.txt, "run_primary.R: interval=boot|model" (2.3, G130, G138).
+timing_interval <- function(path) {
+  lines <- grep("^run_primary\\.R: interval=", readLines(path), value = TRUE)
+  if (length(lines) != 1) stop(path, ": want one line 'run_primary.R: interval=boot|model', got ", length(lines))
+  v <- sub("^run_primary\\.R: interval=", "", lines)
+  if (!v %in% c("boot", "model")) stop(path, ": unknown interval ", v)
+  v
+}
+
+# The interval of the primary analysis: that of timing.txt when given, which
+# an interval= given too must equal; otherwise interval=, by default boot
+# (G138).
+choose_interval <- function(given = NULL, timing = NULL) {
+  if (is.null(timing)) return(if (is.null(given)) "boot" else given)
+  decided <- timing_interval(timing)
+  if (!is.null(given) && given != decided) stop("interval=", given, " differs from interval=", decided, " of ", timing)
+  decided
+}
