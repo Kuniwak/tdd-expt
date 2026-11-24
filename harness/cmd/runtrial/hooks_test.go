@@ -2,8 +2,11 @@ package main
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/Kuniwak/tdd-expt/harness/env"
 )
 
 // hookFile is a hook-times.tsv that the test appends to.
@@ -94,5 +97,104 @@ func TestHookClock_shouldLetTheSessionAndTheTrialReadAtOnce(t *testing.T) {
 	// assert
 	if got := h.pending(); got != 0 {
 		t.Errorf("want nothing pending after the trial read every hook, got %v", got)
+	}
+}
+
+// flakyFile is a hook-times.tsv whose reads fail, or hang until released,
+// before they succeed.
+type flakyFile struct {
+	mu      sync.Mutex
+	out     string
+	fails   int           // reads that fail before one succeeds
+	hangs   int           // reads that hang before one succeeds
+	release chan struct{} // ends the hanging reads
+	reads   int
+}
+
+func (f *flakyFile) read() (string, error) {
+	f.mu.Lock()
+	f.reads++
+	n := f.reads
+	f.mu.Unlock()
+	if n <= f.hangs {
+		<-f.release
+		return "", errors.New("released")
+	}
+	if n <= f.fails {
+		return "", errors.New("no container")
+	}
+	return f.out, nil
+}
+
+func TestHookClock_shouldReadAgainOnceWhenTheFileCannotBeRead(t *testing.T) {
+	// setup
+	f := &flakyFile{out: "t1\tBash\t0\t1000000000\n", fails: 1}
+	h := &hookClock{read: f.read}
+
+	// execute
+	got := h.pending()
+
+	// assert
+	if got != time.Second || f.reads != 2 {
+		t.Errorf("want 1s after 2 reads, got %v after %d", got, f.reads)
+	}
+}
+
+func TestHookClock_shouldCountNothingWhenTheSecondReadFailsToo(t *testing.T) {
+	// setup
+	f := &flakyFile{out: "t1\tBash\t0\t1000000000\n", fails: 2}
+	h := &hookClock{read: f.read}
+
+	// execute
+	got := h.since()
+
+	// assert: no third read; the hook is counted at the next call
+	if got != 0 || f.reads != 2 {
+		t.Errorf("want 0s after 2 reads, got %v after %d", got, f.reads)
+	}
+	if next := h.since(); next != time.Second {
+		t.Errorf("want the hook counted at the next call, got %v", next)
+	}
+}
+
+func TestHookClock_shouldGiveUpAReadThatTakesLongerThanTheTimeout(t *testing.T) {
+	// setup: the first read hangs (an unresponsive docker exec)
+	f := &flakyFile{out: "t1\tBash\t0\t1000000000\n", hangs: 1, release: make(chan struct{})}
+	defer close(f.release)
+	h := &hookClock{read: f.read, timeout: 50 * time.Millisecond}
+
+	// execute
+	start := time.Now()
+	got := h.pending()
+	took := time.Since(start)
+
+	// assert
+	if got != time.Second || took > 5*time.Second {
+		t.Errorf("want 1s from the second read after the timeout, got %v after %v", got, took)
+	}
+}
+
+func TestHookClock_shouldGiveUpATimedOutReadTwiceAndCountNothing(t *testing.T) {
+	// setup
+	f := &flakyFile{out: "t1\tBash\t0\t1000000000\n", hangs: 2, release: make(chan struct{})}
+	defer close(f.release)
+	h := &hookClock{read: f.read, timeout: 50 * time.Millisecond}
+
+	// execute
+	got := h.since()
+
+	// assert
+	if got != 0 {
+		t.Errorf("want 0s, got %v", got)
+	}
+}
+
+func TestNewHookClock_shouldTimeTheReadsOutAfter10Seconds(t *testing.T) {
+	// execute
+	h := newHookClock(&env.Trial{})
+
+	// assert
+	if h.timeout != 10*time.Second {
+		t.Errorf("want a timeout of 10s, got %v", h.timeout)
 	}
 }

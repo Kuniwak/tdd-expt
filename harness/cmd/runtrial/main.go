@@ -584,20 +584,62 @@ func writeJSONFile(path string, v any) error {
 type hookClock struct {
 	// read returns the contents of hook-times.tsv.
 	read func() (string, error)
-	mu   sync.Mutex
-	seen int // lines read by since; guarded by mu
+	// timeout bounds each read; hookReadTimeout when zero.
+	timeout time.Duration
+	mu      sync.Mutex
+	seen    int // lines read by since; guarded by mu
 }
+
+// hookReadTimeout bounds a read of hook-times.tsv, which the session makes
+// while the turn's time limit runs (G125, G135).
+const hookReadTimeout = 10 * time.Second
 
 // newHookClock reads the hook times of the trial's agent container.
 func newHookClock(tr *env.Trial) *hookClock {
-	return &hookClock{read: func() (string, error) {
+	return &hookClock{timeout: hookReadTimeout, read: func() (string, error) {
 		return tr.Docker("exec", tr.Agent, "cat", env.HarnessDir+"/hook-times.tsv")
 	}}
 }
 
+// contents reads hook-times.tsv, once more if the first read fails or
+// times out (G135).
+func (h *hookClock) contents() (string, error) {
+	out, err := h.readWithin()
+	if err != nil {
+		out, err = h.readWithin()
+	}
+	return out, err
+}
+
+// readWithin reads hook-times.tsv, giving up after the timeout. A read
+// given up on is left to end by itself (G135).
+func (h *hookClock) readWithin() (string, error) {
+	timeout := h.timeout
+	if timeout == 0 {
+		timeout = hookReadTimeout
+	}
+	type result struct {
+		out string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := h.read()
+		done <- result{out, err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case r := <-done:
+		return r.out, r.err
+	case <-timer.C:
+		return "", fmt.Errorf("hook-times.tsv: no answer in %v", timeout)
+	}
+}
+
 // since returns the time of the hooks appended since the last call.
 func (h *hookClock) since() time.Duration {
-	out, err := h.read()
+	out, err := h.contents()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err != nil {
@@ -612,7 +654,7 @@ func (h *hookClock) since() time.Duration {
 // since without advancing past them: the hooks of the turn so far, by which
 // the session extends the turn's time limit (G125).
 func (h *hookClock) pending() time.Duration {
-	out, err := h.read()
+	out, err := h.contents()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err != nil {
