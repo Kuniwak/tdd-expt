@@ -25,8 +25,11 @@
 # Before each attempt, cmd/hostversions compares the versions of the host's
 # Node, JDK and Ruby, on which the oracles run, with the freeze record
 # docs/freeze.md; when they differ, the script stops as on a harness-side
-# fault without starting the attempt (G41, G136). Before the fixing before
-# the pilot b writes the record, nothing is compared (G137).
+# fault without starting the attempt (G41, G136). After each attempt it
+# compares them again; when they differ, the log gets a line naming the
+# tools, without the groups, and the pair goes on as the faults decide
+# (ITT; cmd/hostversions -count counts these lines). Before the fixing
+# before the pilot b writes the record, nothing is compared (G137).
 # PAIRS_BIN, a directory with runtrial, classify, health and hostversions,
 # PAIRS_TODAY, the day (YYYY-MM-DD) in place of today's, and PAIRS_FREEZE,
 # the freeze record in place of ../docs/freeze.md, exist for the tests.
@@ -68,6 +71,15 @@ check_host() {
   fi
   if [ -n "$msg" ]; then log "pair $pair: $msg"; fi
 }
+# check_host_after logs whether the host's versions differ from the freeze
+# record after the attempt, without stopping (G136).
+check_host_after() {
+  local msg code
+  msg=$("$bin/hostversions" -check "$freeze" 2>&1)
+  code=$?
+  if [ "$code" -eq 1 ]; then log "pair $pair attempt $attempt: host versions differ after the attempt: ${msg##*: }"
+  elif [ "$code" -ne 0 ]; then log "pair $pair attempt $attempt: host versions not compared after the attempt: $msg"; fi
+}
 touch "$runs/types.txt" "$runs/done.txt" "$runs/missing.txt"
 for pair in $(seq "$first" "$last"); do
   # A pair already accepted or recorded as missing is skipped, so that the
@@ -103,6 +115,7 @@ for pair in $(seq "$first" "$last"); do
     done
     # Wait for the two trials only, not for other background jobs of the script.
     wait $trials
+    check_host_after
     # Remove containers a crashed run may have left behind.
     for n in "${names[@]}"; do
       [ -f "$dir/$n/containers.json" ] && docker rm -f $(python3 -I -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).values()))" "$dir/$n/containers.json") >/dev/null 2>&1

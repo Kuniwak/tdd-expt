@@ -4,13 +4,15 @@
 package hostver
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -108,40 +110,51 @@ func differ(want, got map[string]string) []string {
 	return out
 }
 
-// Count is how many trial records have host versions that differ from the
-// freeze record, without the groups.
-type Count struct {
-	Records int
-	// Differ counts the records whose versions differ; Unreadable those
-	// without a readable host-versions.json.
-	Differ     int
-	Unreadable int
-	// Pairs counts the pairs with a record that differs or is unreadable.
-	Pairs int
+// ChangedLine is what scripts/pairs.sh writes to pairs.log after
+// "pair <n> attempt <k>: " when the host's versions differ from the freeze
+// record after the attempt, followed by the tools that differ (G136).
+const ChangedLine = "host versions differ after the attempt: "
+
+var changedLine = regexp.MustCompile(`pair (\d+) attempt (\d+): ` + regexp.QuoteMeta(ChangedLine))
+
+// Changed counts, without the groups, the attempts after which the host's
+// versions differed from the freeze record, and how many of the accepted
+// pairs were accepted at such an attempt.
+type Changed struct {
+	// Accepted is the number of accepted pairs; Changed those of them whose
+	// accepted attempt had the host change.
+	Accepted, Changed int
+	// Attempts counts every attempt with the line, accepted or not.
+	Attempts int
 }
 
-// CountRecords compares the host-versions.json of the records, which are
-// <runs>/pair<n>/attempt<k>/<name>, with the versions want.
-func CountRecords(want map[string]string, dirs []string) Count {
-	c := Count{Records: len(dirs)}
-	pairs := map[string]bool{}
-	for _, d := range dirs {
-		pair := filepath.Dir(filepath.Dir(d))
-		b, err := os.ReadFile(filepath.Join(d, "host-versions.json"))
-		var got map[string]string
-		if err == nil {
-			err = json.Unmarshal(b, &got)
-		}
-		if err != nil {
-			c.Unreadable++
-			pairs[pair] = true
-			continue
-		}
-		if len(differ(want, got)) > 0 {
-			c.Differ++
-			pairs[pair] = true
+// CountChanged reads pairs.log and done.txt of a runs directory.
+func CountChanged(log, done io.Reader) (Changed, error) {
+	changed := map[string]bool{}
+	var c Changed
+	sc := bufio.NewScanner(log)
+	for sc.Scan() {
+		if m := changedLine.FindStringSubmatch(sc.Text()); m != nil {
+			changed[m[1]+" attempt"+m[2]] = true
+			c.Attempts++
 		}
 	}
-	c.Pairs = len(pairs)
-	return c
+	if err := sc.Err(); err != nil {
+		return Changed{}, err
+	}
+	sc = bufio.NewScanner(done)
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) == 0 {
+			continue
+		}
+		if len(f) != 3 {
+			return Changed{}, fmt.Errorf("malformed done.txt line %q", sc.Text())
+		}
+		c.Accepted++
+		if changed[f[0]+" "+f[2]] {
+			c.Changed++
+		}
+	}
+	return c, sc.Err()
 }

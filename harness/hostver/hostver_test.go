@@ -139,58 +139,57 @@ func TestCompare_shouldFailOnAnUnreadableRecord(t *testing.T) {
 	}
 }
 
-// record writes a trial record pair<p>/attempt1/<name> with its
-// host-versions.json, or none when v is nil.
-func record(t *testing.T, runs, p, name string, v map[string]string) string {
-	t.Helper()
-	dir := filepath.Join(runs, "pair"+p, "attempt1", name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if v != nil {
-		b := []byte(strings.TrimPrefix(hostver.Line(v), "host-versions: "))
-		if err := os.WriteFile(filepath.Join(dir, "host-versions.json"), b, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return dir
-}
+// pairsLog is a pairs.log of five pairs: pair 1 accepted at attempt 1
+// after which the host's versions differed; pair 2 redone after an attempt
+// after which they differed, and accepted at attempt 2 without a
+// difference; pair 3 accepted without one; pair 4 missing after a
+// difference at its last attempt; pair 5 accepted at attempt 2 after which
+// they differed.
+const pairsLog = `2026-12-01T00:00:00Z pair 1 attempt 1: host versions differ after the attempt: node
+2026-12-01T00:00:01Z pair 1 attempt 1: faults=[none none ] health=ok
+2026-12-01T00:00:02Z pair 2 attempt 1: host versions differ after the attempt: java ruby
+2026-12-01T00:00:03Z pair 2 attempt 1: faults=[harness none ] health=ok
+2026-12-01T00:00:04Z pair 2 attempt 2: faults=[none none ] health=ok
+2026-12-01T00:00:05Z pair 3 attempt 1: faults=[none none ] health=ok
+2026-12-01T00:00:06Z pair 4 attempt 4: host versions differ after the attempt: node
+2026-12-01T00:00:07Z pair 4: harness-side faults in 4 attempts; recorded as missing
+2026-12-01T00:00:08Z pair 5 attempt 2: host versions differ after the attempt: node
+2026-12-01T00:00:09Z pair 5 attempt 2: faults=[none none ] health=ok
+`
 
-func TestCountRecords_shouldCountTheRecordsAndPairsThatDiffer(t *testing.T) {
-	// setup: pair 1 the same, pair 2 one record with Ruby updated, pair 3
-	// both updated, pair 4 a record without the file
-	runs := t.TempDir()
-	newer := map[string]string{"java": frozen["java"], "node": frozen["node"], "ruby": "ruby 3.4.0"}
-	dirs := []string{
-		record(t, runs, "1", "a", frozen), record(t, runs, "1", "b", frozen),
-		record(t, runs, "2", "a", frozen), record(t, runs, "2", "b", newer),
-		record(t, runs, "3", "a", newer), record(t, runs, "3", "b", newer),
-		record(t, runs, "4", "a", frozen), record(t, runs, "4", "b", nil),
-	}
+const doneTxt = "1 a attempt1\n2 b attempt2\n3 a attempt1\n5 c attempt2\n"
 
+func TestCountChanged_shouldCountTheAcceptedPairsWhoseAttemptHadTheHostChange(t *testing.T) {
 	// execute
-	got := hostver.CountRecords(frozen, dirs)
+	got, err := hostver.CountChanged(strings.NewReader(pairsLog), strings.NewReader(doneTxt))
 
-	// assert
-	want := hostver.Count{Records: 8, Differ: 3, Unreadable: 1, Pairs: 3}
-	if got != want {
-		t.Errorf("want %+v, got %+v", want, got)
+	// assert: pairs 1 and 5 of the 4 accepted; 4 attempts with the line
+	want := hostver.Changed{Accepted: 4, Changed: 2, Attempts: 4}
+	if err != nil || got != want {
+		t.Errorf("want %+v, got %+v, %v", want, got, err)
 	}
 }
 
-func TestCountRecords_shouldCountAMalformedFileAsUnreadable(t *testing.T) {
+func TestCountChanged_shouldCountNothingWithoutTheLine(t *testing.T) {
 	// setup
-	runs := t.TempDir()
-	dir := record(t, runs, "1", "a", nil)
-	if err := os.WriteFile(filepath.Join(dir, "host-versions.json"), []byte("{"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	log := "2026-12-01T00:00:00Z pair 1: host versions not compared: no ../docs/freeze.md before the fixing before the pilot b (G137)\n" +
+		"2026-12-01T00:00:01Z pair 1 attempt 1: faults=[none none ] health=ok\n"
 
 	// execute
-	got := hostver.CountRecords(frozen, []string{dir})
+	got, err := hostver.CountChanged(strings.NewReader(log), strings.NewReader("1 a attempt1\n"))
 
 	// assert
-	if want := (hostver.Count{Records: 1, Unreadable: 1, Pairs: 1}); got != want {
-		t.Errorf("want %+v, got %+v", want, got)
+	if want := (hostver.Changed{Accepted: 1}); err != nil || got != want {
+		t.Errorf("want %+v, got %+v, %v", want, got, err)
+	}
+}
+
+func TestCountChanged_shouldFailOnAMalformedDoneTxt(t *testing.T) {
+	// execute
+	_, err := hostver.CountChanged(strings.NewReader(pairsLog), strings.NewReader("1 a\n"))
+
+	// assert
+	if err == nil {
+		t.Error("want an error")
 	}
 }

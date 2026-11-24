@@ -4,8 +4,8 @@
 //
 //	hostversions                          the line for docs/freeze.md
 //	hostversions -check <freeze.md>       exit 1 when the host differs from it
-//	hostversions -count <freeze.md> <record dir>...
-//	                                      the records that differ, no groups
+//	hostversions -count <runs dir>        the accepted pairs after whose
+//	                                      attempt the host differed, no groups
 //
 // -check compares nothing when freeze.md does not exist, before the fixing
 // before the pilot b writes the line, and says so (G137). It exits 2 on any
@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/Kuniwak/tdd-expt/harness/hostver"
@@ -33,10 +34,10 @@ func run(w io.Writer, args []string, versions func() map[string]string) int {
 	if args[0] == "-check" && len(args) == 2 {
 		return check(w, args[1], versions())
 	}
-	if args[0] == "-count" && len(args) >= 2 {
-		return count(w, args[1], args[2:])
+	if args[0] == "-count" && len(args) == 2 {
+		return count(w, args[1])
 	}
-	fmt.Fprintln(w, "usage: hostversions [-check <freeze.md> | -count <freeze.md> <record dir>...]")
+	fmt.Fprintln(w, "usage: hostversions [-check <freeze.md> | -count <runs dir>]")
 	return 2
 }
 
@@ -58,15 +59,29 @@ func check(w io.Writer, freeze string, got map[string]string) int {
 	return 0
 }
 
-// count counts the records whose host versions differ from the freeze
-// record, without the groups.
-func count(w io.Writer, freeze string, dirs []string) int {
-	want, err := hostver.Frozen(freeze)
+// count counts, from pairs.log and done.txt of the runs directory, the
+// accepted pairs after whose attempt the host's versions differed from the
+// freeze record, without the groups (G136).
+func count(w io.Writer, runs string) int {
+	c, err := countChanged(runs)
 	if err != nil {
 		fmt.Fprintln(w, "hostversions:", err)
 		return 2
 	}
-	c := hostver.CountRecords(want, dirs)
-	fmt.Fprintf(w, "records whose host versions differ from the freeze record: %d of %d (unreadable %d), in %d pairs\n", c.Differ, c.Records, c.Unreadable, c.Pairs)
+	fmt.Fprintf(w, "accepted pairs whose host versions differed after their attempt: %d of %d (attempts with the difference: %d)\n", c.Changed, c.Accepted, c.Attempts)
 	return 0
+}
+
+func countChanged(runs string) (hostver.Changed, error) {
+	log, err := os.Open(filepath.Join(runs, "pairs.log"))
+	if err != nil {
+		return hostver.Changed{}, err
+	}
+	defer log.Close()
+	done, err := os.Open(filepath.Join(runs, "done.txt"))
+	if err != nil {
+		return hostver.Changed{}, err
+	}
+	defer done.Close()
+	return hostver.CountChanged(log, done)
 }

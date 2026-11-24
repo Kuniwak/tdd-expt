@@ -106,37 +106,54 @@ func TestRun_shouldFailTheCheckOnARecordWithTwoLines(t *testing.T) {
 	}
 }
 
-func TestRun_shouldCountTheRecordsThatDiffer(t *testing.T) {
-	// setup
+func TestRun_shouldCountTheAcceptedPairsWithAHostChangeFromPairsLog(t *testing.T) {
+	// setup: pair 1 accepted after an attempt after which node differed,
+	// pair 2 accepted without a change
 	runs := t.TempDir()
-	var dirs []string
-	for i, v := range []string{"v22.11.0", "v22.12.0"} {
-		d := filepath.Join(runs, "pair1", "attempt1", []string{"a", "b"}[i])
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		b := strings.TrimPrefix(hostver.Line(map[string]string{"java": "openjdk 21", "node": v, "ruby": "ruby 3.3.6"}), "host-versions: ")
-		if err := os.WriteFile(filepath.Join(d, "host-versions.json"), []byte(b), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		dirs = append(dirs, d)
+	log := "2026-12-01T00:00:00Z pair 1 attempt 1: host versions differ after the attempt: node\n" +
+		"2026-12-01T00:00:01Z pair 1 attempt 1: faults=[none none ] health=ok\n" +
+		"2026-12-01T00:00:02Z pair 2 attempt 1: faults=[none none ] health=ok\n"
+	if err := os.WriteFile(filepath.Join(runs, "pairs.log"), []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runs, "done.txt"), []byte("1 a attempt1\n2 b attempt1\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, append([]string{"-count", writeFreeze(t, host)}, dirs...), versions)
+	code := run(&out, []string{"-count", runs}, versions)
 
 	// assert
-	want := "records whose host versions differ from the freeze record: 1 of 2 (unreadable 0), in 1 pairs\n"
+	want := "accepted pairs whose host versions differed after their attempt: 1 of 2 (attempts with the difference: 1)\n"
 	if code != 0 || out.String() != want {
 		t.Errorf("want 0 and %q, got %d, %q", want, code, out.String())
 	}
 }
 
-func TestRun_shouldFailToCountWithoutTheFreezeRecord(t *testing.T) {
+func TestRun_shouldFailToCountWithoutPairsLog(t *testing.T) {
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", filepath.Join(t.TempDir(), "freeze.md")}, versions)
+	code := run(&out, []string{"-count", t.TempDir()}, versions)
+
+	// assert
+	if code != 2 || out.Len() == 0 {
+		t.Errorf("want 2 with a message, got %d, %q", code, out.String())
+	}
+}
+
+func TestRun_shouldFailToCountWithAMalformedDoneTxt(t *testing.T) {
+	// setup
+	runs := t.TempDir()
+	for name, body := range map[string]string{"pairs.log": "", "done.txt": "1 a\n"} {
+		if err := os.WriteFile(filepath.Join(runs, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// execute
+	var out bytes.Buffer
+	code := run(&out, []string{"-count", runs}, versions)
 
 	// assert
 	if code != 2 {
@@ -145,7 +162,7 @@ func TestRun_shouldFailToCountWithoutTheFreezeRecord(t *testing.T) {
 }
 
 func TestRun_shouldFailOnUnknownArguments(t *testing.T) {
-	for _, args := range [][]string{{"-check"}, {"-count"}, {"-what", "x"}} {
+	for _, args := range [][]string{{"-check"}, {"-count"}, {"-count", "a", "b"}, {"-what", "x"}} {
 		// execute
 		var out bytes.Buffer
 		code := run(&out, args, versions)

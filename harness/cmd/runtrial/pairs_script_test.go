@@ -56,10 +56,14 @@ if grep -qx "$(cat "$1/group.txt")" "$FAKE_FAULTS" 2>/dev/null && [ ! -e "$1/../
 `,
 		filepath.Join(bin, "health"): "#!/bin/bash\n" + logged("health") + "echo OK\n",
 		// hostversions -check passes, or fails as the host would differ
-		// from the freeze record at $2 after FAKE_HOST_DIFFERS checks.
+		// from the freeze record at $2 after FAKE_HOST_DIFFERS checks, or
+		// as the record would be unreadable after FAKE_HOST_BROKEN checks;
+		// FAKE_HOST_NOT_COMPARED makes it pass as before the record exists.
 		filepath.Join(bin, "hostversions"): "#!/bin/bash\n" + `echo "$*" >> "` + log + `/hostversions"
 n=$(wc -l < "` + log + `/hostversions" | tr -d ' ')
-if [ -n "${FAKE_HOST_DIFFERS:-}" ] && [ "$n" -gt "$FAKE_HOST_DIFFERS" ]; then echo "host versions differ from $2: node"; exit 1; fi
+if [ -n "${FAKE_HOST_DIFFERS:-}" ] && [ "$n" -gt "$FAKE_HOST_DIFFERS" ]; then echo "host versions differ from $2: node java"; exit 1; fi
+if [ -n "${FAKE_HOST_BROKEN:-}" ] && [ "$n" -gt "$FAKE_HOST_BROKEN" ]; then echo "hostversions: $2: no line"; exit 2; fi
+if [ -n "${FAKE_HOST_NOT_COMPARED:-}" ]; then echo "host versions not compared: no $2"; fi
 `,
 		filepath.Join(stub, "docker"):  "#!/bin/bash\n" + logged("docker") + "case \"$1\" in events) exec sleep 600 ;; esac\nexit 0\n",
 		filepath.Join(stub, "python3"): "#!/bin/bash\n" + logged("python3") + "exec " + python + " \"$@\"\n",
