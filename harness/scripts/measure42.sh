@@ -30,7 +30,8 @@
 # Paths are relative to harness/. The token file is passed to runtrial only.
 # MEASURE42_SAMPLES (default ../runs/samples-m42) is the sample store;
 # MEASURE42_BIN, a directory with runtrial, classify, health and pregen,
-# exists for the tests.
+# and PAIRS_KEEP_PATH, which keeps Docker's directory off the front of the
+# PATH as for pairs.sh, exist for the tests.
 set -u
 cd "$(dirname "$0")/.."
 if [ $# -ne 3 ]; then
@@ -44,7 +45,7 @@ scorings=301
 samples=${MEASURE42_SAMPLES:-../runs/samples-m42}
 poll=${MEASURE42_POLL:-300}
 stop_at=${MEASURE42_STOP_AT:-1.0}
-export PATH="$HOME/.docker/bin:$PATH"
+if [ -z "${PAIRS_KEEP_PATH:-}" ]; then export PATH="$HOME/.docker/bin:$PATH"; fi
 bin=${MEASURE42_BIN:-}
 if [ -z "$bin" ]; then
   bin=$(mktemp -d)

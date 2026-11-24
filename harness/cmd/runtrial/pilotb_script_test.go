@@ -15,7 +15,8 @@ import (
 // fakeBin writes stand-ins for runtrial, classify and health, and a docker
 // stub on the PATH for the host monitor. The fake runtrial logs its
 // arguments and writes a summary; classify reports a harness-side fault for
-// the records listed in FAKE_FAULTS.
+// the records listed in FAKE_FAULTS. With FAKE_CONTAINERS set, runtrial
+// leaves a containers.json for the script to remove.
 func fakeBin(t *testing.T) (bin, path string) {
 	t.Helper()
 	bin, stub := t.TempDir(), t.TempDir()
@@ -25,6 +26,8 @@ echo "$*" >> "$FAKE_LOG"
 rec=
 while [ $# -gt 0 ]; do [ "$1" = -record ] && rec=$2; shift; done
 mkdir -p "$rec" && echo '{}' > "$rec/summary.json"
+[ -n "${FAKE_CONTAINERS:-}" ] && echo '{"agent":"tx-a"}' > "$rec/containers.json"
+exit 0
 `,
 		filepath.Join(bin, "classify"): `#!/bin/sh
 if grep -qx "$1" "$FAKE_FAULTS" 2>/dev/null; then echo "harness fake fault"; else echo "none completed"; fi
@@ -353,5 +356,42 @@ func TestPilotBScript_shouldRecordATrialStoppedInItsFourthAttemptAsMissing(t *te
 	}
 	if missing := lines(t, filepath.Join(runs, "missing.txt")); len(missing) != 1 || missing[0] != "1 R" {
 		t.Errorf("want repetition 1 of R missing, got %q", missing)
+	}
+}
+
+// loggingDocker returns a PATH with a docker in front that logs its first
+// argument to the file it returns.
+func loggingDocker(t *testing.T, path string) (string, string) {
+	t.Helper()
+	dir, calls := t.TempDir(), filepath.Join(t.TempDir(), "docker")
+	stub := "#!/bin/sh\necho \"$1\" >> \"" + calls + "\"\ncase \"$1\" in events) exec sleep 600 ;; esac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir + ":" + path, calls
+}
+
+func TestPilotBScript_shouldUseTheTestsDockerOnThePathWithPairsKeepPath(t *testing.T) {
+	// setup: Docker's directory under HOME has a docker of its own
+	skipUnlessScripts(t)
+	bin, path := fakeBin(t)
+	path, calls := loggingDocker(t, path)
+	home, homeCalls := homeDocker(t)
+
+	// exercise
+	runPilotB(t, filepath.Join(t.TempDir(), "pilot-b"), bin, path, "HOME="+home, "PAIRS_KEEP_PATH=1", "FAKE_CONTAINERS=1")
+
+	// verify: the docker on the PATH removed the containers of the 4 trials
+	rm := 0
+	for _, c := range lines(t, calls) {
+		if c == "rm" {
+			rm++
+		}
+	}
+	if rm != 4 {
+		t.Errorf("want the stand-in to remove the containers of 4 trials, got %d", rm)
+	}
+	if b, err := os.ReadFile(homeCalls); err == nil {
+		t.Errorf("want Docker's docker unused, got calls %q", b)
 	}
 }

@@ -22,7 +22,9 @@
 # PILOT_B_MERGE=1 runs the stronger subject of docs/pilot-b-plan.md 8.4: every
 # trial gets -merge, which merges pairs of stages (11 and 12, 13 and 14, ...).
 # Paths are relative to harness/, as for pairs.sh. PILOT_B_BIN, a directory
-# with runtrial, classify and health, exists for the tests.
+# with runtrial, classify and health, and PAIRS_KEEP_PATH, which keeps
+# Docker's directory off the front of the PATH as for pairs.sh, exist for
+# the tests.
 set -u
 cd "$(dirname "$0")/.."
 if [ $# -lt 6 ]; then
@@ -43,7 +45,7 @@ plan=
 for s in "${starts[@]}"; do
   if [ "${s#*=}" = "$s" ] || [ ! -d "${s#*=}" ]; then echo "pilot-b.sh: $s is not <name>=<start dir>" >&2; exit 2; fi
 done
-export PATH="$HOME/.docker/bin:$PATH"
+if [ -z "${PAIRS_KEEP_PATH:-}" ]; then export PATH="$HOME/.docker/bin:$PATH"; fi
 bin=${PILOT_B_BIN:-}
 if [ -z "$bin" ]; then
   bin=$(mktemp -d)

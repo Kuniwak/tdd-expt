@@ -207,6 +207,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 mkdir -p "$rec/scoring/42-000"
+[ -n "${FAKE_CONTAINERS:-}" ] && echo '{"agent":"tx-a"}' > "$rec/containers.json"
 echo '{"recheck":true,"result":{"Counterexample":null}}' > "$rec/scoring/42-000/score.json"
 if [ -n "${FAKE_USAGE:-}" ]; then
   printf '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0,"resetsAt":1}}}}\n{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":%s,"resetsAt":1}}}}\n' "$FAKE_USAGE" > "$rec/transcript.jsonl"
@@ -466,5 +467,30 @@ func TestMeasure42Script_shouldRecordATrialStoppedInItsFourthAttemptAsMissing(t 
 	}
 	if missing := lines(t, filepath.Join(runs, "missing.txt")); len(missing) != 1 || missing[0] != "S1" {
 		t.Errorf("want S1 missing, got %q", missing)
+	}
+}
+
+func TestMeasure42Script_shouldUseTheTestsDockerOnThePathWithPairsKeepPath(t *testing.T) {
+	// setup: Docker's directory under HOME has a docker of its own
+	skipUnlessScripts(t)
+	bin, path := fakeMeasureBin(t)
+	path, calls := loggingDocker(t, path)
+	home, homeCalls := homeDocker(t)
+
+	// exercise
+	runMeasure42(t, calibration(t), filepath.Join(t.TempDir(), "measure42"), bin, path, "HOME="+home, "PAIRS_KEEP_PATH=1", "FAKE_CONTAINERS=1")
+
+	// verify: the docker on the PATH removed the containers of both trials
+	rm := 0
+	for _, c := range lines(t, calls) {
+		if c == "rm" {
+			rm++
+		}
+	}
+	if rm != 2 {
+		t.Errorf("want the stand-in to remove the containers of 2 trials, got %d", rm)
+	}
+	if b, err := os.ReadFile(homeCalls); err == nil {
+		t.Errorf("want Docker's docker unused, got calls %q", b)
 	}
 }
