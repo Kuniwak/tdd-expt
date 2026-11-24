@@ -241,11 +241,11 @@ func TestPause_shouldWaitForTheGivenDurationBeforeAResend(t *testing.T) {
 	start := clock.t
 
 	// execute
-	(&run{phase: "pilot"}).pause(4*time.Minute, clock.now, clock.wait)
+	told := (&run{phase: "pilot"}).pause(4*time.Minute, clock.now, clock.wait)
 
 	// assert: unlike the usage limit, no minute is added (G88)
-	if waited := clock.t.Sub(start); waited != 4*time.Minute {
-		t.Errorf("want to wait 4 minutes, got %v", waited)
+	if waited := clock.t.Sub(start); waited != 4*time.Minute || told != waited {
+		t.Errorf("want to wait and tell 4 minutes, got %v and %v", waited, told)
 	}
 }
 
@@ -433,10 +433,10 @@ func TestPause_shouldEndAtTheEndOfTheWaitsAndTruncate(t *testing.T) {
 	r := &run{phase: "main", caps: &cost.Caps{}, waitEnd: waitEnd}
 
 	// execute
-	r.pause(4*time.Minute, clock.now, clock.wait)
+	waited := r.pause(4*time.Minute, clock.now, clock.wait)
 
-	// assert
-	if !clock.t.Equal(waitEnd) || !r.truncated(4, cost.Cost{}, 0, 0) {
-		t.Errorf("want to end at %v and truncate, got %v and %v", waitEnd, clock.t, r.truncated(4, cost.Cost{}, 0, 0))
+	// assert: it tells the minute it waited, not the 4 asked for
+	if !clock.t.Equal(waitEnd) || !r.truncated(4, cost.Cost{}, 0, 0) || waited != time.Minute {
+		t.Errorf("want to end at %v after a minute and truncate, got %v after %v and %v", waitEnd, clock.t, waited, r.truncated(4, cost.Cost{}, 0, 0))
 	}
 }

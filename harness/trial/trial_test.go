@@ -658,6 +658,52 @@ func TestRun_shouldCountThePausesBeforeResendsTowardTheRunTimeButNotTheStage(t *
 	}
 }
 
+func TestRun_shouldCountTheTimeThePauseWaitedWhenItEndsEarly(t *testing.T) {
+	// setup: two turns end with an error, then one completes; each pause
+	// ends after 10 seconds (at the end of the main experiment's waits,
+	// G129, or a stop), whatever it was asked for; the wait budget is an
+	// hour
+	f := &fake{turns: failing(nil, 0, 2, "api_error: overloaded")}
+	cfg := f.config(never)
+	cfg.LastStage = 1
+	cfg.WaitBudget = time.Hour
+	cfg.Pause = func(d time.Duration) time.Duration {
+		f.paused = append(f.paused, d)
+		return 10 * time.Second
+	}
+	var logged []time.Duration
+	cfg.Log = func(e trial.Entry) error {
+		logged = append(logged, e.ResendWait)
+		return nil
+	}
+	var retryLeft []time.Duration
+	turn := cfg.Turn
+	cfg.Turn = func(sid, msg string, maxWall time.Duration, maxTok float64, maxRetry time.Duration) (session.Turn, error) {
+		retryLeft = append(retryLeft, maxRetry)
+		return turn(sid, msg, maxWall, maxTok, maxRetry)
+	}
+
+	// execute
+	sum, err := cfg.Run()
+
+	// assert: the record and the budget have the 10 seconds waited, not
+	// the minutes asked for
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := time.Second
+	if want := []time.Duration{10 * s, 10 * s, 0}; !slices.Equal(logged, want) {
+		t.Errorf("want the turns logged with pauses %v, got %v", want, logged)
+	}
+	if sum.ResendWait != 20*s {
+		t.Errorf("want 20 seconds of pauses, got %v", sum.ResendWait)
+	}
+	// the budget less the errored turns of a second and the pauses waited
+	if want := time.Hour - 2*s - 20*s; retryLeft[2] != want {
+		t.Errorf("want %v of the budget left for the last turn, got %v", want, retryLeft[2])
+	}
+}
+
 func TestRun_shouldShortenThePauseToTheTimeLeftAndStopAfterIt(t *testing.T) {
 	// setup: every turn ends with an error after a second; the run-time
 	// limit is 2 minutes, so the second pause (2 minutes) would pass it

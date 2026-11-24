@@ -446,10 +446,7 @@ func (r *run) execute() (trial.Summary, error) {
 		},
 		HookTime: hooks.since,
 		Sleep:    func(until time.Time) { r.sleep(until, time.Now, time.Sleep) },
-		Pause: func(d time.Duration) time.Duration {
-			r.pause(d, time.Now, time.Sleep)
-			return d
-		},
+		Pause:    func(d time.Duration) time.Duration { return r.pause(d, time.Now, time.Sleep) },
 		// A turn that ended with an error is sent again only while the
 		// containers run (formal-plan.md 3.6, DR-114, G89).
 		Check: tr.Running,
@@ -771,10 +768,13 @@ func (r *run) sleep(until time.Time, now func() time.Time, wait func(time.Durati
 }
 
 // pause waits before a turn that ended with an error is sent again
-// (trial.ResendPause), or until the stop file appears.
-func (r *run) pause(d time.Duration, now func() time.Time, wait func(time.Duration)) {
-	r.waitUntil(r.cut(now().Add(d)), now, wait, r.stopped)
+// (trial.ResendPause), or until the stop file appears or the waits end
+// (G129), and returns the time it waited.
+func (r *run) pause(d time.Duration, now func() time.Time, wait func(time.Duration)) time.Duration {
+	start := now()
+	r.waitUntil(r.cut(start.Add(d)), now, wait, r.stopped)
 	r.noteCut(now)
+	return now().Sub(start)
 }
 
 // cut returns the end of a wait, no later than the end of the waits.

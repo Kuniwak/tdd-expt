@@ -127,7 +127,8 @@ type Entry struct {
 	Result    *protocol.Result // nil when the turn was not scored
 	UsageWait time.Duration
 	// ResendWait is the pause after a turn that ended with an error, before
-	// it was sent again.
+	// it was sent again: the time Pause waited, which is less than asked
+	// when the wait ended early.
 	ResendWait  time.Duration
 	Interrupted bool
 }
@@ -288,8 +289,7 @@ func (c Config) Run() (Summary, error) {
 			// time, would truncate the trial; the trial then stops without
 			// sending the turn again (DR-115).
 			spent, ran := used()
-			e.ResendWait = min(ResendPause(failures), c.pauseLeft(k, spent, ran, waited()))
-			c.Pause(e.ResendWait)
+			e.ResendWait = c.Pause(min(ResendPause(failures), c.pauseLeft(k, spent, ran, waited())))
 			sum.ResendWait += e.ResendWait
 			if err := c.Log(e); err != nil {
 				return sum, err
