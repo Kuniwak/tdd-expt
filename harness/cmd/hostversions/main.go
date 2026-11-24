@@ -25,35 +25,47 @@ func main() {
 }
 
 func run(w io.Writer, args []string, versions func() map[string]string) int {
-	switch {
-	case len(args) == 0:
+	if len(args) == 0 {
 		fmt.Fprintln(w, hostver.Line(versions()))
 		return 0
-	case args[0] == "-check" && len(args) == 2:
-		c, err := hostver.Compare(args[1], versions())
-		if err != nil {
-			fmt.Fprintln(w, "hostversions:", err)
-			return 2
-		}
-		if !c.Compared {
-			fmt.Fprintf(w, "host versions not compared: no %s before the freeze (G137)\n", args[1])
-			return 0
-		}
-		if len(c.Differ) > 0 {
-			fmt.Fprintf(w, "host versions differ from %s: %s\n", args[1], strings.Join(c.Differ, " "))
-			return 1
-		}
-		return 0
-	case args[0] == "-count" && len(args) >= 2:
-		want, err := hostver.Frozen(args[1])
-		if err != nil {
-			fmt.Fprintln(w, "hostversions:", err)
-			return 2
-		}
-		c := hostver.CountRecords(want, args[2:])
-		fmt.Fprintf(w, "records whose host versions differ from the freeze record: %d of %d (unreadable %d), in %d pairs\n", c.Differ, c.Records, c.Unreadable, c.Pairs)
-		return 0
+	}
+	if args[0] == "-check" && len(args) == 2 {
+		return check(w, args[1], versions())
+	}
+	if args[0] == "-count" && len(args) >= 2 {
+		return count(w, args[1], args[2:])
 	}
 	fmt.Fprintln(w, "usage: hostversions [-check <freeze.md> | -count <freeze.md> <record dir>...]")
 	return 2
+}
+
+// check compares the host's versions with the freeze record.
+func check(w io.Writer, freeze string, got map[string]string) int {
+	c, err := hostver.Compare(freeze, got)
+	if err != nil {
+		fmt.Fprintln(w, "hostversions:", err)
+		return 2
+	}
+	if !c.Compared {
+		fmt.Fprintf(w, "host versions not compared: no %s before the freeze (G137)\n", freeze)
+		return 0
+	}
+	if len(c.Differ) > 0 {
+		fmt.Fprintf(w, "host versions differ from %s: %s\n", freeze, strings.Join(c.Differ, " "))
+		return 1
+	}
+	return 0
+}
+
+// count counts the records whose host versions differ from the freeze
+// record, without the groups.
+func count(w io.Writer, freeze string, dirs []string) int {
+	want, err := hostver.Frozen(freeze)
+	if err != nil {
+		fmt.Fprintln(w, "hostversions:", err)
+		return 2
+	}
+	c := hostver.CountRecords(want, dirs)
+	fmt.Fprintf(w, "records whose host versions differ from the freeze record: %d of %d (unreadable %d), in %d pairs\n", c.Differ, c.Records, c.Unreadable, c.Pairs)
+	return 0
 }

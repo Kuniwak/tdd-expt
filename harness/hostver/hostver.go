@@ -121,15 +121,15 @@ func CountRecords(want map[string]string, dirs []string) Count {
 		if err == nil {
 			err = json.Unmarshal(b, &got)
 		}
-		switch {
-		case err != nil:
+		if err != nil {
 			c.Unreadable++
-		case len(differ(want, got)) > 0:
-			c.Differ++
-		default:
+			pairs[pair] = true
 			continue
 		}
-		pairs[pair] = true
+		if len(differ(want, got)) > 0 {
+			c.Differ++
+			pairs[pair] = true
+		}
 	}
 	c.Pairs = len(pairs)
 	return c
