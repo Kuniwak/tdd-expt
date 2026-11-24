@@ -749,3 +749,18 @@ API の再試行の時間を時間コストから除き（`cost`、`trial`）、
 - cmd/runtrial は、足した `run.config` の変異をすべて殺した（`TestConfig_*`）。覆わない 77 件は、前と同じコンテナと Claude Code の起動、読み取りの時間切れの定数、`docker exec` の呼び出しである。
 - `scripts/pairs.sh` の attempt の後の確かめ、`PAIRS_KEEP_PATH`、終わるときに監視を待つことは gremlins の対象外で、`cmd/runtrial` の `TestPairsScript_*` と `hostmon` の `TestPairsScript_shouldRunTheMonitorAndStopItAtTheEnd` で確かめた。
 - `analysis/` の G141、G142 の変更は gremlins の対象外で、`check_primary.R`、`check_secondary.R`、`check_design.R`、`check_lambda.R` で確かめた。
+
+## 11 回目の独立した監査の対応の後（2026-11-24、G145〜G147）
+
+段階のターンを送る前に期限で打ち切った試行の行（`dataset`）と、追記の理由を引数で受けて次の行に書くこと（`hostver`、`cmd/hostversions`）を変えた後に、変えた 3 つのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ動かした。測った版は 61d0180 で、`hostver` は理由の確かめを if の列に書き直した後の 9b78eef（どちらも `git archive` で書き出した木）である。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。閾値（A17）を課すパッケージは含まれない。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| dataset | 72 | 3 | 0 | 96.00% | 対象外 |
+| hostver | 47（初回 46） | 1 | 3（初回 4） | 97.92%（初回 97.87%） | 対象外 |
+| cmd/hostversions | 19 | 0 | 0 | 100% | 対象外 |
+
+- dataset は、足した打ち切りの段階の行の変異をすべて殺した。生き残り 3 件は、`FirstPairs` と `Resends` の並べ替えの比較の `<` を `<=` にする変異で、等価である（組の番号も、種類と群の組も重ならないので、並びが変わらない）。
+- hostver は、初回（61d0180）に、理由の確かめの `switch` の `case` の式の変異 1 件を `gremlins` が覆わないと数えた。テストはすべての分岐を通っている。分岐を if の列に書き直し（振る舞いは同じ）、殺した。生き残り 1 件と覆わない 3 件は、前の測定と同じ（`inEffect` の等価な境界、`Versions` の 2 件、変数の初期化の文字列の連結）である。
+- cmd/runtrial は Go のコードを変えていない（テストだけ足した）ので、測っていない。`scripts/pairs.sh`、`pilot-b.sh`、`measure42.sh` の 4 回目の attempt の後の扱いと `PAIRS_KEEP_PATH` は gremlins の対象外で、`cmd/runtrial` の `TestPairsScript_*`、`TestPilotBScript_*`、`TestMeasure42Script_*` で確かめた。
+- `analysis/check_secondary.R` の足した例は gremlins の対象外で、解析のイメージで通した。
