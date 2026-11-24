@@ -734,3 +734,18 @@ API の再試行の時間を時間コストから除き（`cost`、`trial`）、
 - cmd/runtrial は、足した `hookClock` の読み直しと時間切れ、`pause` の待った時間、`ended`、`truncated` の期限の判定、`summary` の変異をすべて殺した。覆わない 77 件は、前と同じコンテナと Claude Code の起動に加え、読み取りの時間切れの定数（`10 * time.Second`。定数の式で、値はテストで確かめている）と `docker exec` の呼び出しである。`hookClock` のデータ競合は、`go test -race` で検出するテスト（`TestHookClock_shouldLetTheSessionAndTheTrialReadAtOnce`）で確かめた。`scripts/pairs.sh` のホストの版の確かめは gremlins の対象外で、偽の `hostversions` で動かす `TestPairsScript_*`（`pairs_host_test.go`）で確かめた。
 - hostver と cmd/hostversions は、初回（0137751）に、`switch` の `case` の式の変異を `gremlins` が覆わないと数えた。テストはすべての分岐を通っている（`go test -cover` で 100%）。分岐を if の列に書き直し（振る舞いは同じ）、すべて殺した。hostver の覆わない 2 件は、ホストの `node`、`java`、`ruby` を動かす `Versions` の中である。
 - `analysis/primary.R` と `run_primary.R` の `timing=` は gremlins の対象外で、`check_primary.R` で確かめた。
+
+## 10 回目の独立した監査と DR-121 の対応の後（2026-11-24、G141〜G144、G136 と G137 への追記）
+
+オラクルのホストの版の記録と比べ方（`hostver`、`cmd/hostversions`。凍結の行を 1 本に限り、追記の行を足し、attempt の後の行と版ごとの組の数を数える）と、試行の設定の組み立て（`cmd/runtrial` の `run.config`）を変えた後に、変えた 3 つのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で、パッケージごとに 1 つずつ動かした。測った版は b1c36cf（`git archive` で書き出した木）である。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。閾値（A17）を課すパッケージは含まれない。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| hostver | 44 | 1 | 3 | 97.78% | 対象外 |
+| cmd/hostversions | 18 | 0 | 0 | 100% | 対象外 |
+| cmd/runtrial | 122 | 0 | 77 | 100% | 対象外 |
+
+- hostver の生き残り 1 件は、`inEffect` の `j > 0` を `j >= 0` にする変異で、等価である（`j = 0` の凍結の行は時刻が 0 なので、どちらでも添字 0 を選ぶ）。覆わない 3 件は、ホストの `node`、`java`、`ruby` を動かす `Versions` の 2 件と、パッケージの変数の初期化の文字列の連結（定数の式で、値はテストで確かめている）である。
+- cmd/runtrial は、足した `run.config` の変異をすべて殺した（`TestConfig_*`）。覆わない 77 件は、前と同じコンテナと Claude Code の起動、読み取りの時間切れの定数、`docker exec` の呼び出しである。
+- `scripts/pairs.sh` の attempt の後の確かめ、`PAIRS_KEEP_PATH`、終わるときに監視を待つことは gremlins の対象外で、`cmd/runtrial` の `TestPairsScript_*` と `hostmon` の `TestPairsScript_shouldRunTheMonitorAndStopItAtTheEnd` で確かめた。
+- `analysis/` の G141、G142 の変更は gremlins の対象外で、`check_primary.R`、`check_secondary.R`、`check_design.R`、`check_lambda.R` で確かめた。
