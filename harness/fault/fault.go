@@ -48,12 +48,18 @@ func Classify(dir string) (Class, string) {
 		return HarnessSide, s.Error
 	}
 	if s.Summary.Outcome == trial.TruncatedAt {
+		last := lastTurn(dir)
+		// A turn whose API retries used up the wait budget is stopped there
+		// and truncates the trial like a resend does (G117), but is named
+		// apart from it (G134).
+		if last.Turn.RetryCapped {
+			return AgentSide, "truncated at a turn whose API retries used up the wait budget"
+		}
 		// A turn that kept ending with an error is sent again until a cap
 		// truncates the trial; the pair is not redone (DR-114).
 		if s.Summary.TruncatedAtError {
 			return AgentSide, "truncated while resending a turn that ended with an error"
 		}
-		last := lastTurn(dir)
 		if last.Turn.TokenCapped {
 			return AgentSide, "truncated at a turn stopped at the token cap"
 		}
@@ -81,10 +87,10 @@ type ending struct {
 }
 
 // lastTurn returns how the last turn of turns.jsonl ended: stopped in its
-// middle at the token cap or at the time limit (formal-plan.md 1.11), or
-// followed by a wait for the usage limit, which name the path without the
-// group or a value (G123, G125, G129). It is the zero value without a
-// readable last turn.
+// middle at the token cap, at the time limit (formal-plan.md 1.11) or at
+// the wait budget by its API retries, or followed by a wait for the usage
+// limit, which name the path without the group or a value (G123, G125,
+// G129, G134). It is the zero value without a readable last turn.
 func lastTurn(dir string) ending {
 	b, err := os.ReadFile(filepath.Join(dir, "turns.jsonl"))
 	if err != nil {

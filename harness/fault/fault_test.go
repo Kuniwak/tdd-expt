@@ -87,7 +87,7 @@ func TestClassify_shouldNameATruncationAtATurnStoppedAtTheTimeLimit(t *testing.T
 	}{
 		"stopped at the time limit": {`{"Stopped":true}`, "truncated at a turn stopped at the time limit"},
 		// the retry budget is the wait budget's (G117)
-		"stopped at the retry budget": {`{"Stopped":true,"RetryCapped":true}`, "truncated"},
+		"stopped at the retry budget": {`{"Stopped":true,"RetryCapped":true}`, "truncated at a turn whose API retries used up the wait budget"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -109,6 +109,28 @@ func TestClassify_shouldNameATruncationAtATurnStoppedAtTheTimeLimit(t *testing.T
 				t.Errorf("want the agent side, %q, got %v, %q", tc.want, got, reason)
 			}
 		})
+	}
+}
+
+func TestClassify_shouldNameATruncationAtATurnWhoseRetriesUsedUpTheWaitBudget(t *testing.T) {
+	// setup: the last turn's API retries used up the wait budget; the trial
+	// records it as truncated at an error (G117), but the reason names the
+	// retries
+	dir := t.TempDir()
+	summary := `{"summary":{"Outcome":1,"TruncatedAtError":true},"error":""}`
+	turns := `{"Stage":1,"Turn":{"Completed":true}}` + "\n" + `{"Stage":2,"Turn":{"Stopped":true,"RetryCapped":true}}` + "\n"
+	for name, body := range map[string]string{"summary.json": summary, "turns.jsonl": turns} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// execute
+	got, reason := fault.Classify(dir)
+
+	// assert
+	if got != fault.AgentSide || reason != "truncated at a turn whose API retries used up the wait budget" {
+		t.Errorf("want the agent side, at a turn whose retries used up the wait budget, got %v, %q", got, reason)
 	}
 }
 

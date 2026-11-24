@@ -114,7 +114,7 @@ for r in $(bash scripts/records.sh ../runs/main-check/pair5001/attempt1); do go 
 - `pairs.log` が `pair 5001 attempt 1: faults=[agent agent ] health=ok` の 1 行だけで、`done.txt` が 1 行、`missing.txt` が空であること。
 - `cmd/classify` の行が `2 agent truncated at a turn stopped at the token cap` の 1 行だけであること（両試行がターンの途中でトークンの上限に当たって打ち切られ、どちらの行がどちらの群かは並べ替えと `uniq -c` で分からない。G123）。
 
-`attempt 2` の行があるか、`harness` か `health=fail` が出たら、ハーネスの欠陥として、「ハーネスの故障を盲検のまま調べる」の節の形で理由を調べ、TDD で直してから新しいディレクトリ（`runs/main-check2` など）でやり直す。`agent truncated`（ターンの後の判定での打ち切り）や `agent truncated while resending a turn that ended with an error`（送り直しの途中か、待ちの予算が尽きた打ち切り）の行、`none` の行（打ち切られずに終わった）が出たら、ターンの途中のトークンの上限が働かなかったおそれがあるので、利用者に伝える。
+`attempt 2` の行があるか、`harness` か `health=fail` が出たら、ハーネスの欠陥として、「ハーネスの故障を盲検のまま調べる」の節の形で理由を調べ、TDD で直してから新しいディレクトリ（`runs/main-check2` など）でやり直す。`agent truncated`（ターンの後の判定での打ち切り）や `agent truncated while resending a turn that ended with an error`（送り直しの途中か、ターンを止めずに待ちの予算が尽きた打ち切り）、`agent truncated at a turn whose API retries used up the wait budget`（ターンの中の API の再試行で待ちの予算が尽きた打ち切り。G117、G134）の行、`none` の行（打ち切られずに終わった）が出たら、ターンの途中のトークンの上限が働かなかったおそれがあるので、利用者に伝える。
 利用枠は、予備実験の段階 1 の 2 試行分と、段階 2 の 2 つのターンの最初の部分を見込む。
 
 
