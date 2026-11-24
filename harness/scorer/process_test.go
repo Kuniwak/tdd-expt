@@ -95,8 +95,9 @@ func TestProcess_Call(t *testing.T) {
 }
 
 func TestProcess_Call_shouldRecoverAfterATimeout(t *testing.T) {
-	// setup
-	p := startSubject(t, "loop", 1*time.Second)
+	// setup: theta also bounds the loading of the subject, which takes over
+	// a second on a loaded host
+	p := startSubject(t, "loop", 3*time.Second)
 	if r, err := p.Call("loop", requirement.ModeNone); err != nil || r.Outcome != scorer.TimedOut {
 		t.Fatalf("want a timeout first, got (%+v, %v)", r, err)
 	}
