@@ -62,6 +62,24 @@ func TestScanTranscript_shouldCountAFallOfTheContextWithoutACompactionEvent(t *t
 	}
 }
 
+func TestScanTranscript_shouldLeaveOutAMessageClaudeCodeMadeWithoutAnAPICall(t *testing.T) {
+	// setup: Claude Code ends with a message of its own (model <synthetic>),
+	// whose usage is all 0
+	tr := strings.Join([]string{
+		assistant(120000, ""),
+		assistant(0, ""),
+		`{"type":"result"}`,
+	}, "\n")
+
+	// execute
+	got, err := scanTranscript(strings.NewReader(tr))
+
+	// assert
+	if err != nil || got.drops != 0 || len(got.contexts) != 1 || got.contexts[0] != 120000 {
+		t.Errorf("got %+v, %v; want no drop and the context of the API call", got, err)
+	}
+}
+
 func TestScanTranscript_shouldLeaveOutTheSubagentsContext(t *testing.T) {
 	// setup: a subagent's API calls start from a small context of their own
 	tr := strings.Join([]string{

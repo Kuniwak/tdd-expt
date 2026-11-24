@@ -196,7 +196,10 @@ func scanTranscript(tf io.Reader) (transcript, error) {
 			u := e.Message.Usage
 			ctx := u.Input + u.CacheRead + u.CacheCreate
 			turnMax = max(turnMax, ctx)
-			if e.ParentToolUseID == nil {
+			// A message Claude Code makes without an API call (model
+			// <synthetic>, such as an error it reports) has a usage of 0
+			// and says nothing of the context.
+			if e.ParentToolUseID == nil && ctx > 0 {
 				if isDrop(ctx, peak) {
 					t.drops++
 					peak = ctx
