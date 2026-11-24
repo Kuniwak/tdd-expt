@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,7 @@ func writeFreeze(t *testing.T, v map[string]string) string {
 func TestRun_shouldPrintTheLineForTheFreezeRecord(t *testing.T) {
 	// execute
 	var out bytes.Buffer
-	code := run(&out, nil, versions)
+	code := run(&out, io.Discard, nil, versions)
 
 	// assert
 	if code != 0 || out.String() != hostver.Line(host)+"\n" {
@@ -38,7 +39,7 @@ func TestRun_shouldPrintTheLineForTheFreezeRecord(t *testing.T) {
 func TestRun_shouldPassTheCheckWithTheFrozenVersions(t *testing.T) {
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-check", writeFreeze(t, host)}, versions)
+	code := run(&out, io.Discard, []string{"-check", writeFreeze(t, host)}, versions)
 
 	// assert
 	if code != 0 || out.Len() != 0 {
@@ -52,7 +53,7 @@ func TestRun_shouldFailTheCheckNamingTheToolsThatDiffer(t *testing.T) {
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-check", writeFreeze(t, old)}, versions)
+	code := run(&out, io.Discard, []string{"-check", writeFreeze(t, old)}, versions)
 
 	// assert
 	if code != 1 || !strings.Contains(out.String(), "differ") || !strings.Contains(out.String(), "node") || strings.Contains(out.String(), "ruby") {
@@ -63,7 +64,7 @@ func TestRun_shouldFailTheCheckNamingTheToolsThatDiffer(t *testing.T) {
 func TestRun_shouldTellTheCheckComparedNothingBeforeTheFreeze(t *testing.T) {
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-check", filepath.Join(t.TempDir(), "freeze.md")}, versions)
+	code := run(&out, io.Discard, []string{"-check", filepath.Join(t.TempDir(), "freeze.md")}, versions)
 
 	// assert (G137)
 	if code != 0 || !strings.Contains(out.String(), "not compared") {
@@ -80,7 +81,7 @@ func TestRun_shouldFailTheCheckOnARecordWithoutTheLine(t *testing.T) {
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-check", path}, versions)
+	code := run(&out, io.Discard, []string{"-check", path}, versions)
 
 	// assert
 	if code != 2 || out.Len() == 0 {
@@ -99,7 +100,7 @@ func TestRun_shouldFailTheCheckOnARecordWithTwoLines(t *testing.T) {
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-check", path}, versions)
+	code := run(&out, io.Discard, []string{"-check", path}, versions)
 
 	// assert
 	if code != 2 || !strings.Contains(out.String(), "2 lines") {
@@ -135,7 +136,7 @@ func TestRun_shouldCountTheAcceptedPairsWithAHostChangeAndByVersion(t *testing.T
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", freeze, writeRuns(t)}, versions)
+	code := run(&out, io.Discard, []string{"-count", freeze, writeRuns(t)}, versions)
 
 	// assert
 	want := "accepted pairs whose host versions differed after their attempt: 1 of 2 (attempts with the difference: 1)\n" +
@@ -148,7 +149,7 @@ func TestRun_shouldCountTheAcceptedPairsWithAHostChangeAndByVersion(t *testing.T
 func TestRun_shouldCountWithoutTheFreezeRecordBeforeItExists(t *testing.T) {
 	// execute: the shakedown, before the fixing before the pilot b (G137)
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", filepath.Join(t.TempDir(), "freeze.md"), writeRuns(t)}, versions)
+	code := run(&out, io.Discard, []string{"-count", filepath.Join(t.TempDir(), "freeze.md"), writeRuns(t)}, versions)
 
 	// assert
 	want := "accepted pairs whose host versions differed after their attempt: 1 of 2 (attempts with the difference: 1)\n" +
@@ -167,7 +168,7 @@ func TestRun_shouldFailToCountWithAMalformedFreezeRecord(t *testing.T) {
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", freeze, writeRuns(t)}, versions)
+	code := run(&out, io.Discard, []string{"-count", freeze, writeRuns(t)}, versions)
 
 	// assert
 	if code != 2 {
@@ -178,7 +179,7 @@ func TestRun_shouldFailToCountWithAMalformedFreezeRecord(t *testing.T) {
 func TestRun_shouldFailToCountWithoutPairsLog(t *testing.T) {
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", writeFreeze(t, host), t.TempDir()}, versions)
+	code := run(&out, io.Discard, []string{"-count", writeFreeze(t, host), t.TempDir()}, versions)
 
 	// assert
 	if code != 2 || out.Len() == 0 {
@@ -197,7 +198,7 @@ func TestRun_shouldFailToCountWithAMalformedDoneTxt(t *testing.T) {
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-count", writeFreeze(t, host), runs}, versions)
+	code := run(&out, io.Discard, []string{"-count", writeFreeze(t, host), runs}, versions)
 
 	// assert
 	if code != 2 {
@@ -213,7 +214,7 @@ func TestRun_shouldPrintTheLineOfAddedVersionsAndTheReasonOnTheNextLine(t *testi
 
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-add", "Ruby could not be restored"}, versions)
+	code := run(&out, io.Discard, []string{"-add", "Ruby could not be restored"}, versions)
 
 	// assert (DR-121, G144)
 	if code != 0 || out.String() != hostver.AddedLine(at, host)+"\nRuby could not be restored\n" {
@@ -224,7 +225,7 @@ func TestRun_shouldPrintTheLineOfAddedVersionsAndTheReasonOnTheNextLine(t *testi
 func TestRun_shouldPrintNoAddedLineWithABadReason(t *testing.T) {
 	// execute
 	var out bytes.Buffer
-	code := run(&out, []string{"-add", "two\nlines"}, versions)
+	code := run(&out, io.Discard, []string{"-add", "two\nlines"}, versions)
 
 	// assert
 	if code != 2 || strings.Contains(out.String(), "host-versions-added") {
@@ -236,7 +237,7 @@ func TestRun_shouldFailOnUnknownArguments(t *testing.T) {
 	for _, args := range [][]string{{"-check"}, {"-count"}, {"-count", "a"}, {"-count", "a", "b", "c"}, {"-add"}, {"-add", "a", "b"}, {"-what", "x"}} {
 		// execute
 		var out bytes.Buffer
-		code := run(&out, args, versions)
+		code := run(&out, io.Discard, args, versions)
 
 		// assert
 		if code != 2 {

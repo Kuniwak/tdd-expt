@@ -36,10 +36,10 @@ import (
 var now = time.Now
 
 func main() {
-	os.Exit(run(os.Stdout, os.Args[1:], hostver.Versions))
+	os.Exit(run(os.Stdout, os.Stderr, os.Args[1:], hostver.Versions))
 }
 
-func run(w io.Writer, args []string, versions func() map[string]string) int {
+func run(w, _ io.Writer, args []string, versions func() map[string]string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(w, hostver.Line(versions()))
 		return 0
