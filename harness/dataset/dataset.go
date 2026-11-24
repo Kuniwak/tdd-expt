@@ -139,6 +139,12 @@ func RowsWith(pair, typ, group string, s trial.Summary, x Extra) []Row {
 	for k := range s.PerStage {
 		stages = append(stages, k)
 	}
+	// A trial truncated before it sent a turn of its stage, when the trials
+	// ended (DR-120, G139), has no cost of the stage; the stage still has
+	// its rows, censored at cost 0 (G145).
+	if _, ok := s.PerStage[s.Stage]; s.Outcome == trial.TruncatedAt && !ok {
+		stages = append(stages, s.Stage)
+	}
 	sort.Ints(stages)
 	var out []Row
 	for _, k := range stages {

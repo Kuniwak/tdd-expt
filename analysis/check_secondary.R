@@ -280,6 +280,21 @@ zm <- tryCatch(secondary_models(zsim, n = 12, caps = zcaps, human = list("5" = d
 check(!is.null(zm) && all(is.finite(zm$estimate[zm$param == "gamma"])), "the model-based secondary outcomes run on data with a stage truncated at 0")
 zfs <- tryCatch(form_sensitivity(zsim, stage_plan(12, milestones = 12), metrics = "tok", B_boot = 5), error = function(e) NULL)
 check(!is.null(zfs) && is.finite(zfs$estimate[zfs$analysis == "linear k" & zfs$param == "gamma"]), "the functional form runs on data with a stage truncated at 0")
+# The rows cmd/dataset writes for a T trial cut at stage 2 before its turn
+# there (G139, G145): stage 2 censored at cost 0 in every metric. The trial
+# is truncated, its final sum a lower bound, and condition 3 tips the pair
+# against "better" (G72 (b)); the sensitivity analysis gives stage 2 its cap
+# (G142).
+etsv <- rbind(trial_rows(1, "T", c(1, 0), truncated = TRUE, n = 2), trial_rows(1, "C", c(5, 5), n = 2),
+              trial_rows(2, "T", c(1, 1), n = 2), trial_rows(2, "C", c(2, 2), n = 2))
+etf <- trial_frame(etsv, n = 2)
+et <- etf[etf$trial == "1-T", ]
+check(et$truncated && et$final_bound && et$final_tok == 1 && et$completed == 1, "trial frame: a trial cut at stage 2 before its turn is truncated there")
+check(payback_ratio(etf, "tok", "better") == Inf && near(payback_ratio(etf, "tok", "worse"), sqrt(0.1 * 0.5)),
+      "condition 3: a T trial cut before its turn counts as an infinite ratio for better")
+ef <- fill_truncated(etsv, data.frame(stage = 1:2, tok = 1e3, time = 1e5), n = 2)
+check(all(ef$cost[ef$trial == "1-T" & ef$stage == 2 & ef$metric == "tok"] == 1e3) && all(ef$cost[ef$trial == "1-T" & ef$stage == 2 & ef$metric == "time"] == 1e5) &&
+      all(ef$cens[ef$metric %in% c("tok", "time")] == 0), "fill_truncated: the stage cut before its turn gets its cap in tok and time")
 
 if (length(failures) > 0) quit(status = 1)
 cat("all checks passed\n")

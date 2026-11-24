@@ -467,3 +467,67 @@ func TestRows_shouldCensorAStageTruncatedWhileResendingAtItsRecordedCost(t *test
 		}
 	}
 }
+
+func TestRowsWith_shouldAddTheStageTruncatedBeforeItsTurnAtCostZero(t *testing.T) {
+	// setup: the trials ended after the turn of stage 1 passed it, so the
+	// trial was truncated at stage 2 without its turn (DR-120, G139); the
+	// summary has no cost of stage 2
+	s := trial.Summary{Outcome: trial.TruncatedAt, Stage: 2, PerStage: map[int]cost.Cost{1: {Tok: 5, Time: time.Second}},
+		SendBacks: map[int]int{}}
+	x := dataset.Extra{Breakdown: map[int]dataset.Kinds{1: {Input: 5}}, Residual: math.NaN()}
+
+	// execute
+	rows := dataset.RowsWith("1", "a", "T", s, x)
+
+	// assert: every metric of stage 2 has a row at cost 0, censored, after
+	// those of stage 1
+	n := 0
+	for i, r := range rows {
+		if r.Stage != 2 {
+			if r.Cens {
+				t.Errorf("want stage %d not censored, got %+v", r.Stage, r)
+			}
+			continue
+		}
+		n++
+		if !r.Cens || r.Cost != 0 || r.Reached != 2 || r.Completed || r.SendBacks != 0 || !math.IsNaN(r.Q) || i < 8 {
+			t.Errorf("want stage 2 censored at cost 0 after stage 1, got row %d %+v", i, r)
+		}
+	}
+	if n != 8 {
+		t.Errorf("want 8 rows of stage 2, got %d", n)
+	}
+}
+
+func TestRows_shouldAddTheStageTruncatedBeforeTheFirstTurn(t *testing.T) {
+	// setup: the trials ended before the trial sent its first turn
+	s := trial.Summary{Outcome: trial.TruncatedAt, Stage: 1, PerStage: map[int]cost.Cost{}}
+
+	// execute
+	rows := dataset.Rows("1", "a", "C", s)
+
+	// assert
+	if len(rows) != 2 || rows[0].Metric != "tok" || rows[1].Metric != "time" {
+		t.Fatalf("want the tok and time rows of stage 1, got %+v", rows)
+	}
+	for _, r := range rows {
+		if r.Stage != 1 || !r.Cens || r.Cost != 0 {
+			t.Errorf("want stage 1 censored at cost 0, got %+v", r)
+		}
+	}
+}
+
+func TestRows_shouldAddNoStageToACompletedTrial(t *testing.T) {
+	// setup: a completed trial's Stage is its last stage, which it has
+	s := trial.Summary{Outcome: trial.Completed, Stage: 3, PerStage: map[int]cost.Cost{1: {Tok: 1}, 2: {Tok: 2}}}
+
+	// execute
+	rows := dataset.Rows("1", "a", "C", s)
+
+	// assert
+	for _, r := range rows {
+		if r.Stage == 3 {
+			t.Errorf("want no row of stage 3, got %+v", r)
+		}
+	}
+}
