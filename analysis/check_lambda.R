@@ -72,6 +72,12 @@ na2_fit <- function(d) if (!startsWith(d$pair[1], "m0-")) NA_real_ else diff_fit
 l3 <- lambda_from_gammas(model_gammas(fake, c(0, 1, 2), "tok", B_boot = 10, stages = p29$stages, center = p29$center, milestones = p29$milestones, fit = na2_fit))
 check(l3$models == 1 && is.na(l3$lambda) && is.na(l3$lo) && grepl("推定できなかった", lambda_statement(l3)), "fewer than two estimated models: lambda NA")
 check(inherits(tryCatch(lambda_table(fake[1], 0), error = function(e) e), "error"), "one model is refused")
+# A stage truncated at a cost of 0 (G139) is left out of every model's data (G141).
+zfake <- fake
+zfake[[2]] <- rbind(zfake[[2]], data.frame(pair = "m1-1", trial = "m1-1-1", group = 1, type = zfake[[2]]$type[1], stage = 30, metric = "tok", cost = 0, cens = 1))
+calls <- -100
+zg <- model_gammas(zfake, c(0, 1, 2), "tok", B_boot = 5, stages = 4:30, center = p29$center, milestones = p29$milestones, fit = diff_fit)
+check(all(is.finite(zg$table$gamma)) && all(is.finite(zg$boot)), "a censored row of cost 0 does not reach the fits")
 
 # ---- the whole chain with the primary model of 2.1 ----
 # tok: gamma = -0.1, -0.3, -0.5 by q = 0, 1, 2 (lambda = -0.2); time: flat at -0.3 (lambda = 0).

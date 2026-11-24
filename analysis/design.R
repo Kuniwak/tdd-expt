@@ -276,9 +276,10 @@ predictor_value <- function(x, kind) {
 # y is the mean log per-stage cost of the observed stages among k+1..k+5 (a
 # truncated stage enters at its lower bound; assumption G50), complete is
 # TRUE when all five are observed and none is truncated, and now is the log
-# cost of stage k. x is standardized over the rows.
+# cost of stage k. A stage truncated at a cost of 0 is not observed (G141).
+# x is standardized over the rows.
 prediction_data <- function(design, cost, metric, cost_metric, n = 43, first = 4, window = 5) {
-  cs <- cost[cost$metric == cost_metric, ]
+  cs <- informative_rows(cost[cost$metric == cost_metric, ])
   key <- paste(cs$trial, cs$stage)
   d <- design[!is.na(design[[metric]]) & design$stage >= first & design$stage <= n - window, ]
   rows <- lapply(seq_len(nrow(d)), function(i) {

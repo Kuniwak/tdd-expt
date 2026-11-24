@@ -138,6 +138,13 @@ check(nrow(w) == 1 && !w$complete, "a window reaching the truncated stage is kep
 check(!any(pdat$trial == "1-T" & pdat$stage > 29), "no window without an observed stage after k")
 w <- pdat[pdat$trial == "2-C" & pdat$stage == 10, ]
 check(near(w$y, mean(log(sim_cost$cost[sim_cost$trial == "2-C" & sim_cost$metric == "tok" & sim_cost$stage %in% 11:15]))), "y is the mean log cost of k+1..k+5")
+zcost <- sim_cost
+zcost$cost[zcost$trial == "1-T" & zcost$stage == 30 & zcost$metric == "tok"] <- 0
+zdat <- prediction_data(sim_design, zcost, "McCabeMaxShare", "tok")
+w <- zdat[zdat$trial == "1-T" & zdat$stage == 27, ]
+check(all(is.finite(zdat$y)) && nrow(w) == 1 && !w$complete &&
+        near(w$y, mean(log(sim_cost$cost[sim_cost$trial == "1-T" & sim_cost$metric == "tok" & sim_cost$stage %in% 28:29]))),
+      "a stage truncated at a cost of 0 is not observed in the window (G141)")
 check(near(predictor_value(0, "count"), 0) && is.na(predictor_value(0, "ratio")) && predictor_value(-1, "diff") == -1, "predictor transforms by kind")
 
 tab <- prediction_table(sim_design, sim_cost, metrics = c("McCabeMaxShare", "Rework"), B = 30)

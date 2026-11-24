@@ -1,6 +1,6 @@
 # The stages of the analysis (formal-plan.md 1.2, 2.1, DR-084): the primary
 # model's first and last stage and the milestones, shared by model.R and
-# design.R.
+# design.R, and the rows of the cost TSV that the log-cost analyses read.
 
 # Stages of the primary model (formal-plan.md 2.1, DR-084).
 first_stage <- 4
@@ -85,3 +85,11 @@ stage_plan_from_file <- function(path, center = NULL) {
   p$order <- order
   p
 }
+
+# The rows of a cost TSV of harness/cmd/dataset that the analyses on log
+# cost read: a stage truncated at an observed cost of 0 (no turn sent there
+# after 2026-12-18 0:00, G139) is a right-censored value with a lower bound
+# of 0, which adds nothing to the likelihood and has no log, so its row is
+# dropped (G141). A row holds one metric, so a metric whose cost at the
+# stage is above 0 keeps it as a lower bound.
+informative_rows <- function(tsv) tsv[!(tsv$cens == 1 & tsv$cost == 0), , drop = FALSE]

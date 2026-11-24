@@ -29,7 +29,7 @@ plan <- plan_from_options(opt)
 # Rows of one metric for the pooled fit; source names the pairs apart.
 pooled_rows <- function(path, metric, source, temporary_milestone) {
   t <- read.delim(path)
-  t <- t[t$metric == metric & t$stage >= first_stage & t$stage <= last_stage, ]
+  t <- informative_rows(t[t$metric == metric & t$stage >= first_stage & t$stage <= last_stage, ])
   if (nrow(t) == 0) return(NULL)
   data.frame(pair = paste0(source, t$pair), trial = paste0(source, t$trial), group = 0, type = t$type,
              stage = t$stage, y = log(t$cost), cens = t$cens,

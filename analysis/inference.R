@@ -11,10 +11,10 @@ source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "model.R"))
 # with l_k centred on center (the mean of log k over the stages unless
 # given) and the milestones of the stage plan (stages.R, G75). form
 # "linear" uses k itself in place of log k (2.6, DR-111); center is then on
-# the scale of k.
+# the scale of k. A stage truncated at a cost of 0 is left out (G141).
 primary_data <- function(tsv, metric, stages = first_stage:last_stage, center = mean(log(stages)), milestones = get("milestones", envir = globalenv()),
                          form = "log") {
-  d <- tsv[tsv$metric == metric & tsv$stage %in% stages, ]
+  d <- informative_rows(tsv[tsv$metric == metric & tsv$stage %in% stages, ])
   data.frame(pair = as.character(d$pair), trial = as.character(d$trial), group = d$group, type = d$type,
              stage = d$stage, y = log(d$cost), cens = d$cens, center = rep(center, nrow(d)),
              milestone = as.numeric(d$stage %in% milestones), form = rep(form, nrow(d)))

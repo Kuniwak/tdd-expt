@@ -124,5 +124,23 @@ status5 <- suppressWarnings(system2("Rscript", c(file.path(model_dir, "run_prima
                                                  paste0("timing=", t_model), "interval=boot"), stdout = FALSE, stderr = FALSE))
 check(status5 != 0 && !file.exists(file.path(dir, "out5", "primary.tsv")), "run_primary.R stops when interval= differs from timing.txt")
 
+# ---- a stage truncated at an observed cost of 0 (G139, G141) ----
+# Trial 1-1 (T) is cut at stage 31 before any turn there: its tok row costs 0,
+# its time row 5 seconds. The tok row carries nothing and has no log.
+zero_cut <- function(d) {
+  d <- d[!(d$trial == "1-1" & d$stage > 30), ]
+  rbind(d, data.frame(pair = "1", trial = "1-1", group = 1, type = d$type[d$trial == "1-1"][1], stage = 31,
+                      metric = c("tok", "time"), cost = c(0, 5), cens = 1))
+}
+ztsv <- zero_cut(tsv)
+ztok <- primary_data(ztsv, "tok")
+check(!any(ztok$trial == "1-1" & ztok$stage == 31) && all(is.finite(ztok$y)), "primary data drop a censored row of cost 0")
+check(isTRUE(all.equal(estimate(ztok), estimate(primary_data(ztsv[!(ztsv$metric == "tok" & ztsv$stage == 31 & ztsv$trial == "1-1"), ], "tok")))),
+      "the estimates are those without the row")
+ztime <- primary_data(ztsv, "time")
+check(any(ztime$trial == "1-1" & ztime$stage == 31 & ztime$cens == 1), "the time row of the same stage, above 0, stays as a lower bound")
+ztab <- tryCatch(primary_table(ztsv, B_perm = 19, B_boot = 10), error = function(e) NULL)
+check(!is.null(ztab) && nrow(ztab) == 4 && all(is.finite(ztab$estimate)), "the primary table runs on data with a censored row of cost 0")
+
 if (length(failures) > 0) quit(status = 1)
 cat("all checks passed\n")

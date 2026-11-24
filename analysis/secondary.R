@@ -275,8 +275,9 @@ design_statement <- function(primary, models, tf, n = last_stage) {
 
 # The truncation sensitivity analysis (2.6): a truncated trial's stages
 # after the truncation get the cost of their cap B^m_k, uncensored; the
-# truncated stage keeps its lower bound, now uncensored (G72). caps is the
-# TSV of cmd/caps -table (stage, tok, time).
+# truncated stage keeps its lower bound, now uncensored (G72), unless the
+# bound is 0: nothing was spent there, and it gets its cap too (G142). caps
+# is the TSV of cmd/caps -table (stage, tok, time).
 fill_truncated <- function(tsv, caps, n = last_stage, metrics = c("tok", "time")) {
   out <- list(tsv[!(tsv$metric %in% metrics), ])
   for (m in metrics) {
@@ -285,6 +286,7 @@ fill_truncated <- function(tsv, caps, n = last_stage, metrics = c("tok", "time")
     for (i in which(d$cens == 1)) {
       j <- d$stage[i]
       d$cens[i] <- 0
+      if (d$cost[i] == 0) d$cost[i] <- caps[[m]][match(j, caps$stage)]
       if (j < n) {
         r <- d[rep(i, n - j), ]
         r$stage <- (j + 1):n

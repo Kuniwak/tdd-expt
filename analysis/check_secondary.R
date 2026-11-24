@@ -262,5 +262,24 @@ tf2 <- trial_frame(sim, 12); tp2 <- trial_pairs(tf2)
 plot_trials(tp2, trial_summary(tp2, B = 20, B_perm = 50), pf)
 check(file.exists(pf), "the per-trial figures")
 
+# ---- a stage truncated at an observed cost of 0 (G139, G141, G142) ----
+# The first T trial of sim is cut at stage 11 before any turn there: every
+# metric costs 0 at it, except the time, 5 seconds.
+zt <- sort(unique(sim$trial[sim$group == 1]))[1]
+zsim <- sim[!(sim$trial == zt & sim$stage == 12), ]
+zsim$cens[zsim$trial == zt & zsim$stage == 11] <- 1L
+zsim$cost[zsim$trial == zt & zsim$stage == 11] <- ifelse(zsim$metric[zsim$trial == zt & zsim$stage == 11] == "time", 5, 0)
+zcaps <- data.frame(stage = 1:12, tok = 1e3, time = 1e5)
+zf <- fill_truncated(zsim, zcaps, n = 12)
+zs <- zf[zf$trial == zt & zf$metric == "tok", ]; zs <- zs[order(zs$stage), ]
+check(identical(as.integer(zs$stage), 1:12) && all(zs$cost[11:12] == 1e3) && all(zs$cens == 0), "fill_truncated: a stage truncated at 0 gets its cap, as the stages after it")
+zw <- zf[zf$trial == zt & zf$metric == "time", ]; zw <- zw[order(zw$stage), ]
+check(zw$cost[11] == 5 && zw$cost[12] == 1e5 && all(zw$cens == 0), "fill_truncated: a stage above 0 keeps its lower bound")
+zm <- tryCatch(secondary_models(zsim, n = 12, caps = zcaps, human = list("5" = data.frame(stage = 1:12, tok = 1e9, time = 1e9)), B_perm = 9, B_boot = 9),
+               error = function(e) NULL)
+check(!is.null(zm) && all(is.finite(zm$estimate[zm$param == "gamma"])), "the model-based secondary outcomes run on data with a stage truncated at 0")
+zfs <- tryCatch(form_sensitivity(zsim, stage_plan(12, milestones = 12), metrics = "tok", B_boot = 5), error = function(e) NULL)
+check(!is.null(zfs) && is.finite(zfs$estimate[zfs$analysis == "linear k" & zfs$param == "gamma"]), "the functional form runs on data with a stage truncated at 0")
+
 if (length(failures) > 0) quit(status = 1)
 cat("all checks passed\n")
