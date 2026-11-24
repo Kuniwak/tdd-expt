@@ -363,3 +363,26 @@ func TestBackupRuns_shouldTryAUnitWithErrorsAgainOnTheNextRun(t *testing.T) {
 		t.Errorf("calls = %q, output = %q, want calibration replaced and nothing else", calls, out)
 	}
 }
+
+func TestBackupRuns_shouldBackUpADoneAttemptOfARunWithoutAMissingFile(t *testing.T) {
+	// setup: a run of an earlier pairs.sh that wrote done.txt but no missing.txt
+	runs := t.TempDir()
+	cal := filepath.Join(runs, "calibration")
+	write(t, filepath.Join(cal, "done.txt"), "201 c attempt1\n")
+	write(t, filepath.Join(cal, "pair201", "attempt1", "a.txt"), "a")
+	path, log := fakeGog(t)
+	keep := t.TempDir()
+	state := filepath.Join(t.TempDir(), "s.tsv")
+
+	// exercise
+	out, err := runBackupOutput(t, runs, state, path, log, keep)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	// verify
+	got := listArchive(t, filepath.Join(keep, "calibration.tar.zst"))
+	if !strings.Contains(got, "calibration/pair201/attempt1/a.txt") || !strings.Contains(out, "0 running attempt(s) left out") {
+		t.Errorf("calibration lists %q and the run says %q, want the done attempt in and none left out", got, out)
+	}
+}

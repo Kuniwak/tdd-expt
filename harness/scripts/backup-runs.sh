@@ -63,7 +63,7 @@ units() {
 # as N, matched against the first fields of the lines ("3 a attempt1",
 # "1 X attempt2", "S1 attempt1", "3 a", "1 X", "S1").
 finished() {
-  local a=$1 parent dir key m
+  local a=$1 parent dir key m lists=() f
   parent=$(dirname "$a")
   m=${a##*/attempt}
   [ -d "$runs/$parent/attempt$((m + 1))" ] && return 0
@@ -75,9 +75,12 @@ finished() {
   key=${parent#"$dir"/}
   [ "$dir" = . ] && key=$parent
   key=$(printf '%s\n' "$key" | tr / '\n' | sed -E 's/^(pair|rep)([0-9]+)$/\2/' | paste -sd ' ' -)
+  # A run of an earlier pairs.sh has no missing.txt, and awk stops at a file
+  # it cannot open: read only the lists that exist.
+  for f in done.txt missing.txt; do [ -f "$runs/$dir/$f" ] && lists+=("$runs/$dir/$f"); done
   awk -v k="$key" 'BEGIN { n = split(k, f, " ") }
     { m = 1; for (i = 1; i <= n; i++) if ($i != f[i]) m = 0; if (m && NF > 0) found = 1 }
-    END { exit !found }' "$runs/$dir/done.txt" "$runs/$dir/missing.txt" 2> /dev/null
+    END { exit !found }' "${lists[@]}" 2> /dev/null
 }
 
 # running lists the attempt directories of the trials still running,
