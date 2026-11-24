@@ -71,3 +71,28 @@ func TestHookClock_shouldTellTheHooksOfTheTurnSoFarWithoutAdvancing(t *testing.T
 		t.Errorf("want 2s, 5s, and 5s, got %v, %v, and %v", middle, later, end)
 	}
 }
+
+func TestHookClock_shouldLetTheSessionAndTheTrialReadAtOnce(t *testing.T) {
+	// setup: the session's clock reads the hooks of the turn so far from a
+	// timer's goroutine while the trial reads them at the end of a turn;
+	// go test -race finds a data race on what was read
+	h := &hookClock{read: func() (string, error) { return "t1\tBash\t0\t1000000000\n", nil }}
+	done := make(chan struct{})
+
+	// execute
+	go func() {
+		defer close(done)
+		for range 100 {
+			h.pending()
+		}
+	}()
+	for range 100 {
+		h.since()
+	}
+	<-done
+
+	// assert
+	if got := h.pending(); got != 0 {
+		t.Errorf("want nothing pending after the trial read every hook, got %v", got)
+	}
+}

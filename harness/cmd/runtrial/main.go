@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -578,10 +579,13 @@ func writeJSONFile(path string, v any) error {
 }
 
 // hookClock reads the hook times the snapshot hook appends in the container.
+// The session reads the hooks of the turn so far from a timer's goroutine
+// (pending) while the trial reads them at the end of a turn (since).
 type hookClock struct {
 	// read returns the contents of hook-times.tsv.
 	read func() (string, error)
-	seen int
+	mu   sync.Mutex
+	seen int // lines read by since; guarded by mu
 }
 
 // newHookClock reads the hook times of the trial's agent container.
@@ -593,7 +597,13 @@ func newHookClock(tr *env.Trial) *hookClock {
 
 // since returns the time of the hooks appended since the last call.
 func (h *hookClock) since() time.Duration {
-	total, n := h.after()
+	out, err := h.read()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil {
+		return 0
+	}
+	total, n := hooksAfter(out, h.seen)
 	h.seen = n
 	return total
 }
@@ -602,20 +612,23 @@ func (h *hookClock) since() time.Duration {
 // since without advancing past them: the hooks of the turn so far, by which
 // the session extends the turn's time limit (G125).
 func (h *hookClock) pending() time.Duration {
-	total, _ := h.after()
+	out, err := h.read()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil {
+		return 0
+	}
+	total, _ := hooksAfter(out, h.seen)
 	return total
 }
 
-// after returns the time of the hooks appended since the last call of since,
-// and the number of lines read; nothing when the file cannot be read.
-func (h *hookClock) after() (time.Duration, int) {
-	out, err := h.read()
-	if err != nil {
-		return 0, h.seen
-	}
+// hooksAfter returns the time of the hooks of hook-times.tsv after its
+// first seen lines, and the number of its lines. The file only grows, so it
+// can be read before taking the lock.
+func hooksAfter(out string, seen int) (time.Duration, int) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	var total time.Duration
-	for i := h.seen; i < len(lines); i++ {
+	for i := seen; i < len(lines); i++ {
 		f := strings.Split(lines[i], "\t")
 		if len(f) != 4 {
 			continue
