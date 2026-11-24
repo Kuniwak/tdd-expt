@@ -22,9 +22,14 @@
 # The main phase starts no pair, and no attempt of a pair, after the last
 # day to start one, six days before the deadline 2026-12-21 (DR-116,
 # decision 2); a pair already running goes on to its caps or completion.
-# PAIRS_BIN, a directory with runtrial, classify and health, and
-# PAIRS_TODAY, the day (YYYY-MM-DD) in place of today's, exist for the
-# tests.
+# Before each attempt, cmd/hostversions compares the versions of the host's
+# Node, JDK and Ruby, on which the oracles run, with the freeze record
+# docs/freeze.md; when they differ, the script stops as on a harness-side
+# fault without starting the attempt (G41, G136). Before the freeze there
+# is no record and nothing is compared (G137).
+# PAIRS_BIN, a directory with runtrial, classify, health and hostversions,
+# PAIRS_TODAY, the day (YYYY-MM-DD) in place of today's, and PAIRS_FREEZE,
+# the freeze record in place of ../docs/freeze.md, exist for the tests.
 set -u
 cd "$(dirname "$0")/.."
 phase=$1 first=$2 last=$3 runs=$4 token=$5 samples=${6:-} caps=${7:-}
@@ -36,7 +41,7 @@ export PATH="$HOME/.docker/bin:$PATH"
 bin=${PAIRS_BIN:-}
 if [ -z "$bin" ]; then
   bin=$(mktemp -d)
-  for c in runtrial classify health; do go build -o "$bin/$c" "./cmd/$c" || exit 1; done
+  for c in runtrial classify health hostversions; do go build -o "$bin/$c" "./cmd/$c" || exit 1; done
 fi
 mkdir -p "$runs"
 # The host monitor (assumptions-goal2.md G45) runs while the pairs run and
@@ -52,6 +57,17 @@ last_start=2026-12-15
 # too_late tells whether the main phase may start no more pair or attempt.
 too_late() { [ "$phase" = main ] && [[ "${PAIRS_TODAY:-$(date +%F)}" > "$last_start" ]]; }
 stop_late() { log "pair $pair: not started: the main phase starts no pair or attempt after $last_start (DR-116)"; }
+freeze=${PAIRS_FREEZE:-../docs/freeze.md}
+# check_host stops the script when the host's versions differ from the
+# freeze record (G136); a note that nothing was compared goes to the log.
+check_host() {
+  local msg
+  if ! msg=$("$bin/hostversions" -check "$freeze" 2>&1); then
+    log "pair $pair: not started: $msg (G41, G136)"
+    exit 1
+  fi
+  if [ -n "$msg" ]; then log "pair $pair: $msg"; fi
+}
 touch "$runs/types.txt" "$runs/done.txt" "$runs/missing.txt"
 for pair in $(seq "$first" "$last"); do
   # A pair already accepted or recorded as missing is skipped, so that the
@@ -71,6 +87,7 @@ for pair in $(seq "$first" "$last"); do
   used=$(ls -d "$runs/pair$pair"/attempt* 2>/dev/null | wc -l | tr -d ' ')
   for attempt in $(seq $((used + 1)) 4); do
     if too_late; then stop_late; break 2; fi
+    check_host
     dir="$runs/pair$pair/attempt$attempt"
     mkdir -p "$dir"
     # T goes to the first name drawn; the trials start in the order of the

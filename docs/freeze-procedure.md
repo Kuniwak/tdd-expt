@@ -160,7 +160,7 @@ A1〜A20 と G1〜G79 の判定の結果は DR-107、DR-108、DR-110 にあり�
 - 前もって作った標本の一覧の sha256（`find runs/samples -type f | sort | xargs shasum -a 256 | shasum -a 256`）。
 - エージェントと解析のイメージの ID（`docker image inspect --format '{{.Id}}' tdd-expt-agent:latest tdd-expt-analysis:latest`）。凍結の後はイメージを作り直さない（`build.sh` は `apt-get update` を使うので、作り直すと中身が変わりうる）。
 - Docker の仮想マシンのメモリ（`docker info --format '{{.MemTotal}}'`、G44）。
-- オラクルが使うホストの Node、JDK、Ruby の版（`node --version; java -version; ruby --version`）。凍結の後は更新しない（G41）。
+- オラクルが使うホストの Node、JDK、Ruby の版。`cd harness && go run ./cmd/hostversions` が出す `host-versions: ` で始まる 1 行を、そのまま 1 行で書く（コードブロックの中でよい）。`pairs.sh` は組の各 attempt の前にこの行とホストの版を比べ、違えば止まる（G136）。凍結の後は更新しない（G41）。
 
 凍結の対象のコミットの `scripts/` と `cmd/runtrial` に `-group` の引数が残っていないこと（`grep -rn -- '-group ' harness/scripts harness/cmd/runtrial/main.go` が何も出さないこと）を確かめる（DR-109 の決定 2）。
 

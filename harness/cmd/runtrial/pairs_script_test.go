@@ -54,7 +54,13 @@ echo '{}' > "$rec/summary.json"
 		filepath.Join(bin, "classify"): "#!/bin/bash\n" + logged("classify") + `
 if grep -qx "$(cat "$1/group.txt")" "$FAKE_FAULTS" 2>/dev/null && [ ! -e "$1/../../attempt2" ]; then echo "harness fake fault"; else echo "none completed"; fi
 `,
-		filepath.Join(bin, "health"):   "#!/bin/bash\n" + logged("health") + "echo OK\n",
+		filepath.Join(bin, "health"): "#!/bin/bash\n" + logged("health") + "echo OK\n",
+		// hostversions -check passes, or fails as the host would differ
+		// from the freeze record at $2 after FAKE_HOST_DIFFERS checks.
+		filepath.Join(bin, "hostversions"): "#!/bin/bash\n" + `echo "$*" >> "` + log + `/hostversions"
+n=$(wc -l < "` + log + `/hostversions" | tr -d ' ')
+if [ -n "${FAKE_HOST_DIFFERS:-}" ] && [ "$n" -gt "$FAKE_HOST_DIFFERS" ]; then echo "host versions differ from $2: node"; exit 1; fi
+`,
 		filepath.Join(stub, "docker"):  "#!/bin/bash\n" + logged("docker") + "case \"$1\" in events) exec sleep 600 ;; esac\nexit 0\n",
 		filepath.Join(stub, "python3"): "#!/bin/bash\n" + logged("python3") + "exec " + python + " \"$@\"\n",
 	}
