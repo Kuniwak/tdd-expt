@@ -31,8 +31,10 @@
 # (ITT; cmd/hostversions -count counts these lines). Before the fixing
 # before the pilot b writes the record, nothing is compared (G137).
 # PAIRS_BIN, a directory with runtrial, classify, health and hostversions,
-# PAIRS_TODAY, the day (YYYY-MM-DD) in place of today's, and PAIRS_FREEZE,
-# the freeze record in place of ../docs/freeze.md, exist for the tests.
+# PAIRS_TODAY, the day (YYYY-MM-DD) in place of today's, PAIRS_FREEZE, the
+# freeze record in place of ../docs/freeze.md, and PAIRS_KEEP_PATH, which
+# keeps Docker's directory off the front of the PATH so that the tests'
+# docker on the PATH is used, exist for the tests.
 set -u
 cd "$(dirname "$0")/.."
 phase=$1 first=$2 last=$3 runs=$4 token=$5 samples=${6:-} caps=${7:-}
@@ -40,7 +42,7 @@ if [ "$phase" = main ] && [ -z "$caps" ]; then echo "pairs.sh: the main phase ne
 plan=
 if [ -f "$runs/stage-plan.txt" ]; then plan="$runs/stage-plan.txt"
 elif [ "$phase" = main ]; then echo "pairs.sh: the main phase needs $runs/stage-plan.txt from cmd/paircount -write-stage-plan" >&2; exit 2; fi
-export PATH="$HOME/.docker/bin:$PATH"
+if [ -z "${PAIRS_KEEP_PATH:-}" ]; then export PATH="$HOME/.docker/bin:$PATH"; fi
 bin=${PAIRS_BIN:-}
 if [ -z "$bin" ]; then
   bin=$(mktemp -d)

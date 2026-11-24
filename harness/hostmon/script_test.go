@@ -40,6 +40,11 @@ func startMonitor(t *testing.T, out string, env ...string) *exec.Cmd {
 	return cmd
 }
 
+// exitLimit is how long the monitor may take to end after SIGTERM: bash runs
+// the trap after the command in progress, and docker stats may take up to
+// its bound of 30 seconds on a loaded host.
+const exitLimit = 45 * time.Second
+
 // waitExit waits for the monitor to end within the limit.
 func waitExit(t *testing.T, cmd *exec.Cmd, limit time.Duration) {
 	t.Helper()
@@ -64,28 +69,53 @@ func waitRows(t *testing.T, path string, n int, limit time.Duration) {
 	t.Fatalf("%s did not get %d rows within %v", path, n, limit)
 }
 
-// dockerEventsCount counts the processes of docker events that the monitor
-// starts.
-func dockerEventsCount(t *testing.T) int {
+// children returns the process IDs of the children of the process, its
+// docker events among them, and none of the other processes of the host.
+func children(t *testing.T, pid int) []int {
 	t.Helper()
-	out, _ := exec.Command("pgrep", "-f", "docker events --filter event=oom").Output()
-	return len(strings.Fields(string(out)))
+	out, _ := exec.Command("pgrep", "-P", strconv.Itoa(pid)).Output()
+	var ids []int
+	for _, f := range strings.Fields(string(out)) {
+		if id, err := strconv.Atoi(f); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// waitGone waits until none of the processes is running.
+func waitGone(t *testing.T, ids []int, limit time.Duration) {
+	t.Helper()
+	for deadline := time.Now().Add(limit); ; time.Sleep(200 * time.Millisecond) {
+		var left []int
+		for _, id := range ids {
+			if syscall.Kill(id, 0) == nil {
+				left = append(left, id)
+			}
+		}
+		if len(left) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("children of the monitor left running: %v", left)
+		}
+	}
 }
 
 func TestHostmonScript_shouldWriteTheRowsOfMemTSVAndStopOnSIGTERM(t *testing.T) {
 	// setup
 	skipUnlessIntegration(t)
 	out := filepath.Join(t.TempDir(), "hostmon")
-	before := dockerEventsCount(t)
 	cmd := startMonitor(t, out)
 
 	// exercise: wait for five rows rather than a fixed time, since a loaded
 	// host makes the slow rows overrun the interval.
-	waitRows(t, filepath.Join(out, "mem.tsv"), 5, 60*time.Second)
+	waitRows(t, filepath.Join(out, "mem.tsv"), 5, 120*time.Second)
+	kids := children(t, cmd.Process.Pid)
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	waitExit(t, cmd, 5*time.Second)
+	waitExit(t, cmd, exitLimit)
 
 	// verify: the header, at least five rows of 18 columns with increasing
 	// epochs, the fast values on every row and the slow values on some.
@@ -145,10 +175,10 @@ func TestHostmonScript_shouldWriteTheRowsOfMemTSVAndStopOnSIGTERM(t *testing.T) 
 	if !strings.HasPrefix(string(ev), "epoch\tevent\texit_code\n") {
 		t.Errorf("oom.tsv = %q", ev)
 	}
-	time.Sleep(time.Second)
-	if after := dockerEventsCount(t); after > before {
-		t.Errorf("docker events left running: %d before, %d after", before, after)
+	if len(kids) == 0 {
+		t.Error("want the monitor to have its docker events as a child")
 	}
+	waitGone(t, kids, 15*time.Second)
 }
 
 func TestHostmonScript_shouldEndWhenTheParentEnds(t *testing.T) {
@@ -162,18 +192,18 @@ func TestHostmonScript_shouldEndWhenTheParentEnds(t *testing.T) {
 	cmd := startMonitor(t, filepath.Join(t.TempDir(), "hostmon"), "HOSTMON_PARENT="+strconv.Itoa(parent.Process.Pid))
 
 	// exercise, verify
-	waitExit(t, cmd, 12*time.Second)
+	waitExit(t, cmd, exitLimit)
 }
 
 func TestHostmonScript_shouldAppendToTheRecordOfAnEarlierRun(t *testing.T) {
 	// setup
 	skipUnlessIntegration(t)
 	out := filepath.Join(t.TempDir(), "hostmon")
-	for range 2 {
+	for run := range 2 {
 		cmd := startMonitor(t, out)
-		time.Sleep(3 * time.Second)
+		waitRows(t, filepath.Join(out, "mem.tsv"), run+1, 120*time.Second)
 		_ = cmd.Process.Signal(syscall.SIGTERM)
-		waitExit(t, cmd, 5*time.Second)
+		waitExit(t, cmd, exitLimit)
 	}
 
 	// verify: one header and the rows of both runs.
@@ -190,13 +220,22 @@ func TestHostmonScript_shouldAppendToTheRecordOfAnEarlierRun(t *testing.T) {
 }
 
 func TestPairsScript_shouldRunTheMonitorAndStopItAtTheEnd(t *testing.T) {
-	// setup: no pair to run (the first pair is after the last), so no trial
-	// starts.
+	// setup: no pair to run (pair 1 is already accepted), so no trial
+	// starts; the monitor runs on a stand-in docker, kept ahead of Docker's
+	// on the PATH.
 	skipUnlessIntegration(t)
 	runs := filepath.Join(t.TempDir(), "pilot")
+	if err := os.MkdirAll(runs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runs, "done.txt"), []byte("1 a attempt1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := stubDocker(t, "8319705088")
 
 	// exercise
-	cmd := exec.Command("bash", "../scripts/pairs.sh", "pilot", "2", "1", runs, "/dev/null")
+	cmd := exec.Command("bash", "../scripts/pairs.sh", "pilot", "1", "1", runs, "/dev/null")
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "PAIRS_KEEP_PATH=1")
 	cmd.Stderr = os.Stderr
 	err := cmd.Run()
 
@@ -209,9 +248,14 @@ func TestPairsScript_shouldRunTheMonitorAndStopItAtTheEnd(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(runs, "hostmon", "hostmon.err")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(time.Second)
-	if out, _ := exec.Command("pgrep", "-f", "hostmon.sh "+runs).Output(); len(out) > 0 {
-		t.Errorf("hostmon.sh left running: %s", out)
+	for deadline := time.Now().Add(exitLimit); ; time.Sleep(500 * time.Millisecond) {
+		out, _ := exec.Command("pgrep", "-f", "hostmon.sh "+runs).Output()
+		if len(out) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("hostmon.sh left running: %d processes", len(strings.Fields(string(out))))
+		}
 	}
 }
 
@@ -228,11 +272,11 @@ func TestHostmonScript_shouldNotRepeatAnEpochAfterARowSlowerThanTheInterval(t *t
 	cmd := startMonitor(t, out, "PATH="+bin+":"+os.Getenv("PATH"), "HOSTMON_INTERVAL=1", "HOSTMON_SLOW_EVERY=1")
 
 	// exercise
-	time.Sleep(9 * time.Second)
+	waitRows(t, filepath.Join(out, "mem.tsv"), 3, 120*time.Second)
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	waitExit(t, cmd, 5*time.Second)
+	waitExit(t, cmd, exitLimit)
 
 	// verify
 	b, err := os.ReadFile(filepath.Join(out, "mem.tsv"))
@@ -275,11 +319,11 @@ func monitorRows(t *testing.T, bin string, n int) [][]string {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "hostmon")
 	cmd := startMonitor(t, out, "PATH="+bin+":"+os.Getenv("PATH"), "HOSTMON_INTERVAL=1")
-	waitRows(t, filepath.Join(out, "mem.tsv"), n, 60*time.Second)
+	waitRows(t, filepath.Join(out, "mem.tsv"), n, 120*time.Second)
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	waitExit(t, cmd, 5*time.Second)
+	waitExit(t, cmd, exitLimit)
 	b, err := os.ReadFile(filepath.Join(out, "mem.tsv"))
 	if err != nil {
 		t.Fatal(err)

@@ -18,6 +18,7 @@ func runPairsFailing(t *testing.T, runs, bin, path string, env ...string) (strin
 
 func TestPairsScript_shouldCheckTheHostVersionsAgainstTheFreezeRecordBeforeAndAfterEachAttempt(t *testing.T) {
 	// setup
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 	freeze := filepath.Join(t.TempDir(), "freeze.md")
 
@@ -109,6 +110,7 @@ func TestPairsScript_shouldNotLogTheCheckAfterTheAttemptBeforeTheRecordExists(t 
 
 func TestPairsScript_shouldCheckTheFreezeRecordOfTheRepositoryByDefault(t *testing.T) {
 	// setup
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 
 	// execute
@@ -123,6 +125,7 @@ func TestPairsScript_shouldCheckTheFreezeRecordOfTheRepositoryByDefault(t *testi
 
 func TestPairsScript_shouldStopWithoutStartingAPairWhenTheHostVersionsDiffer(t *testing.T) {
 	// setup: the host changes after pair 1
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 	runs := t.TempDir()
 

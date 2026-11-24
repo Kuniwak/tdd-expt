@@ -31,6 +31,7 @@ func runMain(t *testing.T, runs, bin, path, first, last, today string) string {
 func TestPairsScript_shouldStartNoPairOfTheMainPhaseAfterSixDaysBeforeTheDeadline(t *testing.T) {
 	// setup: the deadline is 2026-12-21; the last day to start a pair is
 	// 2026-12-15 (DR-116, decision 2)
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 	runs := t.TempDir()
 
@@ -51,6 +52,7 @@ func TestPairsScript_shouldStartNoPairOfTheMainPhaseAfterSixDaysBeforeTheDeadlin
 
 func TestPairsScript_shouldStartPairsOfTheMainPhaseUntilTheLastDay(t *testing.T) {
 	// setup
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 
 	// execute
@@ -65,6 +67,7 @@ func TestPairsScript_shouldStartPairsOfTheMainPhaseUntilTheLastDay(t *testing.T)
 func TestPairsScript_shouldStartNoNewAttemptOfTheMainPhaseAfterTheLastDay(t *testing.T) {
 	// setup: pair 1001 stopped in its first attempt (a power loss) and the
 	// script is started again after the last day: the pair is not redone
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 	runs := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(runs, "pair1001", "attempt1"), 0o755); err != nil {
@@ -85,6 +88,7 @@ func TestPairsScript_shouldStartNoNewAttemptOfTheMainPhaseAfterTheLastDay(t *tes
 
 func TestPairsScript_shouldNotStopTheOtherPhasesAfterTheLastDay(t *testing.T) {
 	// setup
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 
 	// execute

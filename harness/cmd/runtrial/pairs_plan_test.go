@@ -31,6 +31,7 @@ func runtrialPlans(t *testing.T, log string) []string {
 
 func TestPairsScript_shouldPassThePlanOfTheRunsDirectoryToEveryTrial(t *testing.T) {
 	// setup
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 	runs := t.TempDir()
 	plan := filepath.Join(runs, stage.PlanFile)
@@ -55,6 +56,7 @@ func TestPairsScript_shouldPassThePlanOfTheRunsDirectoryToEveryTrial(t *testing.
 
 func TestPairsScript_shouldRunEveryStageOutsideTheMainPhaseWithoutAPlan(t *testing.T) {
 	// setup
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 
 	// execute
@@ -70,6 +72,7 @@ func TestPairsScript_shouldRunEveryStageOutsideTheMainPhaseWithoutAPlan(t *testi
 
 func TestPairsScript_shouldNotStartTheMainPhaseWithoutAPlan(t *testing.T) {
 	// setup: the main phase's plan comes from cmd/paircount (plan 3.4, G79)
+	skipUnlessScripts(t)
 	bin, path, log := pairsBin(t)
 	runs := t.TempDir()
 	caps := filepath.Join(t.TempDir(), "caps.json")

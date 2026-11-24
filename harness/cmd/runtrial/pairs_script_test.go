@@ -77,10 +77,11 @@ if [ -n "${FAKE_HOST_NOT_COMPARED:-}" ]; then echo "host versions not compared: 
 }
 
 // pairsCmd is scripts/pairs.sh with the arguments, run on the stand-ins of
-// bin and the PATH path, with the environment env added.
+// bin and the PATH path, with the environment env added. PAIRS_KEEP_PATH
+// keeps the stand-in docker on the PATH ahead of Docker's.
 func pairsCmd(bin, path string, args []string, env ...string) *exec.Cmd {
 	cmd := exec.Command("bash", append([]string{"../../scripts/pairs.sh"}, args...)...)
-	cmd.Env = append(append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path), env...)
+	cmd.Env = append(append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path, "PAIRS_KEEP_PATH=1"), env...)
 	return cmd
 }
 
@@ -287,5 +288,65 @@ func TestCheckSnapshotsScript_shouldCheckTheRecordsOfBothLayouts(t *testing.T) {
 	}
 	if want := "pair 1 attempt2 ok\npair 2 attempt1 corrupt\n"; string(out) != want {
 		t.Errorf("want\n%s\ngot\n%s", want, out)
+	}
+}
+
+// homeDocker makes a HOME whose Docker directory has a docker that logs
+// its calls to the file it returns.
+func homeDocker(t *testing.T) (home, calls string) {
+	t.Helper()
+	home = t.TempDir()
+	calls = filepath.Join(t.TempDir(), "home-docker")
+	if err := os.MkdirAll(filepath.Join(home, ".docker", "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stub := "#!/bin/bash\necho \"$1\" >> \"" + calls + "\"\ncase \"$1\" in events) exec sleep 600 ;; esac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(home, ".docker", "bin", "docker"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return home, calls
+}
+
+func TestPairsScript_shouldUseTheTestsDockerOnThePath(t *testing.T) {
+	// setup: Docker's directory under HOME has a docker of its own
+	skipUnlessScripts(t)
+	bin, path, log := pairsBin(t)
+	home, calls := homeDocker(t)
+
+	// execute
+	runPairs(t, filepath.Join(t.TempDir(), "pilot"), bin, path, "HOME="+home)
+
+	// assert: pairs.sh removed the containers with the stand-in
+	args, _ := procs(t, log)
+	rm := 0
+	for _, a := range args {
+		if a[0] == "docker" && len(a) > 1 && a[1] == "rm" {
+			rm++
+		}
+	}
+	if rm != 4 {
+		t.Errorf("want the stand-in to remove the containers of 4 trials, got %d", rm)
+	}
+	if b, err := os.ReadFile(calls); err == nil {
+		t.Errorf("want Docker's docker unused, got calls %q", b)
+	}
+}
+
+func TestPairsScript_shouldPutDockersDirectoryFirstOnThePathByDefault(t *testing.T) {
+	// setup
+	skipUnlessScripts(t)
+	bin, path, _ := pairsBin(t)
+	home, calls := homeDocker(t)
+	cmd := exec.Command("bash", "../../scripts/pairs.sh", "pilot", "1", "1", filepath.Join(t.TempDir(), "pilot"), "/dev/null")
+	cmd.Env = append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path, "HOME="+home)
+
+	// execute
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("pairs.sh: %v\n%s", err, out)
+	}
+
+	// assert
+	if b, err := os.ReadFile(calls); err != nil || !strings.Contains(string(b), "rm") {
+		t.Errorf("want Docker's docker to remove the containers, got %q, %v", b, err)
 	}
 }

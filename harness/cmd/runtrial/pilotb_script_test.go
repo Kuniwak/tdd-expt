@@ -50,10 +50,12 @@ func runPilotB(t *testing.T, runs, bin, path string, env ...string) {
 	}
 }
 
+// skipUnlessScripts skips the tests that run the scripts (pairs.sh,
+// pilot-b.sh, measure42.sh) and with them the host monitor on the host.
 func skipUnlessScripts(t *testing.T) {
 	t.Helper()
 	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
-		t.Skip("runs scripts/pilot-b.sh and the host monitor on the host")
+		t.Skip("runs the scripts and the host monitor on the host")
 	}
 }
 
