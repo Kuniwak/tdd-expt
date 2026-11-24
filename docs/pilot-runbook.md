@@ -29,7 +29,7 @@
    printf 'export HOMEBREW_NO_AUTO_UPDATE=1\nexport HOMEBREW_NO_INSTALL_UPGRADE=1\n' >> ~/.zprofile   # brew の自動の update と、install による上げを止める（新しいシェルから効く）
    ```
    Ruby は、本実験の最後の組が終わるまで `rbenv global`、`rbenv local`、`rbenv install` を動かさず、リポジトリに `.ruby-version` を置かず、`RBENV_VERSION` を設定しない。`brew unpin` も、それまで動かさない。そのうえで `go run ./cmd/hostversions` の行を書く。
-   そのうえで、予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする（DR-108 の追記の 1、G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなくても、題材は変えず、今の題材のまま予備実験 a に進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
+   そのうえで、予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`pilot-b.sh` はホストの版を比べないので、`pilot-b.sh` を動かす前（止まった後に動かし直す前も）と、すべての試行が終わった後に、`go run ./cmd/hostversions -check ../docs/freeze.md` を手で動かす（G147）。何も出さずに 0 で終われば、版は `freeze.md` の最後の版と同じである。動かす前に違えば（`host versions differ` の行が出て 1 で終わる）、版を戻して同じ確かめが通るまで `pilot-b.sh` を動かさない。終わった後に違えば、違う道具の名前を利用者に伝える。`cmd/pilotb` は、段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする（DR-108 の追記の 1、G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなくても、題材は変えず、今の題材のまま予備実験 a に進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
    段階 42 の上限の 3 倍の安全網（計画 1.11 の手順 5）は、本実験に残す（DR-108 の追記の 2）。`cmd/caps` は 3 倍を掛けた上限を出す。
 10. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。
 11. 凍結したコミットで動かす：`git checkout pilot-freeze`（`runs/` は git の外にあるので、標本はそのまま残る）。凍結の後にハーネスの故障を直したら、`docs/freeze.md` の最後に書かれたコミットで動かす。
