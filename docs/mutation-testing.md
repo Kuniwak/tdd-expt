@@ -764,3 +764,13 @@ API の再試行の時間を時間コストから除き（`cost`、`trial`）、
 - hostver は、初回（61d0180）に、理由の確かめの `switch` の `case` の式の変異 1 件を `gremlins` が覆わないと数えた。テストはすべての分岐を通っている。分岐を if の列に書き直し（振る舞いは同じ）、殺した。生き残り 1 件と覆わない 3 件は、前の測定と同じ（`inEffect` の等価な境界、`Versions` の 2 件、変数の初期化の文字列の連結）である。
 - cmd/runtrial は Go のコードを変えていない（テストだけ足した）ので、測っていない。`scripts/pairs.sh`、`pilot-b.sh`、`measure42.sh` の 4 回目の attempt の後の扱いと `PAIRS_KEEP_PATH` は gremlins の対象外で、`cmd/runtrial` の `TestPairsScript_*`、`TestPilotBScript_*`、`TestMeasure42Script_*` で確かめた。
 - `analysis/check_secondary.R` の足した例は gremlins の対象外で、解析のイメージで通した。
+
+## 12 回目の独立した監査の対応の後（2026-11-24、G149）
+
+`cmd/hostversions` のエラーと使い方の行を標準エラーに出すように変えた後に、そのパッケージを測った。方法はこれまでと同じで、`gremlins` を `HARNESS_UNIT_ONLY=1`、`--timeout-coefficient 30`、`--workers 2` で動かした。測った版は a6800d4（`git archive` で書き出した木）である。強さは殺した ÷（殺した + 生き残った）で、時間切れはない。閾値（A17）を課すパッケージは含まれない。
+
+| パッケージ | 殺した | 生き残った | 単体テストで覆わない | 強さ | 閾値（A17） |
+|---|---|---|---|---|---|
+| cmd/hostversions | 19 | 0 | 0 | 100% | 対象外 |
+
+- `gremlins` は書き込む先（標準出力と標準エラー）を取り替える変異を作らないので、出し先は変異の数に表れない。出し先は、エラーと使い方の行が標準エラーにだけ出て標準出力が空であること、`-add` の成功では標準エラーが空であることを確かめるテストで確かめた。
