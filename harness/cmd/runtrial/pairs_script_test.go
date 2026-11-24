@@ -76,10 +76,17 @@ if [ -n "${FAKE_HOST_NOT_COMPARED:-}" ]; then echo "host versions not compared: 
 	return bin, stub + ":" + os.Getenv("PATH"), log
 }
 
+// pairsCmd is scripts/pairs.sh with the arguments, run on the stand-ins of
+// bin and the PATH path, with the environment env added.
+func pairsCmd(bin, path string, args []string, env ...string) *exec.Cmd {
+	cmd := exec.Command("bash", append([]string{"../../scripts/pairs.sh"}, args...)...)
+	cmd.Env = append(append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path), env...)
+	return cmd
+}
+
 func runPairs(t *testing.T, runs, bin, path string, env ...string) {
 	t.Helper()
-	cmd := exec.Command("bash", "../../scripts/pairs.sh", "pilot", "1", "2", runs, "/dev/null")
-	cmd.Env = append(append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path), env...)
+	cmd := pairsCmd(bin, path, []string{"pilot", "1", "2", runs, "/dev/null"}, env...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("pairs.sh: %v\n%s", err, out)
 	}

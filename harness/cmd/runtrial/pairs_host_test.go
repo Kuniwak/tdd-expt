@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,8 +11,7 @@ import (
 // its output and error.
 func runPairsFailing(t *testing.T, runs, bin, path string, env ...string) (string, error) {
 	t.Helper()
-	cmd := exec.Command("bash", "../../scripts/pairs.sh", "pilot", "1", "2", runs, "/dev/null")
-	cmd.Env = append(append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path), env...)
+	cmd := pairsCmd(bin, path, []string{"pilot", "1", "2", runs, "/dev/null"}, env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -44,8 +42,7 @@ func TestPairsScript_shouldCheckTheHostVersionsAgainstTheFreezeRecordBeforeAndAf
 func runOnePair(t *testing.T, bin, path string, env ...string) (string, string) {
 	t.Helper()
 	runs := t.TempDir()
-	cmd := exec.Command("bash", "../../scripts/pairs.sh", "pilot", "1", "1", runs, "/dev/null")
-	cmd.Env = append(append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path), env...)
+	cmd := pairsCmd(bin, path, []string{"pilot", "1", "1", runs, "/dev/null"}, env...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("pairs.sh: %v\n%s", err, out)
 	}

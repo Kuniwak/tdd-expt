@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -75,8 +74,7 @@ func TestPairsScript_shouldNotStartTheMainPhaseWithoutAPlan(t *testing.T) {
 	runs := t.TempDir()
 	caps := filepath.Join(t.TempDir(), "caps.json")
 	_ = os.WriteFile(caps, []byte("{}"), 0o644)
-	cmd := exec.Command("bash", "../../scripts/pairs.sh", "main", "1001", "1001", runs, "/dev/null", "", caps)
-	cmd.Env = append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path)
+	cmd := pairsCmd(bin, path, []string{"main", "1001", "1001", runs, "/dev/null", "", caps})
 
 	// execute
 	out, err := cmd.CombinedOutput()

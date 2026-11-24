@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,8 +20,7 @@ func runMain(t *testing.T, runs, bin, path, first, last, today string) string {
 	if err := os.WriteFile(caps, []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", "../../scripts/pairs.sh", "main", first, last, runs, "/dev/null", "", caps)
-	cmd.Env = append(os.Environ(), "PAIRS_BIN="+bin, "PATH="+path, "PAIRS_TODAY="+today)
+	cmd := pairsCmd(bin, path, []string{"main", first, last, runs, "/dev/null", "", caps}, "PAIRS_TODAY="+today)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("pairs.sh: %v\n%s", err, out)
