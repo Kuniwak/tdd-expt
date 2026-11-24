@@ -14,7 +14,6 @@ import (
 	"io/fs"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/env"
+	"github.com/Kuniwak/tdd-expt/harness/hostver"
 	"github.com/Kuniwak/tdd-expt/harness/layout"
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/pilotb"
@@ -397,7 +397,7 @@ func (r *run) execute() (trial.Summary, error) {
 	defer r.collect(tr)
 	// The oracles run on the host's Node, JDK, and Ruby, which are not
 	// pinned by an image: record their versions with each trial (risk audit L5).
-	if err := r.writeJSON("host-versions.json", hostVersions()); err != nil {
+	if err := r.writeJSON("host-versions.json", hostver.Versions()); err != nil {
 		return trial.Summary{}, err
 	}
 	if err := r.writeJSON("containers.json", map[string]string{"net": tr.Net, "proxy": tr.Proxy, "agent": tr.Agent}); err != nil {
@@ -945,18 +945,4 @@ func (r *run) tokLeft(k int, spent cost.Cost) float64 {
 		return r.caps.TokCap(k) - spent.Tok
 	}
 	return math.Inf(1)
-}
-
-// hostVersions returns the version output of the host tools the oracles run on.
-func hostVersions() map[string]string {
-	out := map[string]string{}
-	for name, args := range map[string][]string{"node": {"--version"}, "java": {"-version"}, "ruby": {"--version"}} {
-		b, err := exec.Command(name, args...).CombinedOutput()
-		if err != nil {
-			out[name] = "error: " + err.Error()
-			continue
-		}
-		out[name] = strings.TrimSpace(string(b))
-	}
-	return out
 }
