@@ -248,10 +248,16 @@ func TestPairsScript_shouldRunTheMonitorAndStopItAtTheEnd(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(runs, "hostmon", "hostmon.err")); err != nil {
 		t.Fatal(err)
 	}
-	// pairs.sh waits for the monitor, so that nothing writes to the runs
-	// directory after it ends.
-	if out, _ := exec.Command("pgrep", "-f", "hostmon.sh "+runs).Output(); len(out) > 0 {
-		t.Errorf("hostmon.sh left running: %d processes", len(strings.Fields(string(out))))
+	// pairs.sh waits for the monitor; a subshell of the monitor, which has
+	// its command line, may still be ending.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		out, _ := exec.Command("pgrep", "-f", "hostmon.sh "+runs).Output()
+		if len(out) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("hostmon.sh left running: %d processes", len(strings.Fields(string(out))))
+		}
 	}
 }
 
