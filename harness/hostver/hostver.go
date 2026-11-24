@@ -83,12 +83,13 @@ func AddedLine(at time.Time, v map[string]string) string {
 // their own line would not be read as JSON. The reason must be one line of
 // text that does not start like a line of versions.
 func AddedLines(at time.Time, v map[string]string, reason string) (string, error) {
-	switch {
-	case strings.TrimSpace(reason) == "":
+	if strings.TrimSpace(reason) == "" {
 		return "", errors.New("hostver: no reason for the added versions")
-	case strings.ContainsAny(reason, "\r\n"):
+	}
+	if strings.ContainsAny(reason, "\r\n") {
 		return "", errors.New("hostver: the reason for the added versions is more than one line")
-	case strings.HasPrefix(reason, prefix) || strings.HasPrefix(reason, addedPrefix):
+	}
+	if strings.HasPrefix(reason, prefix) || strings.HasPrefix(reason, addedPrefix) {
 		return "", fmt.Errorf("hostver: the reason for the added versions starts like a line of versions: %q", reason)
 	}
 	return AddedLine(at, v) + "\n" + reason, nil
