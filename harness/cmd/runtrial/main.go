@@ -442,21 +442,46 @@ func (r *run) execute() (trial.Summary, error) {
 			return trial.Summary{}, fmt.Errorf("start: %w", err)
 		}
 	}
-	first, opening := r.opening()
 	hooks := newHookClock(tr)
 	spec.Hooks = hooks.pending
-	cfg := trial.Config{
-		Plan: r.plan, Type: r.typ, Prices: cost.Opus55,
-		Turn: spec.RunLimited,
-		Score: func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
+	cfg := r.config(spec.RunLimited, func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
+		return r.score(tr, servers.Asks(), k, scope, n)
+	}, hooks.since, tr.Running, func(e trial.Entry) error {
+		if err := r.appendJSON("turns.jsonl", e); err != nil {
+			return err
+		}
+		u := r.diskUsage(tr, e.Stage)
+		r.noteUsage(u)
+		return r.appendJSON("usage.jsonl", u)
+	})
+	if r.merge {
+		// docs/pilot-b-plan.md 8.4: a turn passes when stage k and then
+		// stage k+1 pass; the trial goes two stages on.
+		m := pilotb.NewMergedScorer(r.pairScore(func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
 			return r.score(tr, servers.Asks(), k, scope, n)
-		},
-		HookTime: hooks.since,
+		}), r.scope)
+		cfg.Score = func(k int, _ protocol.Scope, _ int) (protocol.Result, error) { return m.Score(k) }
+		cfg.Next = func(k int, res protocol.Result) protocol.Step { return pilotb.MergedNext(r.typ, r.lastStage, k, res) }
+	}
+	return cfg.Run()
+}
+
+// config is the trial's configuration: the turns, the scoring, the hooks'
+// time, the check of the containers and the record of each turn come from
+// the trial's environment; the limits, the waits and the deadline from the
+// run.
+func (r *run) config(turn trial.RunTurn, score trial.ScoreTurn, hookTime trial.HookTime, check trial.Check, log func(trial.Entry) error) trial.Config {
+	first, opening := r.opening()
+	return trial.Config{
+		Plan: r.plan, Type: r.typ, Prices: cost.Opus55,
+		Turn:     turn,
+		Score:    score,
+		HookTime: hookTime,
 		Sleep:    func(until time.Time) { r.sleep(until, time.Now, time.Sleep) },
 		Pause:    func(d time.Duration) time.Duration { return r.pause(d, time.Now, time.Sleep) },
 		// A turn that ended with an error is sent again only while the
 		// containers run (formal-plan.md 3.6, DR-114, G89).
-		Check: tr.Running,
+		Check: check,
 		Truncated: func(k int, spent cost.Cost, run time.Duration, sendBacks int) bool {
 			return r.truncated(k, spent, run, sendBacks)
 		},
@@ -468,25 +493,8 @@ func (r *run) execute() (trial.Summary, error) {
 		FirstMessage: opening,
 		LastStage:    r.lastStage,
 		Scope:        r.scope,
-		Log: func(e trial.Entry) error {
-			if err := r.appendJSON("turns.jsonl", e); err != nil {
-				return err
-			}
-			u := r.diskUsage(tr, e.Stage)
-			r.noteUsage(u)
-			return r.appendJSON("usage.jsonl", u)
-		},
+		Log:          log,
 	}
-	if r.merge {
-		// docs/pilot-b-plan.md 8.4: a turn passes when stage k and then
-		// stage k+1 pass; the trial goes two stages on.
-		m := pilotb.NewMergedScorer(r.pairScore(func(k int, scope protocol.Scope, n int) (protocol.Result, error) {
-			return r.score(tr, servers.Asks(), k, scope, n)
-		}), r.scope)
-		cfg.Score = func(k int, _ protocol.Scope, _ int) (protocol.Result, error) { return m.Score(k) }
-		cfg.Next = func(k int, res protocol.Result) protocol.Step { return pilotb.MergedNext(r.typ, r.lastStage, k, res) }
-	}
-	return cfg.Run()
 }
 
 // pairScore wraps the scoring of single stages for merged stages: a pass at
