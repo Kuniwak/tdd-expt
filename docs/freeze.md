@@ -31,3 +31,24 @@ host-versions: {"java":"openjdk version \"27.0.1.0.2\" 2026-10-21\nOpenJDK Runti
 - `pre-pilot-b` からの差分（`git diff --stat pre-pilot-b 89073df1ac3b865a1c94a4ed69234026c0f4bc65 -- harness analysis docs/formal-plan.md docs/pilot-b-plan.md`）：なし（G121）。
 - `grep -rn -- '-group ' harness/scripts harness/cmd/runtrial/main.go`：何も出さない（DR-109 の決定 2）。
 - `analysis/exclude.R` は凍結の対象のコミットに入っている（G45）。
+
+## 本実験の前に決まった値
+
+- 上限の倍率は 32 にした（DR-122）。`runs/caps.json` の `Scale` だけを変えた。
+- `cmd/paircount` の出力：
+  - `command`：`-calibration ../runs/calibration -caps ../runs/caps.json -pilot ../runs/pilot -resets 1 -write-stage-plan ../runs/main/stage-plan.txt`
+  - `start`：`2026-11-25`
+  - `deviations`：`[]`
+  - `decision`：`run every stage with 11 pairs (plan 3.4)`
+- `runs/main/stage-plan.txt` の 1 行目：`# cut: none (formal-plan.md 3.4)`
+- 値のファイルの sha256（`shasum -a 256 ../runs/caps.json ../runs/main/mde.tsv ../runs/main/mde-10.tsv ../runs/main/stage-plan.txt ../runs/main/timing.txt`、G122）：
+
+```
+b466b94f9db270e05a17df43bbbef8f86086a16e2f0c4a6c713abcb3bbb6c529  ../runs/caps.json
+b9cec2d8916175cdbff21bb3c2e0fa9d1ef5e822418b646cb698860c275e97f2  ../runs/main/mde.tsv
+a36ad7c63416c45be0e9d0a8988249d0b209dedcecd538c354299a88497d79ca  ../runs/main/mde-10.tsv
+c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/stage-plan.txt
+8cb7ddfd1b04cafa6c2f7182eae17a1a3222e65c133f00f4a368c03c900e1dc2  ../runs/main/timing.txt
+```
+
+- 本実験の標本の一覧の sha256（`find ../runs/samples-main -type f | sort | xargs shasum -a 256 | shasum -a 256`）：`26512b61cf9aeae92967d17c66035cad3876911cbd257503a745d43597fadbf5`
