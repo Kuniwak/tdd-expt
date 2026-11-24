@@ -12,6 +12,9 @@
 //	                                      attempt the host differed, and by
 //	                                      the versions of freeze.md; no groups
 //
+// Errors and the usage go to the standard error, so that nothing but the
+// two lines of -add reaches docs/freeze.md when its output is appended.
+//
 // -check compares nothing when freeze.md does not exist, before the fixing
 // before the pilot b writes the line, and says so (G137). It exits 2 on any
 // other error, also when freeze.md has more than one frozen line of the
@@ -39,35 +42,35 @@ func main() {
 	os.Exit(run(os.Stdout, os.Stderr, os.Args[1:], hostver.Versions))
 }
 
-func run(w, _ io.Writer, args []string, versions func() map[string]string) int {
+func run(w, ew io.Writer, args []string, versions func() map[string]string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(w, hostver.Line(versions()))
 		return 0
 	}
 	if args[0] == "-check" && len(args) == 2 {
-		return check(w, args[1], versions())
+		return check(w, ew, args[1], versions())
 	}
 	if args[0] == "-add" && len(args) == 2 {
 		lines, err := hostver.AddedLines(now(), versions(), args[1])
 		if err != nil {
-			fmt.Fprintln(w, "hostversions:", err)
+			fmt.Fprintln(ew, "hostversions:", err)
 			return 2
 		}
 		fmt.Fprintln(w, lines)
 		return 0
 	}
 	if args[0] == "-count" && len(args) == 3 {
-		return count(w, args[1], args[2])
+		return count(w, ew, args[1], args[2])
 	}
-	fmt.Fprintln(w, "usage: hostversions [-check <freeze.md> | -add <reason> | -count <freeze.md> <runs dir>]")
+	fmt.Fprintln(ew, "usage: hostversions [-check <freeze.md> | -add <reason> | -count <freeze.md> <runs dir>]")
 	return 2
 }
 
 // check compares the host's versions with the freeze record.
-func check(w io.Writer, freeze string, got map[string]string) int {
+func check(w, ew io.Writer, freeze string, got map[string]string) int {
 	c, err := hostver.Compare(freeze, got)
 	if err != nil {
-		fmt.Fprintln(w, "hostversions:", err)
+		fmt.Fprintln(ew, "hostversions:", err)
 		return 2
 	}
 	if !c.Compared {
@@ -86,18 +89,18 @@ func check(w io.Writer, freeze string, got map[string]string) int {
 // freeze record (G136), and the accepted pairs by the versions of the
 // record they ran on (DR-121), without the groups. Without the record,
 // before the fixing before the pilot b, there are no versions (G137).
-func count(w io.Writer, freeze, runs string) int {
+func count(w, ew io.Writer, freeze, runs string) int {
 	versions, err := hostver.Record(freeze)
 	if errors.Is(err, fs.ErrNotExist) {
 		versions, err = nil, nil
 	}
 	if err != nil {
-		fmt.Fprintln(w, "hostversions:", err)
+		fmt.Fprintln(ew, "hostversions:", err)
 		return 2
 	}
 	c, err := countChanged(runs, versions)
 	if err != nil {
-		fmt.Fprintln(w, "hostversions:", err)
+		fmt.Fprintln(ew, "hostversions:", err)
 		return 2
 	}
 	fmt.Fprintf(w, "accepted pairs whose host versions differed after their attempt: %d of %d (attempts with the difference: %d)\n", c.Changed, c.Accepted, c.Attempts)

@@ -80,12 +80,12 @@ func TestRun_shouldFailTheCheckOnARecordWithoutTheLine(t *testing.T) {
 	}
 
 	// execute
-	var out bytes.Buffer
-	code := run(&out, io.Discard, []string{"-check", path}, versions)
+	var out, errOut bytes.Buffer
+	code := run(&out, &errOut, []string{"-check", path}, versions)
 
 	// assert
-	if code != 2 || out.Len() == 0 {
-		t.Errorf("want 2 with a message, got %d, %q", code, out.String())
+	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "hostversions: ") {
+		t.Errorf("want 2 with the message on the standard error only, got %d, %q, %q", code, out.String(), errOut.String())
 	}
 }
 
@@ -99,12 +99,12 @@ func TestRun_shouldFailTheCheckOnARecordWithTwoLines(t *testing.T) {
 	}
 
 	// execute
-	var out bytes.Buffer
-	code := run(&out, io.Discard, []string{"-check", path}, versions)
+	var out, errOut bytes.Buffer
+	code := run(&out, &errOut, []string{"-check", path}, versions)
 
 	// assert
-	if code != 2 || !strings.Contains(out.String(), "2 lines") {
-		t.Errorf("want 2 naming the two lines, got %d, %q", code, out.String())
+	if code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), "2 lines") {
+		t.Errorf("want 2 naming the two lines on the standard error only, got %d, %q, %q", code, out.String(), errOut.String())
 	}
 }
 
@@ -167,23 +167,23 @@ func TestRun_shouldFailToCountWithAMalformedFreezeRecord(t *testing.T) {
 	}
 
 	// execute
-	var out bytes.Buffer
-	code := run(&out, io.Discard, []string{"-count", freeze, writeRuns(t)}, versions)
+	var out, errOut bytes.Buffer
+	code := run(&out, &errOut, []string{"-count", freeze, writeRuns(t)}, versions)
 
 	// assert
-	if code != 2 {
-		t.Errorf("want 2, got %d, %q", code, out.String())
+	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "hostversions: ") {
+		t.Errorf("want 2 with the message on the standard error only, got %d, %q, %q", code, out.String(), errOut.String())
 	}
 }
 
 func TestRun_shouldFailToCountWithoutPairsLog(t *testing.T) {
 	// execute
-	var out bytes.Buffer
-	code := run(&out, io.Discard, []string{"-count", writeFreeze(t, host), t.TempDir()}, versions)
+	var out, errOut bytes.Buffer
+	code := run(&out, &errOut, []string{"-count", writeFreeze(t, host), t.TempDir()}, versions)
 
 	// assert
-	if code != 2 || out.Len() == 0 {
-		t.Errorf("want 2 with a message, got %d, %q", code, out.String())
+	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "hostversions: ") {
+		t.Errorf("want 2 with the message on the standard error only, got %d, %q, %q", code, out.String(), errOut.String())
 	}
 }
 
@@ -197,12 +197,12 @@ func TestRun_shouldFailToCountWithAMalformedDoneTxt(t *testing.T) {
 	}
 
 	// execute
-	var out bytes.Buffer
-	code := run(&out, io.Discard, []string{"-count", writeFreeze(t, host), runs}, versions)
+	var out, errOut bytes.Buffer
+	code := run(&out, &errOut, []string{"-count", writeFreeze(t, host), runs}, versions)
 
 	// assert
-	if code != 2 {
-		t.Errorf("want 2, got %d, %q", code, out.String())
+	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "hostversions: ") {
+		t.Errorf("want 2 with the message on the standard error only, got %d, %q, %q", code, out.String(), errOut.String())
 	}
 }
 
@@ -213,35 +213,36 @@ func TestRun_shouldPrintTheLineOfAddedVersionsAndTheReasonOnTheNextLine(t *testi
 	defer func() { now = time.Now }()
 
 	// execute
-	var out bytes.Buffer
-	code := run(&out, io.Discard, []string{"-add", "Ruby could not be restored"}, versions)
+	var out, errOut bytes.Buffer
+	code := run(&out, &errOut, []string{"-add", "Ruby could not be restored"}, versions)
 
-	// assert (DR-121, G144)
-	if code != 0 || out.String() != hostver.AddedLine(at, host)+"\nRuby could not be restored\n" {
-		t.Errorf("want the added line and the reason, got %d, %q", code, out.String())
+	// assert (DR-121, G144): only the two lines go to the standard output,
+	// which is appended to freeze.md
+	if code != 0 || out.String() != hostver.AddedLine(at, host)+"\nRuby could not be restored\n" || errOut.Len() != 0 {
+		t.Errorf("want the added line and the reason only, got %d, %q, %q", code, out.String(), errOut.String())
 	}
 }
 
 func TestRun_shouldPrintNoAddedLineWithABadReason(t *testing.T) {
 	// execute
-	var out bytes.Buffer
-	code := run(&out, io.Discard, []string{"-add", "two\nlines"}, versions)
+	var out, errOut bytes.Buffer
+	code := run(&out, &errOut, []string{"-add", "two\nlines"}, versions)
 
-	// assert
-	if code != 2 || strings.Contains(out.String(), "host-versions-added") {
-		t.Errorf("want 2 and no added line, got %d, %q", code, out.String())
+	// assert: nothing reaches freeze.md when the output is appended to it
+	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "hostversions: ") {
+		t.Errorf("want 2 with the message on the standard error only, got %d, %q, %q", code, out.String(), errOut.String())
 	}
 }
 
 func TestRun_shouldFailOnUnknownArguments(t *testing.T) {
 	for _, args := range [][]string{{"-check"}, {"-count"}, {"-count", "a"}, {"-count", "a", "b", "c"}, {"-add"}, {"-add", "a", "b"}, {"-what", "x"}} {
 		// execute
-		var out bytes.Buffer
-		code := run(&out, io.Discard, args, versions)
+		var out, errOut bytes.Buffer
+		code := run(&out, &errOut, args, versions)
 
-		// assert
-		if code != 2 {
-			t.Errorf("%v: want 2, got %d", args, code)
+		// assert: nothing reaches freeze.md when the output is appended to it
+		if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "usage: ") {
+			t.Errorf("%v: want 2 with the usage on the standard error only, got %d, %q, %q", args, code, out.String(), errOut.String())
 		}
 	}
 }
