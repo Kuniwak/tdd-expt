@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/cost"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/trial"
 )
 
@@ -571,5 +572,46 @@ func TestEnded_shouldNeverTellItInThePilot(t *testing.T) {
 	// assert
 	if r.ended() || r.deadlineCut {
 		t.Error("want the pilot's trials never ended")
+	}
+}
+
+func TestConfig_shouldGiveTheTrialTheDeadlineAndTheTruncationOfTheRun(t *testing.T) {
+	// setup: a main trial after 2026-12-18 0:00 (DR-120, G139)
+	clock := &fakeClock{t: waitEnd.Add(time.Minute)}
+	r := &run{phase: "main", typ: stage.TypeA, caps: &cost.Caps{Scale: 2}, waitEnd: waitEnd, now: clock.now}
+
+	// execute
+	cfg := r.config(nil, nil, nil, nil, nil)
+
+	// assert: the trial sends no turn, truncates at the end of the turn, and
+	// summary.json names the deadline (G140)
+	if cfg.Ended == nil || !cfg.Ended() {
+		t.Error("want Ended to tell the trial that the trials have ended")
+	}
+	if cfg.Truncated == nil || !cfg.Truncated(4, cost.Cost{}, 0, 0) {
+		t.Error("want Truncated to truncate after the deadline")
+	}
+	if got := r.summary(trial.Summary{}, nil)["deadline"]; got != true {
+		t.Errorf("want deadline true in summary.json, got %v", got)
+	}
+}
+
+func TestConfig_shouldGiveTheTrialTheCapsBeforeTheDeadline(t *testing.T) {
+	// setup: c^_k = 1 dollar at every stage, scale 2: B_4 = 10
+	clock := &fakeClock{t: waitEnd.Add(-time.Minute)}
+	r := &run{phase: "main", typ: stage.TypeA, caps: &cost.Caps{Scale: 2}, waitEnd: waitEnd, now: clock.now}
+
+	// execute
+	cfg := r.config(nil, nil, nil, nil, nil)
+
+	// assert
+	if cfg.Ended() {
+		t.Error("want the trials not ended before 0:00")
+	}
+	if cfg.Truncated(4, cost.Cost{Tok: 9.9}, 0, 0) || !cfg.Truncated(4, cost.Cost{Tok: 10}, 0, 0) {
+		t.Error("want Truncated to apply the caps at the stage and the cost it is given")
+	}
+	if got := r.summary(trial.Summary{}, nil)["deadline"]; got != false {
+		t.Errorf("want deadline false in summary.json, got %v", got)
 	}
 }
