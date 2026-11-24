@@ -6,7 +6,9 @@
 # machine, read once at the start; every sixth row also has the footprint of
 # the virtual machine and the free space of /.
 # It never records the names, images, labels, IDs or command lines of
-# containers: the names carry the group labels (formal-plan.md 3.1).
+# containers. The names are random and carry no group, but a row needs none
+# of these, and leaving them out keeps the record free of anything that
+# could tie a row to a trial (formal-plan.md 3.1).
 # It ends on SIGTERM or SIGINT, or when the process HOSTMON_PARENT ends, and
 # stops its docker events with it.
 # Usage: hostmon.sh <out dir>

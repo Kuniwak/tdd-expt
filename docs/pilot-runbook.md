@@ -22,6 +22,13 @@
 8. 段階を削った列を、本物のエージェントで 1 試行だけ動かす（DR-109 の決定 1、G79、G82）。試運転は段階 3 までで段階 42 に届かず、削った後のモードと削除の段階は、偽の被験者の結合テストでしか通していないためである。下の「段階を削った列の実物の試行」の節の手順で行う。
    あわせて、本実験の経路（`-phase main`、`caps.json` の上限、ターンの途中のトークンの上限、待ちの予算、`pairs.sh main`）を、本物のエージェントで 1 組だけ通す。この経路も偽の被験者でしか通していないためである。段階 2 の最初のターンの途中でトークンの上限に当たる合成の `caps.json` を使い、段階 1 と段階 2 の最初のターンだけを動かす。下の「本実験の経路の実物の組」の節の手順で行う。
 9. 予備実験 b の前に、計画とハーネスの sha256 と、オラクルのホストの版の行（`go run ./cmd/hostversions` の出力）を `docs/freeze.md` に記録し、そのコミットに `pre-pilot-b` のタグを付ける（`freeze-procedure.md` 4 章の「予備実験 b の前の固定」）。この記録の後は、`pairs.sh` がホストの版をこの行と比べる（G136、G137）。そのタグから凍結までのハーネス、解析、計画の差分は、ハーネスの故障の修正に限り、そのコミットと理由を `freeze.md` に書く（G121）。
+   記録の前に、オラクルが使うホストの Node、JDK、Ruby が更新されないようにする（G41、G143）。このホストでは、Node は Homebrew の formula の `node`、JDK は Homebrew の cask の `temurin`（`/usr/bin/java` が `/Library/Java/JavaVirtualMachines/temurin-27.jdk` を使う）、Ruby は Homebrew の外の rbenv（`~/.rbenv`）が `~/.rbenv/version` で選ぶ版である。次を bash で動かす。
+   ```sh
+   brew pin node && brew pin --cask temurin          # brew upgrade で上げない
+   brew list --pinned; brew list --pinned --cask     # node と temurin が出る
+   printf 'export HOMEBREW_NO_AUTO_UPDATE=1\nexport HOMEBREW_NO_INSTALL_UPGRADE=1\n' >> ~/.zprofile   # brew の自動の update と、install による上げを止める（新しいシェルから効く）
+   ```
+   Ruby は、本実験の最後の組が終わるまで `rbenv global`、`rbenv local`、`rbenv install` を動かさず、リポジトリに `.ruby-version` を置かず、`RBENV_VERSION` を設定しない。`brew unpin` も、それまで動かさない。そのうえで `go run ./cmd/hostversions` の行を書く。
    そのうえで、予備実験 b（DR-104）を、凍結の前に `pilot-b-plan.md` 11 節の手順で動かし、8 節の規則で判定を得る。`cmd/pilotb` は、段階 11 で打ち切られた試行を最上位の同順位とし、中央値では無限大とする（DR-108 の追記の 1、G57 への追記、`pilot-b-plan.md` 8.2 節）。b で差が見えなくても、題材は変えず、今の題材のまま予備実験 a に進み、限界として書く（`pilot-b-plan.md` 8.4 節、DR-115 の決定 3）。
    段階 42 の上限の 3 倍の安全網（計画 1.11 の手順 5）は、本実験に残す（DR-108 の追記の 2）。`cmd/caps` は 3 倍を掛けた上限を出す。
 10. 確認と凍結（R13）：`docs/freeze-procedure.md` を済ませる。標本の sha256 を記録するので、手順 5 の後に行う。凍結の後にイメージを作り直さない（G41）。

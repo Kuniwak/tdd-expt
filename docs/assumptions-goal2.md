@@ -2252,7 +2252,7 @@ DR-120 の「待ちに入っていない試行も、今のターンが終わっ�
 
 ## G140. 2026-12-18 の打ち切りは、待っていた試行を含めて「期限による打ち切り」の理由の文にする
 
-2026-12-18 の 0 時を過ぎたことで打ち切った試行は、`cmd/classify` の理由を「truncated by the deadline of the main experiment's trials (2026-12-18)」にする。`runtrial` は、0 時を過ぎたことで上限の判定が真になったとき、`summary.json` に `"deadline": true` を書き、`fault.Classify` はこれを最初に見る。
+2026-12-18 の 0 時を過ぎたことで打ち切った試行は、`cmd/classify` の理由を「truncated by the deadline of the main experiment's trials (2026-12-18)」にする。`runtrial` は、0 時を過ぎたことで上限の判定が真になったとき、`summary.json` に `"deadline": true` を書く。`fault.Classify` は、ハーネスの故障（`summary.json` の `error`）と、再試行で尽きた待ちの予算で止めたターン（`RetryCapped`）の次に、打ち切りの理由のうちで最初にこれを見る。
 - 待ちの途中で打ち切った試行（G129）も、この文にする。G129 は「truncated after a wait for the usage limit」か「truncated while resending a turn that ended with an error」としていたが、どちらも打ち切りの原因が期限であることを示さない。期限による打ち切りの数を、群のラベルなしに `cmd/classify` の行で数えられるようにする。
 - 0 時を過ぎて終わったターンが、それ自身の止め方（トークンの上限、時間の上限、再試行で尽きた待ちの予算）で止まっていたときは、その理由を優先する。そのターンは期限がなくても同じ段階で打ち切られたからである。トークンの上限と時間の上限は、`trial.Run` が上限の判定より前に見るので、`"deadline"` は書かれない。再試行で尽きた待ちの予算は `"deadline"` が書かれうるので、`fault.Classify` が `"deadline"` より前に見る。
 - ハーネスの故障（`summary.json` の `error`）は、今までどおりハーネス側の故障に分類する。
@@ -2328,5 +2328,17 @@ DR-120 で、2026-12-18 の 0 時を過ぎたら、待ちに入っていない�
 - ITT の比較と忠実さ：G141 と同じ。
 
 **確かめたこと**：`check_secondary.R` に、トークンのコストが 0 で時間のコストが正の打ち切りの段階を足し、トークンはその段階から上限になり、時間はその段階が下限のまま残ることと、モデルによる副次的な結果と関数形の感度分析が最後まで動くことを確かめた。
+
+この節は、まだ独立した監査を受けていない。
+
+## G143. ホストの Node、JDK、Ruby の更新は、予備実験 b の前の固定の前に、Homebrew の pin と自動の update の停止と rbenv の版の固定で止める
+
+オラクルが動くホストの版（G41）が凍結の後に変わらないように、runbook の準備の手順 9 で、`freeze.md` に版の行を書く前に、次を利用者が行う（10 回目の独立した監査の指摘 7 への利用者の指示）。手順は、このホストの環境を読んで決めた（Claude は実行していない）。
+- このホストでは、Node は Homebrew の formula の `node`（26.13.0_2）、JDK は Homebrew の cask の `temurin`（27.0.1.0.2。`/usr/bin/java` が `/Library/Java/JavaVirtualMachines/temurin-27.jdk` を使う）、Ruby は Homebrew の外にある rbenv（`~/.rbenv`）が `~/.rbenv/version` で選ぶ 4.0.9 である。`JAVA_HOME` と `RBENV_VERSION` は設定されておらず、Homebrew の自動の update を止める環境変数もない。
+- `brew pin node` と `brew pin --cask temurin` で、`brew upgrade` と、ほかの formula が依存として上げることを止める。この Homebrew（7.0.11）は cask の pin を持つ。`temurin` の cask は自分で更新しない（`auto_updates` がない）ので、pin で足りる。
+- `HOMEBREW_NO_AUTO_UPDATE=1` と `HOMEBREW_NO_INSTALL_UPGRADE=1` をシェルの設定に足し、`brew install` の前の自動の update と、入っているものを install で上げることを止める。pin だけでも版は守られるが、自動の update は pin を外したときの事故の元になるため、重ねて止める。
+- Ruby は Homebrew が扱わないので、`rbenv global`、`rbenv local`、`rbenv install` を動かさず、`.ruby-version` と `RBENV_VERSION` を置かないことで止める。
+- 止めるのを予備実験 b の前の固定の前にするのは、そこで版の行を書き、その後は `pairs.sh` が比べるからである（G137 への追記）。
+- ITT の比較と忠実さ：群と被験者に届くものに関わらない。
 
 この節は、まだ独立した監査を受けていない。
