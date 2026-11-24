@@ -31,8 +31,8 @@ type HookTime func() time.Duration
 type Sleep func(until time.Time)
 
 // Pause waits for the duration before a turn that ended with an error is
-// sent again.
-type Pause func(d time.Duration)
+// sent again, and returns the time it waited.
+type Pause func(d time.Duration) time.Duration
 
 // Check returns an error when a component of the harness the turns depend
 // on (the containers) has stopped, which is a harness-side fault.

@@ -446,7 +446,10 @@ func (r *run) execute() (trial.Summary, error) {
 		},
 		HookTime: hooks.since,
 		Sleep:    func(until time.Time) { r.sleep(until, time.Now, time.Sleep) },
-		Pause:    func(d time.Duration) { r.pause(d, time.Now, time.Sleep) },
+		Pause: func(d time.Duration) time.Duration {
+			r.pause(d, time.Now, time.Sleep)
+			return d
+		},
 		// A turn that ended with an error is sent again only while the
 		// containers run (formal-plan.md 3.6, DR-114, G89).
 		Check: tr.Running,

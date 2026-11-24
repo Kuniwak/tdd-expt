@@ -60,7 +60,10 @@ func (f *fake) config(truncated trial.Truncated) trial.Config {
 		},
 		HookTime: func() time.Duration { return 0 },
 		Sleep:    func(until time.Time) { f.slept = append(f.slept, until) },
-		Pause:    func(d time.Duration) { f.paused = append(f.paused, d) },
+		Pause: func(d time.Duration) time.Duration {
+			f.paused = append(f.paused, d)
+			return d
+		},
 		Check: func() error {
 			f.checks++
 			return f.broken
