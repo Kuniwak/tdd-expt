@@ -52,3 +52,9 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 ```
 
 - 本実験の標本の一覧の sha256（`find ../runs/samples-main -type f | sort | xargs shasum -a 256 | shasum -a 256`）：`26512b61cf9aeae92967d17c66035cad3876911cbd257503a745d43597fadbf5`
+
+## 本実験の途中のハーネスの修正（DR-125）
+
+- 直した後のコミット：`fadde0e0070b5dc637a14aab74c2c2f59f4ed8eb`
+- ハーネスと解析のコードの sha256（`git ls-tree -r fadde0e0070b5dc637a14aab74c2c2f59f4ed8eb harness analysis | shasum -a 256`）：`d8782b5c6ecaf92d3583bce89a8b63e4d5bdbafb243e1da19bd3734f9eba430c`
+- 組 1002 の attempt 1 と attempt 2 はハーネス側の故障。組 1002 は attempt 3 から、組 1003 以降は直した後のハーネスで動かす。
