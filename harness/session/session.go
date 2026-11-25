@@ -170,6 +170,13 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	})
 	turn, readErr := read(stdout, s.Transcript, &w, b, clk)
+	if readErr != nil {
+		// Claude Code may still be writing: stop it, and read the rest of
+		// its output so that it does not block on a full pipe and the wait
+		// below returns.
+		s.Signal(pgid, syscall.SIGKILL)
+	}
+	_, _ = io.Copy(io.Discard, stdout)
 	turn.TokenCapped = b.capped
 	if turn.Tokens == nil && len(b.seen) > 0 {
 		// Killed before the result event: the usage of the API calls the
@@ -277,6 +284,18 @@ func read(r io.Reader, transcript io.Writer, w *watch, b *budget, clk *clock) (T
 		line := sc.Bytes()
 		var e event
 		malformed := json.Unmarshal(line, &e)
+		if malformed != nil {
+			// An event of a type the harness does not read may have fields
+			// of other shapes, like the string message of a permission_denied
+			// system event (Claude Code 2.1.330); only its type matters.
+			var h struct {
+				Type      string `json:"type"`
+				SessionID string `json:"session_id"`
+			}
+			if json.Unmarshal(line, &h) == nil && !readTypes[h.Type] {
+				e, malformed = event{Type: h.Type, SessionID: h.SessionID}, nil
+			}
+		}
 		if keep(e) {
 			if _, err := transcript.Write(append(append([]byte{}, line...), '\n')); err != nil {
 				return t, err
@@ -367,6 +386,10 @@ type budget struct {
 	capped bool
 	exceed func()
 }
+
+// readTypes are the types of the events whose fields the harness reads; a
+// line of these types that does not decode is a broken stream.
+var readTypes = map[string]bool{"assistant": true, "user": true, "stream_event": true, "rate_limit_event": true, "result": true}
 
 // keep reports whether a line goes to the transcript: every line except the
 // content deltas of partial messages, which repeat the assistant events.

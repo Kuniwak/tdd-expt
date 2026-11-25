@@ -497,3 +497,42 @@ func TestRunLimited_shouldCountTheTimeOfReadingTheHooksTowardTheTimeLimit(t *tes
 		t.Errorf("want a turn stopped 3 seconds after the start, got %+v", got)
 	}
 }
+
+func TestRun_shouldCompleteATurnWithAPermissionDeniedEvent(t *testing.T) {
+	// setup: the safety check of Claude Code 2.1.330 refused a command
+	var transcript bytes.Buffer
+	spec := stub(t, &transcript)
+
+	// execute
+	got, err := spec.Run("", "denied", time.Minute)
+
+	// assert: the event of another shape is kept, not taken for a broken stream
+	if err != nil || !got.Completed {
+		t.Fatalf("want a completed turn, got (%+v, %v)", got, err)
+	}
+	if !strings.Contains(transcript.String(), "permission_denied") {
+		t.Errorf("want the event in the transcript, got %q", transcript.String())
+	}
+}
+
+func TestRun_shouldReturnAfterAMalformedEventFollowedByMoreOutputThanAPipeHolds(t *testing.T) {
+	// setup
+	spec := stub(t, io.Discard)
+	done := make(chan error, 1)
+
+	// execute
+	go func() {
+		_, err := spec.Run("", "garbled", time.Minute)
+		done <- err
+	}()
+
+	// assert: the error comes back instead of waiting for Claude Code forever
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "malformed") {
+			t.Errorf("want the malformed event, got %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Run did not return")
+	}
+}

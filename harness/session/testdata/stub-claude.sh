@@ -74,6 +74,21 @@ case "$msg" in
     sleep 30 > /dev/null 2>&1 &
     wait
     ;;
+  denied)
+    # Claude Code 2.1.330's safety check refuses a Bash command and reports
+    # it with a system event whose message is a string.
+    echo "{\"type\":\"system\",\"subtype\":\"permission_denied\",\"tool_name\":\"Bash\",\"tool_use_id\":\"t1\",\"decision_reason_type\":\"safetyCheck\",\"message\":\"This command requires explicit approval.\",\"session_id\":\"$sid\"}"
+    echo "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
+    ;;
+  garbled)
+    # A line that is not JSON, then more output than a pipe holds.
+    echo "not json"
+    i=0
+    while [ $i -lt 2000 ]; do
+      echo "{\"type\":\"system\",\"subtype\":\"status\",\"pad\":\"$(printf '%0100d' 0)\"}"
+      i=$((i + 1))
+    done
+    ;;
   apierror)
     echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"terminal_reason\":\"api_error\",\"api_error\":\"connection_failed\",\"session_id\":\"$sid\",\"modelUsage\":{}}"
     ;;
