@@ -234,3 +234,47 @@ func TestCheck_shouldNotRequireASnapshotOfACallCutByAnInterruption(t *testing.T)
 		t.Errorf("want no failures, got %v", failed)
 	}
 }
+
+// sonnetTurn is a completed turn of Sonnet 5.5 whose token cost from the
+// price table is tok and whose reported cost is 0.5.
+func sonnetTurn(tok string, models ...string) string {
+	var ts []string
+	for _, m := range models {
+		ts = append(ts, `"`+m+`":{}`)
+	}
+	return `{"Turn":{"SessionID":"s","Tokens":{` + strings.Join(ts, ",") + `},"Wall":1000,"ReportedCost":0.5,"SessionTotal":0.5,"Completed":true},"Cost":{"Time":1000,"Tok":` + tok + `}}`
+}
+
+// sonnetRecord is a record of the extra experiment's Sonnet 5.5 (G48).
+func sonnetRecord(t *testing.T, turns ...string) string {
+	t.Helper()
+	dir := record(t, turns...)
+	if err := os.WriteFile(filepath.Join(dir, "model.txt"), []byte("claude-sonnet-5-5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestInspect_shouldCompareTheCostsOfTheRecordsModel(t *testing.T) {
+	// execute: the costs agree, and differ
+	failedAgree, notes := health.Inspect(sonnetRecord(t, sonnetTurn("0.5", "claude-sonnet-5-5")))
+	failedDiffer, _ := health.Inspect(sonnetRecord(t, sonnetTurn("0.6", "claude-sonnet-5-5")))
+
+	// assert: Sonnet tokens in a Sonnet record are its own, priced by its table
+	if len(failedAgree) != 0 || len(notes) != 0 {
+		t.Errorf("want neither failures nor notes, got %v, %v", failedAgree, notes)
+	}
+	if len(failedDiffer) != 1 || !strings.Contains(failedDiffer[0], "token costs from the price table") {
+		t.Errorf("want the costs' difference to fail, got %v", failedDiffer)
+	}
+}
+
+func TestInspect_shouldNoteTokensOfAModelOtherThanTheRecords(t *testing.T) {
+	// execute: Opus tokens in a Sonnet record
+	failed, notes := health.Inspect(sonnetRecord(t, sonnetTurn("0.6", "claude-sonnet-5-5", "claude-opus-5-5")))
+
+	// assert: noted and left out of the comparison
+	if len(failed) != 0 || len(notes) != 1 || !strings.Contains(notes[0], "claude-opus-5-5") || !strings.Contains(notes[0], "claude-sonnet-5-5") {
+		t.Errorf("want one note naming both models and no failures, got %v, %v", failed, notes)
+	}
+}

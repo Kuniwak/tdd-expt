@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Kuniwak/tdd-expt/harness/compliance"
+	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"github.com/Kuniwak/tdd-expt/harness/session"
 )
 
@@ -25,7 +26,7 @@ func Check(dir string) []string {
 // Inspect returns the failed checks of a trial record directory, which are
 // harness faults, and notes on what the agent or a legitimate procedure
 // caused, which are recorded without redoing the pair: tokens of a model
-// other than Opus 5.5 (assumption A10) and invalid slots filled with valid
+// other than the record's subject model (assumption A10, G48) and invalid slots filled with valid
 // inputs (formal-plan.md 1.5).
 func Inspect(dir string) (failed, notes []string) {
 	fail := func(format string, args ...any) { failed = append(failed, fmt.Sprintf(format, args...)) }
@@ -51,6 +52,10 @@ func Inspect(dir string) (failed, notes []string) {
 	if len(turns) == 0 {
 		fail("no turns")
 	}
+	model, err := cost.RecordModel(dir)
+	if err != nil {
+		fail("model: %v", err)
+	}
 	var reported, computed, compared, total float64
 	for i, line := range turns {
 		var e struct {
@@ -65,16 +70,16 @@ func Inspect(dir string) (failed, notes []string) {
 			continue
 		}
 		reported += e.Turn.ReportedCost
-		// The price table reproduces the reported cost only for Opus tokens
-		// counted from the result event.
-		opusOnly := true
+		// The price table reproduces the reported cost only for the tokens
+		// of the record's model (G48) counted from the result event.
+		ownOnly := true
 		for m := range e.Turn.Tokens {
-			if m != "claude-opus-5-5" {
-				opusOnly = false
-				note("turn %d: tokens of model %s, counted at the Opus price", i, m)
+			if m != model {
+				ownOnly = false
+				note("turn %d: tokens of model %s, counted at the price of %s", i, m, model)
 			}
 		}
-		if !e.Turn.TokensFromStream && opusOnly {
+		if !e.Turn.TokensFromStream && ownOnly {
 			computed += e.Cost.Tok
 			compared += e.Turn.ReportedCost
 		}
