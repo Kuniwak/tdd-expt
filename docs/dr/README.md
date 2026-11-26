@@ -140,6 +140,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-124](124-mock-false-negative-idea.md) | モックによる偽陰性の仮説は、今後の実験のアイデアとして記録する | 採用 |
 | [DR-125](125-fix-session-reader-during-main.md) | 本実験の途中で、固まったターンの欠陥を直して続ける | 採用 |
 | [DR-126](126-remeasure-testability-after-oracle-break.md) | オラクルが壊れて失敗したテストのしやすさの測定を、直してから測り直す | 採用 |
+| [DR-127](127-oracle-robustness-lesson.md) | 次回の実験では、オラクルが極端な入力に耐えるかを前もって確かめる | 採用 |
 
 ## 取り下げと改訂の関係
 
