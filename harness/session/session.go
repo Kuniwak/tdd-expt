@@ -57,6 +57,10 @@ type Turn struct {
 	// is not counted in the next (checked on the real agent image); its
 	// tokens come from the stream (TokensFromStream, assumption G28).
 	Tokens map[string]cost.Tokens
+	// Calls is the usage of each API call the stream reported, in the order
+	// of the calls, subagents included: a model priced by the length of each
+	// call's prompt (Haiku 5.5) is priced from it (G153).
+	Calls []cost.Tokens
 	// ReportedCost is the cost Claude Code reports for the same usage, and
 	// SessionTotal its cumulative cost of the session (total_cost_usd); the
 	// health check compares their sums.
@@ -178,6 +182,9 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 	}
 	_, _ = io.Copy(io.Discard, stdout)
 	turn.TokenCapped = b.capped
+	for _, id := range b.order {
+		turn.Calls = append(turn.Calls, b.seen[id])
+	}
 	if turn.Tokens == nil && len(b.seen) > 0 {
 		// Killed before the result event: the usage of the API calls the
 		// stream reported is the best record of the turn's tokens.
@@ -383,6 +390,7 @@ type budget struct {
 	limit   float64
 	pricing cost.Model
 	seen    map[string]cost.Tokens
+	order   []string // the message ids in the order first seen
 	capped  bool
 	exceed  func()
 }
@@ -409,6 +417,9 @@ func (b *budget) add(id string, t cost.Tokens) {
 	// still carries the count at the message's start.
 	if prev, ok := b.seen[id]; ok && prev.Output > t.Output {
 		t.Output = prev.Output
+	}
+	if _, ok := b.seen[id]; !ok {
+		b.order = append(b.order, id)
 	}
 	b.seen[id] = t
 	if b.capped {

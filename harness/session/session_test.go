@@ -536,3 +536,27 @@ func TestRun_shouldReturnAfterAMalformedEventFollowedByMoreOutputThanAPipeHolds(
 		t.Fatal("Run did not return")
 	}
 }
+
+func TestRunLimited_shouldRecordTheTokensOfEachAPICallInOrder(t *testing.T) {
+	// setup: the "partial" stub makes one call whose final output is
+	// 1,000,000 tokens; the "spend" stub makes two (the first repeated)
+	spec := stub(t, io.Discard)
+	spec.ToolLimit = time.Hour
+	spec.Pricing = cost.Model{Prices: cost.Opus55}
+
+	// execute
+	one, err1 := spec.RunLimited("", "partial", time.Minute, 30, 0)
+	two, err2 := spec.RunLimited("", "spend", time.Minute, 30, 0)
+
+	// assert: a call by price card of Haiku 5.5 needs each call's prompt
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	want := cost.Tokens{Output: 1000000}
+	if len(one.Calls) != 1 || one.Calls[0] != want {
+		t.Errorf("want one call of %+v, got %+v", want, one.Calls)
+	}
+	if len(two.Calls) != 2 || two.Calls[0] != want || two.Calls[1] != want {
+		t.Errorf("want two calls of %+v, got %+v", want, two.Calls)
+	}
+}
