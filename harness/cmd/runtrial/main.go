@@ -423,7 +423,7 @@ func (r *run) execute() (trial.Summary, error) {
 	spec := session.Spec{
 		Command: "docker", Args: r.execArgs(tr),
 		Dir: r.record, Env: append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+r.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
-		Prices: cost.Opus55, Model: model, ToolLimit: toolLimit, KillGrace: killGrace, Transcript: transcript, Stderr: stderr,
+		Pricing: cost.Model{Prices: cost.Opus55}, Model: model, ToolLimit: toolLimit, KillGrace: killGrace, Transcript: transcript, Stderr: stderr,
 		Signal: func(pgid int, sig syscall.Signal) {
 			name := map[syscall.Signal]string{syscall.SIGINT: "-INT", syscall.SIGKILL: "-KILL"}[sig]
 			_, _ = tr.Docker("exec", tr.Agent, "pkill", name, "-f", "claude --strict-mcp-config")
@@ -473,7 +473,7 @@ func (r *run) execute() (trial.Summary, error) {
 func (r *run) config(turn trial.RunTurn, score trial.ScoreTurn, hookTime trial.HookTime, check trial.Check, log func(trial.Entry) error) trial.Config {
 	first, opening := r.opening()
 	return trial.Config{
-		Plan: r.plan, Type: r.typ, Prices: cost.Opus55,
+		Plan: r.plan, Type: r.typ, Pricing: cost.Model{Prices: cost.Opus55},
 		Turn:     turn,
 		Score:    score,
 		HookTime: hookTime,

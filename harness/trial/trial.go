@@ -71,7 +71,7 @@ type Config struct {
 	// stage.Full.
 	Plan      stage.Plan
 	Type      stage.RequestType
-	Prices    cost.Prices
+	Pricing   cost.Model
 	Turn      RunTurn
 	Score     ScoreTurn
 	HookTime  HookTime
@@ -378,7 +378,7 @@ func (c Config) next(k int, r protocol.Result) protocol.Step {
 func (c Config) tokenCost(t session.Turn) float64 {
 	total := 0.0
 	for _, tok := range t.Tokens {
-		total += tok.Cost(c.Prices)
+		total += tok.Cost(c.Pricing.Prices)
 	}
 	return total
 }

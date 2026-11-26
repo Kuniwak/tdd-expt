@@ -31,8 +31,8 @@ type fake struct {
 
 func (f *fake) config(truncated trial.Truncated) trial.Config {
 	return trial.Config{
-		Type:   stage.TypeA,
-		Prices: cost.Prices{Input: 1e6},
+		Type:    stage.TypeA,
+		Pricing: cost.Model{Prices: cost.Prices{Input: 1e6}},
 		Turn: func(sid, msg string, maxWall time.Duration, maxTok float64, maxRetry time.Duration) (session.Turn, error) {
 			i := len(f.messages)
 			f.messages = append(f.messages, msg)
@@ -541,7 +541,7 @@ func TestRun_shouldCountTheLostTimeTowardTheTimeCapButNotTheTimeCost(t *testing.
 	// reaches if the pauses before resending take no time (DR-114, addendum)
 	f := &fake{turns: failing(nil, 0, 20, "api_error: invalid_request")}
 	cfg := f.config(func(_ int, spent cost.Cost, _ time.Duration, _ int) bool { return spent.Time >= 3*time.Second })
-	cfg.Prices = cost.Prices{}
+	cfg.Pricing = cost.Model{}
 	cfg.TimeLeft = func(int, cost.Cost, time.Duration) time.Duration { return 0 }
 
 	// execute

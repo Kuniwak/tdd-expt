@@ -21,9 +21,9 @@ import (
 
 // Spec configures how turns are run. Every field is required but Hooks.
 type Spec struct {
-	// Prices convert the turn's running token usage into its cost for the
-	// limit of RunLimited.
-	Prices cost.Prices
+	// Pricing converts the turn's running token usage, call by call, into
+	// its cost for the limit of RunLimited.
+	Pricing cost.Model
 	// Command and Args start Claude Code; the turn's flags are appended.
 	Command string
 	Args    []string
@@ -125,7 +125,7 @@ func (s Spec) Run(sessionID, message string, maxWall time.Duration) (Turn, error
 }
 
 // RunLimited is Run that also stops the turn once its token cost, summed over
-// the API calls the stream reports so far, reaches maxTok dollars at Prices
+// the API calls the stream reports so far, reaches maxTok dollars at Pricing
 // (formal-plan.md 1.11: the cap applies in the middle of a turn). The usage
 // of the result event, which arrives after the stop, stays the turn's usage.
 // With a positive maxRetry, the time Claude Code spends retrying API calls
@@ -161,7 +161,7 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	}}
 	stop := w.start()
-	b := &budget{limit: maxTok, prices: s.Prices, seen: map[string]cost.Tokens{}, exceed: func() {
+	b := &budget{limit: maxTok, pricing: s.Pricing, seen: map[string]cost.Tokens{}, exceed: func() {
 		s.Signal(pgid, syscall.SIGINT)
 		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
 	}}
@@ -380,11 +380,11 @@ func read(r io.Reader, transcript io.Writer, w *watch, b *budget, clk *clock) (T
 // stream repeats a message's usage on every event of the message, so the
 // usage is kept per message id.
 type budget struct {
-	limit  float64
-	prices cost.Prices
-	seen   map[string]cost.Tokens
-	capped bool
-	exceed func()
+	limit   float64
+	pricing cost.Model
+	seen    map[string]cost.Tokens
+	capped  bool
+	exceed  func()
 }
 
 // readTypes are the types of the events whose fields the harness reads; a
@@ -416,7 +416,7 @@ func (b *budget) add(id string, t cost.Tokens) {
 	}
 	total := 0.0
 	for _, u := range b.seen {
-		total += u.Cost(b.prices)
+		total += b.pricing.CallCost(u)
 	}
 	if total >= b.limit {
 		b.capped = true

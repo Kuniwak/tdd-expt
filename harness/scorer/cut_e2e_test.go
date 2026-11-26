@@ -51,7 +51,7 @@ func TestTrial_aCutPlanEndToEnd(t *testing.T) {
 			results := map[int]protocol.Result{}
 			samples := map[int][]sample.Case{}
 			cfg := trial.Config{
-				Plan: plan, Type: stage.TypeA, Prices: cost.Opus55,
+				Plan: plan, Type: stage.TypeA, Pricing: cost.Model{Prices: cost.Opus55},
 				Turn: func(_, msg string, _ time.Duration, _ float64, _ time.Duration) (session.Turn, error) {
 					messages = append(messages, msg)
 					return session.Turn{Completed: true, SessionID: "s"}, nil

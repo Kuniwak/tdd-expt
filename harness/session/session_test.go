@@ -221,7 +221,7 @@ func TestRunLimited_shouldStopATurnWhenItsTokenCostReachesTheLimit(t *testing.T)
 	// turn stops after the second call (the repeated first message counts once).
 	spec := stub(t, io.Discard)
 	spec.ToolLimit = time.Hour
-	spec.Prices = cost.Opus55
+	spec.Pricing = cost.Model{Prices: cost.Opus55}
 
 	// execute
 	got, err := spec.RunLimited("", "spend", time.Minute, 30, 0)
@@ -238,7 +238,7 @@ func TestRunLimited_shouldStopATurnWhenItsTokenCostReachesTheLimit(t *testing.T)
 func TestRunLimited_shouldNotStopBelowTheLimit(t *testing.T) {
 	// setup
 	spec := stub(t, io.Discard)
-	spec.Prices = cost.Opus55
+	spec.Pricing = cost.Model{Prices: cost.Opus55}
 
 	// execute
 	got, err := spec.RunLimited("", "hello", time.Minute, 30, 0)
@@ -253,7 +253,7 @@ func TestRunLimited_shouldKeepTheStreamUsageWhenNoResultArrives(t *testing.T) {
 	// setup: the "spend" stub exits on SIGINT without a result event.
 	spec := stub(t, io.Discard)
 	spec.ToolLimit = time.Hour
-	spec.Prices = cost.Opus55
+	spec.Pricing = cost.Model{Prices: cost.Opus55}
 
 	// execute
 	got, err := spec.RunLimited("", "spend", time.Minute, 30, 0)
@@ -272,7 +272,7 @@ func TestRunLimited_shouldCountTheFinalOutputOfAMessage(t *testing.T) {
 	// final usage 1,000,000 (20 dollars).
 	spec := stub(t, io.Discard)
 	spec.ToolLimit = time.Hour
-	spec.Prices = cost.Opus55
+	spec.Pricing = cost.Model{Prices: cost.Opus55}
 
 	// execute
 	got, err := spec.RunLimited("", "partial", time.Minute, 10, 0)
@@ -291,7 +291,7 @@ func TestRunLimited_shouldKeepOnlyTheMessageEventsOfPartialMessages(t *testing.T
 	var transcript bytes.Buffer
 	spec := stub(t, &transcript)
 	spec.ToolLimit = time.Hour
-	spec.Prices = cost.Opus55
+	spec.Pricing = cost.Model{Prices: cost.Opus55}
 
 	// execute
 	if _, err := spec.RunLimited("", "partial", time.Minute, 10, 0); err != nil {

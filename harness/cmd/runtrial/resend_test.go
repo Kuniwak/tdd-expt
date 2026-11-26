@@ -38,7 +38,7 @@ func resendForever(t *testing.T, r *run, first, last int, errorAfter time.Durati
 	turns := 0
 	var clock time.Duration
 	cfg := trial.Config{
-		Type: stage.TypeA, Prices: cost.Opus55,
+		Type: stage.TypeA, Pricing: cost.Model{Prices: cost.Opus55},
 		Turn: func(_, _ string, maxWall time.Duration, _ float64, _ time.Duration) (session.Turn, error) {
 			turns++
 			if turns > maxErroredTurns {
@@ -157,7 +157,7 @@ func TestResend_shouldNotTruncateAnEarlyStageOfTheMainExperimentForAnErrorOfSeve
 	r := &run{phase: "main", caps: caps}
 	turns := 0
 	cfg := trial.Config{
-		Type: stage.TypeA, Prices: cost.Opus55,
+		Type: stage.TypeA, Pricing: cost.Model{Prices: cost.Opus55},
 		Turn: func(_, _ string, maxWall time.Duration, _ float64, _ time.Duration) (session.Turn, error) {
 			turns++
 			if turns == 1 {
@@ -204,7 +204,7 @@ func TestResend_shouldNotTruncateAnEarlyStageOfTheMainExperimentForAShortOutage(
 	var clock time.Duration
 	outage := 30 * time.Minute
 	cfg := trial.Config{
-		Type: stage.TypeA, Prices: cost.Opus55,
+		Type: stage.TypeA, Pricing: cost.Model{Prices: cost.Opus55},
 		Turn: func(_, _ string, maxWall time.Duration, _ float64, _ time.Duration) (session.Turn, error) {
 			if clock < outage {
 				clock += fastError
