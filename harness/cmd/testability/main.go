@@ -52,7 +52,9 @@ const (
 type tool struct {
 	harness, token string
 	asks           oracle.Asks
-	allow, proxy   []string
+	// oracles starts the servers of one record's measurement (DR-126).
+	oracles      startOracles
+	allow, proxy []string
 	// plan is the plan of stages of the record being measured (its
 	// stage-plan.txt); the zero value is stage.Full.
 	plan stage.Plan
@@ -80,12 +82,13 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	servers, err := oracle.StartAll(oracleDir, oracle.Runtime{Env: []string{"PATH=" + os.Getenv("PATH")}, Stderr: os.Stderr, Timeout: 30 * time.Second})
-	if err != nil {
-		fail(err)
+	t.oracles = func() (oracle.Asks, func() error, error) {
+		servers, err := oracle.StartAll(oracleDir, oracle.Runtime{Env: []string{"PATH=" + os.Getenv("PATH")}, Stderr: os.Stderr, Timeout: 30 * time.Second})
+		if err != nil {
+			return oracle.Asks{}, nil, err
+		}
+		return servers.Asks(), servers.Close, nil
 	}
-	defer servers.Close()
-	t.asks = servers.Asks()
 	var only []int
 	for _, s := range strings.Split(*stagesFlag, ",") {
 		if k, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
@@ -103,7 +106,12 @@ func main() {
 // without their names or groups.
 func (t tool) run(recs []string, only []int) {
 	left, failed := schedule(recs, t.stopAt, time.Now, func(rec string) error {
-		return once(rec, func(rec string) error { return t.record(rec, only) })
+		return once(rec, func(rec string) error {
+			return withOracles(t.oracles, func(asks oracle.Asks) error {
+				t.asks = asks
+				return t.record(rec, only)
+			})
+		})
 	})
 	report(os.Stderr, t.stopAt, left, failed)
 }
@@ -308,4 +316,21 @@ func (t tool) measure(written string, body []string, next string, nextBody []str
 		row["fragile_broken"], row["fragile_passing"] = broken, passing
 	}
 	return nil
+}
+
+// startOracles starts the oracle servers and returns their asks and what
+// closes them.
+type startOracles func() (oracle.Asks, func() error, error)
+
+// withOracles measures with oracle servers of the measurement's own, closed
+// after it: an oracle killed for not answering stays broken, which must not
+// fail the records measured after it (DR-126). An error closing the servers
+// does not fail a measurement that got its answers.
+func withOracles(start startOracles, measure func(oracle.Asks) error) error {
+	asks, closeAll, err := start()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = closeAll() }()
+	return measure(asks)
 }
