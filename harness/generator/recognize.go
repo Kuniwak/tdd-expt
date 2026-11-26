@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
 )
@@ -25,9 +26,37 @@ import (
 // largest unions of appendix C (thousands of operands) take well under a
 // second.
 func Recognize(x string) ([]requirement.Element, bool) {
+	return recognize(x, time.Time{})
+}
+
+// outOfTime is the panic of a recognizer past its deadline.
+type outOfTime struct{}
+
+// RecognizeWithin is Recognize that gives up once it has taken d, reporting
+// ok false: the recognizer's search can take hours on very long inputs,
+// such as thousands of nested nullables a test of the fixed agent passed to
+// parse. The sensitivity analysis of DR-128 leaves such an input out, as an
+// input whose requirement the harness cannot decide.
+func RecognizeWithin(x string, d time.Duration) (use []requirement.Element, in, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, late := r.(outOfTime); !late {
+				panic(r)
+			}
+			use, in, ok = nil, false, false
+		}
+	}()
+	use, in = recognize(x, time.Now().Add(d))
+	return use, in, true
+}
+
+// recognize is Recognize with a deadline (zero for none), past which it
+// panics with outOfTime.
+func recognize(x string, deadline time.Time) ([]requirement.Element, bool) {
 	var uses [][]requirement.Element
 	for _, s := range []Style{Compact, Spaced} {
 		p := newRecognizer(x, s)
+		p.deadline = deadline
 		for _, t := range p.parse(typeRole, 0, len(x)) {
 			if InLanguage(t) && textsOK(t) && t.Print(s) == x {
 				uses = append(uses, t.Use())
@@ -106,6 +135,10 @@ type recognizer struct {
 	// depth is the bracket depth before each position, and fall the first
 	// position after it where the depth is lower.
 	depth, fall []int
+	// deadline, when not zero, is when the search gives up (RecognizeWithin);
+	// steps counts the calls of trees, at which it is checked.
+	deadline time.Time
+	steps    int
 }
 
 type nodeRole struct {
@@ -286,6 +319,12 @@ func (p *recognizer) atoms(i, j int) []*Node {
 }
 
 func (p *recognizer) trees(key span) []*Node {
+	if !p.deadline.IsZero() {
+		p.steps++
+		if p.steps%1024 == 0 && time.Now().After(p.deadline) {
+			panic(outOfTime{})
+		}
+	}
 	if !p.commaFree(key.i, key.j) || !p.balanced(key.i, key.j) {
 		return nil
 	}
