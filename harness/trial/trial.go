@@ -373,10 +373,17 @@ func (c Config) next(k int, r protocol.Result) protocol.Step {
 	return protocol.NextIn(c.Plan, c.Type, k, r)
 }
 
-// tokenCost prices every model's tokens at the fixed prices (formal-plan.md
-// 1.10: the Opus 5.5 price table).
+// tokenCost prices every model's tokens at the subject model's prices
+// (formal-plan.md 1.10, 2.7). A model priced by the length of each call's
+// prompt is priced from the turn's calls (G153).
 func (c Config) tokenCost(t session.Turn) float64 {
 	total := 0.0
+	if c.Pricing.Tiered() {
+		for _, call := range t.Calls {
+			total += c.Pricing.CallCost(call)
+		}
+		return total
+	}
 	for _, tok := range t.Tokens {
 		total += tok.Cost(c.Pricing.Prices)
 	}

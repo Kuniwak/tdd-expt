@@ -2,6 +2,7 @@ package trial_test
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -998,5 +999,30 @@ func TestRun_shouldNotCountTheRetriesOfAnErroredTurnTwice(t *testing.T) {
 	}
 	if sum.RetryTime != 0 || f.retries[1] != time.Hour-2*time.Minute {
 		t.Errorf("want no retry time apart from the lost time and %v left, got %v and %v", time.Hour-2*time.Minute, sum.RetryTime, f.retries)
+	}
+}
+
+func TestRun_shouldPriceATieredModelsTurnCallByCall(t *testing.T) {
+	// setup: a call over 5 prompt tokens pays 10 times the price; the turn's
+	// two calls of 5 and 6 input tokens sum to 11, which a turn's sum would
+	// price at the higher card
+	f := &fake{turns: map[int]session.Turn{0: {Completed: true, Calls: []cost.Tokens{{Input: 5}, {Input: 6}}}}}
+	cfg := f.config(never)
+	cfg.LastStage = 1
+	cfg.Pricing = cost.Model{Prices: cost.Prices{Input: 1}, Long: cost.Prices{Input: 10}, LongOver: 5}
+	var tok []float64
+	cfg.Log = func(e trial.Entry) error {
+		tok = append(tok, e.Cost.Tok)
+		return nil
+	}
+
+	// execute
+	if _, err := cfg.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	// assert
+	if want := (5*1 + 6*10) / 1e6; len(tok) == 0 || math.Abs(tok[0]-want) > 1e-15 {
+		t.Errorf("want the first turn at %v, got %v", want, tok)
 	}
 }
