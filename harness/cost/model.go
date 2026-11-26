@@ -48,13 +48,16 @@ func ModelPrices(id string) (Model, error) {
 // priced.
 func (m Model) Tiered() bool { return m.LongOver > 0 }
 
-// CallCost returns the token cost of one API call. The prompt is every
-// input token of the call, cache reads and writes included.
-func (m Model) CallCost(t Tokens) float64 {
+// CallCost returns the token cost of one API call.
+func (m Model) CallCost(t Tokens) float64 { return t.Cost(m.CallPrices(t)) }
+
+// CallPrices returns the card one API call is priced at. The prompt is
+// every input token of the call, cache reads and writes included.
+func (m Model) CallPrices(t Tokens) Prices {
 	if m.Tiered() && t.Input+t.CacheRead+t.CacheWrite5m+t.CacheWrite1h > m.LongOver {
-		return t.Cost(m.Long)
+		return m.Long
 	}
-	return t.Cost(m.Prices)
+	return m.Prices
 }
 
 // ModelFile is the file of a trial record that names its subject model.

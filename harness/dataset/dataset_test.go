@@ -162,7 +162,7 @@ func TestReadBreakdown_shouldSumTheTurnsOfEachStage(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := dataset.ReadBreakdown(path, cost.Opus55)
+	got, err := dataset.ReadBreakdown(path, cost.Model{Prices: cost.Opus55})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,5 +529,27 @@ func TestRows_shouldAddNoStageToACompletedTrial(t *testing.T) {
 		if r.Stage == 3 {
 			t.Errorf("want no row of stage 3, got %+v", r)
 		}
+	}
+}
+
+func TestReadBreakdown_shouldPriceATieredModelsTurnCallByCall(t *testing.T) {
+	// setup: a call over 5 prompt tokens pays 10 times the price; the turn's
+	// calls of 5 and 6 input tokens (G153)
+	path := filepath.Join(t.TempDir(), "turns.jsonl")
+	body := `{"Stage":1,"Turn":{"Tokens":{"m":{"Input":11}},"Calls":[{"Input":5},{"Input":6,"Output":1}]}}` + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := cost.Model{Prices: cost.Prices{Input: 1, Output: 2}, Long: cost.Prices{Input: 10, Output: 20}, LongOver: 5}
+
+	// execute
+	got, err := dataset.ReadBreakdown(path, m)
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (dataset.Kinds{Input: (5 + 60) / 1e6, Output: 20 / 1e6}); math.Abs(got[1].Input-want.Input) > 1e-15 || math.Abs(got[1].Output-want.Output) > 1e-15 {
+		t.Errorf("want %+v, got %+v", want, got[1])
 	}
 }

@@ -34,7 +34,7 @@ import (
 // Metric is "tok" (dollars at the price table) or "time" (seconds), and,
 // when the trial's turns are read, the token cost by kind (formal-plan.md
 // 1.10, 2.6): "tok_input", "tok_output", "tok_cache_read" and
-// "tok_cache_write" (dollars at cost.Opus55), "tok_nocw" without the cache
+// "tok_cache_write" (dollars at the price table of the record's model, cost.RecordModel), "tok_nocw" without the cache
 // writes (DR-067) and "tok_nocr" without the cache reads (4.2, condition 2).
 //
 // The other fields repeat on every metric row of the stage or the trial:
@@ -184,8 +184,9 @@ func KindsOf(tokens map[string]cost.Tokens, p cost.Prices) Kinds {
 }
 
 // ReadBreakdown sums the token cost by kind of the turns of each stage in
-// turns.jsonl.
-func ReadBreakdown(path string, p cost.Prices) (map[int]Kinds, error) {
+// turns.jsonl, at the subject model's prices; a model priced by the length
+// of each call's prompt is priced from the turn's calls (G153).
+func ReadBreakdown(path string, m cost.Model) (map[int]Kinds, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -197,12 +198,22 @@ func ReadBreakdown(path string, p cost.Prices) (map[int]Kinds, error) {
 	for sc.Scan() {
 		var e struct {
 			Stage int
-			Turn  struct{ Tokens map[string]cost.Tokens }
+			Turn  struct {
+				Tokens map[string]cost.Tokens
+				Calls  []cost.Tokens
+			}
 		}
 		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
 			return nil, err
 		}
-		k, t := out[e.Stage], KindsOf(e.Turn.Tokens, p)
+		k, t := out[e.Stage], KindsOf(e.Turn.Tokens, m.Prices)
+		if m.Tiered() {
+			t = Kinds{}
+			for _, c := range e.Turn.Calls {
+				u := KindsOf(map[string]cost.Tokens{"": c}, m.CallPrices(c))
+				t = Kinds{t.Input + u.Input, t.Output + u.Output, t.CacheRead + u.CacheRead, t.CacheWrite + u.CacheWrite}
+			}
+		}
 		out[e.Stage] = Kinds{k.Input + t.Input, k.Output + t.Output, k.CacheRead + t.CacheRead, k.CacheWrite + t.CacheWrite}
 	}
 	return out, sc.Err()
@@ -318,7 +329,15 @@ func loadRecord(rec string, a Accepted, g string) ([]Row, error) {
 	if x.Plan, err = stage.RecordPlan(rec); err != nil {
 		return nil, err
 	}
-	if x.Breakdown, err = ReadBreakdown(filepath.Join(rec, "turns.jsonl"), cost.Opus55); err != nil {
+	name, err := cost.RecordModel(rec)
+	if err != nil {
+		return nil, err
+	}
+	m, err := cost.ModelPrices(name)
+	if err != nil {
+		return nil, err
+	}
+	if x.Breakdown, err = ReadBreakdown(filepath.Join(rec, "turns.jsonl"), m); err != nil {
 		return nil, err
 	}
 	if x.StageEnd, err = ReadStageEnd(filepath.Join(rec, "stage-end.tsv")); err != nil {
