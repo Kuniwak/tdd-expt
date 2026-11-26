@@ -1,6 +1,7 @@
 package testability_test
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/oracle"
 	"github.com/Kuniwak/tdd-expt/harness/replay"
 	"github.com/Kuniwak/tdd-expt/harness/requirement"
+	"github.com/Kuniwak/tdd-expt/harness/stage"
 	"github.com/Kuniwak/tdd-expt/harness/testability"
 )
 
@@ -227,5 +229,34 @@ func TestLimitHit_shouldNameTheLimitThatStoppedTheAgent(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%q, %v: want %q, got %q", c.subtype, c.stopped, c.want, got)
 		}
+	}
+}
+
+func TestQualitySkipping_shouldLeaveOutACallTheOraclesFailOn(t *testing.T) {
+	// setup: every oracle accepts, but one fails on "bad" (DR-128: a
+	// precondition violation, which allows any behavior)
+	asks := oracle.Fixed(requirement.Verdicts{true, true, true, true})
+	ok := asks[3]
+	asks[3] = func(in string) (bool, error) {
+		if in == "bad" {
+			return false, errors.New("RangeError: Maximum call stack size exceeded")
+		}
+		return ok(in)
+	}
+	calls := []testability.Call{
+		{Input: "abc", NArgs: 1, Accepted: true},
+		{Input: "bad", NArgs: 1, Accepted: false},
+	}
+
+	// execute
+	agreed, judged, skipped, err := testability.QualitySkipping(stage.Full, calls, 1, asks)
+	_, _, strictErr := testability.QualityIn(stage.Full, calls, 1, asks)
+
+	// assert: the primary rule still fails (G118)
+	if err != nil || agreed != 1 || judged != 1 || skipped != 1 {
+		t.Errorf("want 1 of 1 and 1 skipped, got %d of %d, %d skipped (%v)", agreed, judged, skipped, err)
+	}
+	if strictErr == nil {
+		t.Error("want the primary rule to fail on the oracle's failure")
 	}
 }

@@ -308,6 +308,19 @@ func Quality(calls []Call, k int, asks oracle.Asks) (agreed, judged int, err err
 // QualityIn counts as Quality does, with the requirement of stage k of the
 // plan; a call in a mode the plan does not have is not decided.
 func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged int, err error) {
+	agreed, judged, _, err = quality(p, calls, k, asks, false)
+	return agreed, judged, err
+}
+
+// QualitySkipping counts as QualityIn does, but leaves out a call whose
+// input the oracles fail on, as a precondition violation that allows any
+// behavior, and returns how many it left out (the sensitivity analysis of
+// DR-128).
+func QualitySkipping(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged, skipped int, err error) {
+	return quality(p, calls, k, asks, true)
+}
+
+func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip bool) (agreed, judged, skipped int, err error) {
 	for _, c := range calls {
 		mode := requirement.ModeNone
 		if c.NArgs >= 2 {
@@ -322,8 +335,12 @@ func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, jud
 		}
 		use, generated := generator.Recognize(c.Input)
 		v, err := asks.Judge(c.Input)
+		if err != nil && skip {
+			skipped++
+			continue
+		}
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 		req := requirement.Decide(requirement.Input{Plan: p, Stage: k, Mode: mode, Generated: generated, Use: use, Verdicts: v})
 		if req == requirement.None {
@@ -334,7 +351,7 @@ func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, jud
 			agreed++
 		}
 	}
-	return agreed, judged, nil
+	return agreed, judged, skipped, nil
 }
 
 // Fragility runs the tests of tree (the tests written for stage k's code)
