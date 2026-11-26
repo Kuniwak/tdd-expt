@@ -60,12 +60,33 @@ type tool struct {
 	plan stage.Plan
 	// stopAt is when no more record is started; zero never stops.
 	stopAt time.Time
+	// precondition leaves out the inputs the oracles fail on, as
+	// precondition violations, and keeps the rows and errors apart from the
+	// primary ones (the sensitivity analysis of DR-128).
+	precondition bool
+}
+
+// rowsName is the file of a record that the rows go to.
+func (t tool) rowsName() string {
+	if t.precondition {
+		return "testability-precondition.jsonl"
+	}
+	return "testability.jsonl"
+}
+
+// errorName is the file of a record that keeps its measurement's error.
+func (t tool) errorName() string {
+	if t.precondition {
+		return "testability-precondition-error.txt"
+	}
+	return errorFile
 }
 
 func main() {
 	tokenFile := flag.String("token-file", "", "file holding CLAUDE_CODE_OAUTH_TOKEN")
 	harness := flag.String("harness", ".", "harness module directory")
 	stagesFlag := flag.String("stages", "", "comma-separated stages to measure (default: every completed stage)")
+	precondition := flag.Bool("precondition", false, "leave out the inputs the oracles fail on as precondition violations, writing testability-precondition.jsonl (the sensitivity analysis of DR-128); give it only the records the primary measurement left missing")
 	stopOn := flag.String("stop-on", "", "YYYY-MM-DD: start no record or stage on or after this day, local time (DR-116: three days before the deadline)")
 	flag.Parse()
 	stopAt, err := stopTime(*stopOn)
@@ -89,6 +110,17 @@ func main() {
 		}
 		return servers.Asks(), servers.Close, nil
 	}
+	t.precondition = *precondition
+	if t.precondition {
+		start := t.oracles
+		t.oracles = func() (oracle.Asks, func() error, error) {
+			r, err := newRestarting(start)
+			if err != nil {
+				return oracle.Asks{}, nil, err
+			}
+			return r.Asks(), r.Close, nil
+		}
+	}
 	var only []int
 	for _, s := range strings.Split(*stagesFlag, ",") {
 		if k, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
@@ -106,7 +138,7 @@ func main() {
 // without their names or groups.
 func (t tool) run(recs []string, only []int) {
 	left, failed := schedule(recs, t.stopAt, time.Now, func(rec string) error {
-		return once(rec, func(rec string) error {
+		return onceIn(rec, t.errorName(), func(rec string) error {
 			return withOracles(t.oracles, func(asks oracle.Asks) error {
 				t.asks = asks
 				return t.record(rec, only)
@@ -160,7 +192,7 @@ func (t tool) record(rec string, only []int) error {
 		return err
 	}
 	defer os.RemoveAll(scratch)
-	rows := filepath.Join(rec, "testability.jsonl")
+	rows := filepath.Join(rec, t.rowsName())
 	measured, err := measuredStages(rows)
 	if err != nil {
 		return err
@@ -303,7 +335,13 @@ func (t tool) measure(written string, body []string, next string, nextBody []str
 	if err != nil {
 		return err
 	}
-	agreed, judged, err := testability.QualityIn(t.plan, calls, k, t.asks)
+	var agreed, judged, skipped int
+	if t.precondition {
+		agreed, judged, skipped, err = testability.QualitySkipping(t.plan, calls, k, t.asks)
+		row["oracle_skipped"] = skipped
+	} else {
+		agreed, judged, err = testability.QualityIn(t.plan, calls, k, t.asks)
+	}
 	if err != nil {
 		return err
 	}

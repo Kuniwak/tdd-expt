@@ -42,3 +42,16 @@ func TestRestarting_shouldAskFreshOraclesAfterOneFailed(t *testing.T) {
 		t.Errorf("want the failure, then an answer of fresh servers; got %v, %v %v, %d starts, %d closes", errBad, ok, errNext, starts, closes)
 	}
 }
+
+func TestFiles_shouldKeepTheSensitivityAnalysisApartFromThePrimaryRows(t *testing.T) {
+	// execute
+	primary, sensitivity := tool{}, tool{precondition: true}
+
+	// assert: the primary rows and errors stay as they are (DR-128)
+	if primary.rowsName() != "testability.jsonl" || primary.errorName() != errorFile {
+		t.Errorf("want the primary files, got %s, %s", primary.rowsName(), primary.errorName())
+	}
+	if sensitivity.rowsName() != "testability-precondition.jsonl" || sensitivity.errorName() != "testability-precondition-error.txt" {
+		t.Errorf("want the sensitivity analysis's files, got %s, %s", sensitivity.rowsName(), sensitivity.errorName())
+	}
+}

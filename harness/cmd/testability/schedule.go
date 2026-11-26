@@ -148,14 +148,19 @@ const errorFile = "testability-error.txt"
 // a record that failed, from the stage that failed on, are missing for its
 // pair, and running the tool again leaves them so (assumption G118). The error, other than a stop, is kept in errorFile.
 func once(rec string, measure func(string) error) error {
-	if b, err := os.ReadFile(filepath.Join(rec, errorFile)); err == nil {
+	return onceIn(rec, errorFile, measure)
+}
+
+// onceIn is once with the error kept in file.
+func onceIn(rec, file string, measure func(string) error) error {
+	if b, err := os.ReadFile(filepath.Join(rec, file)); err == nil {
 		return fmt.Errorf("failed before: %s", b)
 	}
 	err := measure(rec)
 	if err == nil || errors.Is(err, errStopped) {
 		return err
 	}
-	kept := os.WriteFile(filepath.Join(rec, errorFile), []byte(blind.Error(rec, err).Error()+"\n"), 0o644)
+	kept := os.WriteFile(filepath.Join(rec, file), []byte(blind.Error(rec, err).Error()+"\n"), 0o644)
 	return blind.Error(rec, errors.Join(err, kept)) // blinding, G42
 }
 
