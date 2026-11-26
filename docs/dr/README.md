@@ -139,6 +139,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-123](123-blind-opus-until-extra-models.md) | Opus 5.5 の結果を、追加の実験が終わるまで開かない | 採用 |
 | [DR-124](124-mock-false-negative-idea.md) | モックによる偽陰性の仮説は、今後の実験のアイデアとして記録する | 採用 |
 | [DR-125](125-fix-session-reader-during-main.md) | 本実験の途中で、固まったターンの欠陥を直して続ける | 採用 |
+| [DR-126](126-remeasure-testability-after-oracle-break.md) | オラクルが壊れて失敗したテストのしやすさの測定を、直してから測り直す | 採用 |
 
 ## 取り下げと改訂の関係
 
