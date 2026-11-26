@@ -313,9 +313,14 @@ func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, jud
 }
 
 // QualitySkipping counts as QualityIn does, but leaves out a call whose
-// input the oracles fail on, as a precondition violation that allows any
-// behavior, and returns how many it left out (the sensitivity analysis of
-// DR-128).
+// input the oracles fail on, or the recognizer does not decide within
+// RecognizeLimit, as a precondition violation that allows any behavior, and
+// returns how many it left out (the sensitivity analysis of DR-128 and its
+// addendum).
+// RecognizeLimit is how long QualitySkipping lets the recognizer search, as
+// long as an oracle is given to answer (DR-128, addendum).
+var RecognizeLimit = 30 * time.Second
+
 func QualitySkipping(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged, skipped int, err error) {
 	return quality(p, calls, k, asks, true)
 }
@@ -333,7 +338,17 @@ func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip bool) (ag
 			}
 			mode = m
 		}
-		use, generated := generator.Recognize(c.Input)
+		var use []requirement.Element
+		var generated bool
+		if skip {
+			var ok bool
+			if use, generated, ok = generator.RecognizeWithin(c.Input, RecognizeLimit); !ok {
+				skipped++
+				continue
+			}
+		} else {
+			use, generated = generator.Recognize(c.Input)
+		}
 		v, err := asks.Judge(c.Input)
 		if err != nil && skip {
 			skipped++

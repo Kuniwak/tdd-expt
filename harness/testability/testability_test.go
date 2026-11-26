@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,5 +259,26 @@ func TestQualitySkipping_shouldLeaveOutACallTheOraclesFailOn(t *testing.T) {
 	}
 	if strictErr == nil {
 		t.Error("want the primary rule to fail on the oracle's failure")
+	}
+}
+
+func TestQualitySkipping_shouldLeaveOutACallTheRecognizerCannotDecideInTime(t *testing.T) {
+	// setup: the requirement of an input the recognizer does not finish in
+	// time is not decided either (DR-128, addendum)
+	asks := oracle.Fixed(requirement.Verdicts{true, true, true, true})
+	limit := testability.RecognizeLimit
+	testability.RecognizeLimit = 200 * time.Millisecond
+	defer func() { testability.RecognizeLimit = limit }()
+	calls := []testability.Call{
+		{Input: "abc", NArgs: 1, Accepted: true},
+		{Input: strings.Repeat("?", 30000) + "T", NArgs: 1, Accepted: false},
+	}
+
+	// execute
+	agreed, judged, skipped, err := testability.QualitySkipping(stage.Full, calls, 1, asks)
+
+	// assert
+	if err != nil || agreed != 1 || judged != 1 || skipped != 1 {
+		t.Errorf("want 1 of 1 and 1 skipped, got %d of %d, %d skipped (%v)", agreed, judged, skipped, err)
 	}
 }
