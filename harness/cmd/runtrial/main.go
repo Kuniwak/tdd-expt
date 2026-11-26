@@ -37,7 +37,6 @@ import (
 
 // Fixed settings (formal-plan.md 1.4, 1.9, DR-006).
 const (
-	model     = "claude-opus-5-5"
 	theta     = 60 * time.Second
 	toolLimit = 60 * time.Second
 	killGrace = 10 * time.Second
@@ -61,6 +60,7 @@ func main() {
 	stopFile := flag.String("stop-file", "", "the trial stops at the end of the turn once this file exists (-phase pilot-b only; docs/stage42-measurement-plan.md)")
 	merge := flag.Bool("merge", false, "merge pairs of stages, 11 and 12, 13 and 14, ... (-phase pilot-b only; docs/pilot-b-plan.md 8.4)")
 	runLimit := flag.Duration("run-limit", 0, "run-time limit of the trial in place of 8 hours, for accelerated fault injection only (-phase shakedown only)")
+	model := flag.String("model", cost.DefaultModel, "the subject model, for the agent and its subagents (formal-plan.md 2.7, G48)")
 	var agentEnv envFlags
 	flag.Var(&agentEnv, "agent-env", "extra KEY=VALUE for Claude Code, for accelerated fault injection only (repeatable)")
 	flag.Parse()
@@ -70,7 +70,7 @@ func main() {
 		os.Exit(1)
 	}
 	r, err := newRun(options{group: group, typ: *typ, pair: *pair, phase: *phase, record: *record, tokenFile: *tokenFile, harness: *harness, capsFile: *capsFile,
-		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile, stagePlan: *stagePlan, merge: *merge, runLimit: *runLimit})
+		startDir: *startDir, firstStage: *firstStage, lastStage: *lastStage, limitScale: *limitScale, stopFile: *stopFile, stagePlan: *stagePlan, merge: *merge, runLimit: *runLimit, model: *model})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "usage:", err)
 		os.Exit(1)
@@ -138,7 +138,11 @@ type run struct {
 	// agentEnv holds extra environment for Claude Code; empty except in
 	// accelerated fault injection.
 	agentEnv []string
-	samples  sample.Store
+	// model is the subject model of the agent and its subagents, priced
+	// at pricing (formal-plan.md 2.7, G48).
+	model   string
+	pricing cost.Model
+	samples sample.Store
 	// exhausted is set when the work directory passed its quota.
 	exhausted bool
 	// start is where a trial of the pilot b begins; nil in other phases.
@@ -251,6 +255,8 @@ type options struct {
 	// runLimit is the run-time limit of a shakedown trial for accelerated
 	// fault injection; zero for the pilot's.
 	runLimit time.Duration
+	// model is the subject model; empty for Opus 5.5 (G48).
+	model string
 }
 
 func newRun(o options) (*run, error) {
@@ -266,6 +272,14 @@ func newRun(o options) (*run, error) {
 		return nil, fmt.Errorf("-type must be a, b, or c")
 	}
 	r.typ = t
+	if o.model == "" {
+		o.model = cost.DefaultModel
+	}
+	pricing, err := cost.ModelPrices(o.model)
+	if err != nil {
+		return nil, fmt.Errorf("-model: %w", err)
+	}
+	r.model, r.pricing = o.model, pricing
 	if o.limitScale == 0 {
 		o.limitScale = 1
 	}
@@ -360,7 +374,12 @@ func newRun(o options) (*run, error) {
 	if err := os.MkdirAll(o.record, 0o755); err != nil {
 		return nil, err
 	}
-	// The tools after the trial read the plan from the record.
+	// The tools after the trial read the plan and the model from the record.
+	if r.model != cost.DefaultModel {
+		if err := os.WriteFile(r.path(cost.ModelFile), []byte(r.model+"\n"), 0o644); err != nil {
+			return nil, err
+		}
+	}
 	return r, os.WriteFile(r.path(stage.PlanFile), plan.Format(), 0o644)
 }
 
@@ -423,7 +442,7 @@ func (r *run) execute() (trial.Summary, error) {
 	spec := session.Spec{
 		Command: "docker", Args: r.execArgs(tr),
 		Dir: r.record, Env: append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+r.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
-		Pricing: cost.Model{Prices: cost.Opus55}, Model: model, ToolLimit: toolLimit, KillGrace: killGrace, Transcript: transcript, Stderr: stderr,
+		Pricing: r.pricing, Model: r.model, ToolLimit: toolLimit, KillGrace: killGrace, Transcript: transcript, Stderr: stderr,
 		Signal: func(pgid int, sig syscall.Signal) {
 			name := map[syscall.Signal]string{syscall.SIGINT: "-INT", syscall.SIGKILL: "-KILL"}[sig]
 			_, _ = tr.Docker("exec", tr.Agent, "pkill", name, "-f", "claude --strict-mcp-config")
@@ -473,7 +492,7 @@ func (r *run) execute() (trial.Summary, error) {
 func (r *run) config(turn trial.RunTurn, score trial.ScoreTurn, hookTime trial.HookTime, check trial.Check, log func(trial.Entry) error) trial.Config {
 	first, opening := r.opening()
 	return trial.Config{
-		Plan: r.plan, Type: r.typ, Pricing: cost.Model{Prices: cost.Opus55},
+		Plan: r.plan, Type: r.typ, Pricing: r.pricing,
 		Turn:     turn,
 		Score:    score,
 		HookTime: hookTime,
@@ -711,7 +730,7 @@ func (r *run) collect(tr *env.Trial) {
 // execArgs returns the docker exec arguments that start Claude Code in the
 // agent's container.
 func (r *run) execArgs(tr *env.Trial) []string {
-	args := []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN"}
+	args := []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", "-e", subagentModel(r.model)}
 	for _, kv := range r.agentEnv {
 		args = append(args, "-e", kv)
 	}
@@ -992,3 +1011,7 @@ func (r *run) tokLeft(k int, spent cost.Cost) float64 {
 	}
 	return math.Inf(1)
 }
+
+// subagentModel is the environment that runs Claude Code's subagents on
+// the subject model (G48); it overrides the container's (env.AgentEnv).
+func subagentModel(m string) string { return "CLAUDE_CODE_SUBAGENT_MODEL=" + m }

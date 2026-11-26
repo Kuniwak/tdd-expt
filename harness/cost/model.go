@@ -1,6 +1,13 @@
 package cost
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // Model is the price table of a subject model (formal-plan.md 2.7, G48):
 // the prices of a call, and for a model priced by the length of the
@@ -22,7 +29,7 @@ var (
 )
 
 var models = map[string]Model{
-	"claude-opus-5-5":   {Prices: Opus55},
+	DefaultModel:        {Prices: Opus55},
 	"claude-sonnet-5-5": {Prices: Sonnet55},
 	"claude-haiku-5-5":  {Prices: Haiku55, Long: Haiku55Long, LongOver: 100_000},
 }
@@ -48,4 +55,24 @@ func (m Model) CallCost(t Tokens) float64 {
 		return t.Cost(m.Long)
 	}
 	return t.Cost(m.Prices)
+}
+
+// ModelFile is the file of a trial record that names its subject model.
+// A record without it, such as one of the main experiment, ran Opus 5.5.
+const ModelFile = "model.txt"
+
+// DefaultModel is the subject model of the main experiment (formal-plan.md
+// 1.4).
+const DefaultModel = "claude-opus-5-5"
+
+// RecordModel returns the subject model of a trial record.
+func RecordModel(rec string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(rec, ModelFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return DefaultModel, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
 }

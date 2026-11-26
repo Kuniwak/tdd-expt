@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Kuniwak/tdd-expt/harness/cost"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -27,8 +28,8 @@ func (r *run) probe(tr *env.Trial) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("docker", "exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config",
-		"-p", "--output-format", "stream-json", "--verbose", "--model", model, "--dangerously-skip-permissions", "--no-session-persistence", "--", "probe")
+	cmd := exec.Command("docker", "exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", "-e", subagentModel(r.model), tr.Agent, "claude", "--strict-mcp-config",
+		"-p", "--output-format", "stream-json", "--verbose", "--model", r.model, "--dangerously-skip-permissions", "--no-session-persistence", "--", "probe")
 	cmd.Env = append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+r.token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH"))
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -64,7 +65,7 @@ func (r *run) probe(tr *env.Trial) error {
 	if err := os.WriteFile(r.path("probe.json"), b, 0o644); err != nil {
 		return err
 	}
-	return checkBaseline(filepath.Join(r.harness, "env", "probe-baseline-"+r.group+".json"), b)
+	return checkBaseline(r.baseline(), b)
 }
 
 // checkBaseline compares a probe with the baseline in the file base,
@@ -118,4 +119,15 @@ func compareProbe(want, got []byte) string {
 	}
 	sort.Strings(diffs)
 	return strings.Join(diffs, ", ")
+}
+
+// baseline is the file of the probe's baseline: the group's, and for a
+// subject model other than Opus 5.5 the group's of that model, whose probe
+// names another model (G48).
+func (r *run) baseline() string {
+	name := "probe-baseline-" + r.group
+	if r.model != cost.DefaultModel {
+		name += "-" + r.model
+	}
+	return filepath.Join(r.harness, "env", name+".json")
 }
