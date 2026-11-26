@@ -42,6 +42,10 @@ if [ "$phase" = main ] && [ -z "$caps" ]; then echo "pairs.sh: the main phase ne
 plan=
 if [ -f "$runs/stage-plan.txt" ]; then plan="$runs/stage-plan.txt"
 elif [ "$phase" = main ]; then echo "pairs.sh: the main phase needs $runs/stage-plan.txt from cmd/paircount -write-stage-plan" >&2; exit 2; fi
+# The runs directory of an extra model names it in model.txt (formal-plan.md
+# 2.7, G48); without it, the trials run runtrial's default, Opus 5.5.
+model=
+if [ -f "$runs/model.txt" ]; then model=$(tr -d '[:space:]' < "$runs/model.txt"); fi
 if [ -z "${PAIRS_KEEP_PATH:-}" ]; then export PATH="$HOME/.docker/bin:$PATH"; fi
 bin=${PAIRS_BIN:-}
 if [ -z "$bin" ]; then
@@ -115,7 +119,7 @@ for pair in $(seq "$first" "$last"); do
     names=($(printf '%s\n%s\n' "$t" "$c" | sort))
     trials=
     for n in "${names[@]}"; do
-      "$bin/runtrial" -groups "$dir/groups.tsv" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$n" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} ${plan:+-stage-plan "$plan"} > "$dir/$n.out" 2>&1 &
+      "$bin/runtrial" -groups "$dir/groups.tsv" -type "$type" -pair "$pair" -phase "$phase" -record "$dir/$n" -token-file "$token" -harness . ${samples:+-samples "$samples"} ${caps:+-caps "$caps"} ${plan:+-stage-plan "$plan"} ${model:+-model "$model"} > "$dir/$n.out" 2>&1 &
       trials="$trials $!"
     done
     # Wait for the two trials only, not for other background jobs of the script.
