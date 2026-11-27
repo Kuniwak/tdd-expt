@@ -89,7 +89,7 @@ with_means <- function(d) {
 # and LimitHit (1 when the agent stopped at a limit of G8, 0 otherwise).
 f5_rates <- function(path) {
   empty <- data.frame(stage = integer(), Coverage = numeric(), Quality = numeric(), Fragility = numeric(),
-                      FixedAgentCost = numeric(), FixedAgentWall = numeric(), LimitHit = integer())
+                      FixedAgentCost = numeric(), FixedAgentWall = numeric(), LimitHit = integer(), OracleSkipped = integer())
   if (!file.exists(path)) return(empty)
   rows <- lapply(readLines(path), jsonlite::fromJSON)
   if (length(rows) == 0) return(empty)
@@ -104,17 +104,40 @@ f5_rates <- function(path) {
     Fragility = rate(r, "fragile_broken", "fragile_passing"),
     FixedAgentCost = as.numeric(r$reported_cost %||% NA),
     FixedAgentWall = as.numeric(r$agent_wall_s %||% NA) / 3600,
-    LimitHit = if (is.null(r$reported_cost) && is.null(r$limit_hit)) NA_integer_ else as.integer(nzchar(r$limit_hit %||% "")))))
+    LimitHit = if (is.null(r$reported_cost) && is.null(r$limit_hit)) NA_integer_ else as.integer(nzchar(r$limit_hit %||% "")),
+    OracleSkipped = as.integer(r$oracle_skipped %||% 0L))))
   out[!duplicated(out$stage, fromLast = TRUE), ]
+}
+
+# The file of a record's F5 rows. "primary" is testability.jsonl (G118: a
+# record whose measurement failed is missing from the stage it failed on).
+# "precondition" is the sensitivity analysis of DR-128: a record whose
+# primary measurement failed (testability-error.txt) is read from
+# testability-precondition.jsonl, measured again with the inputs the
+# oracles or the recognizer cannot decide left out; every other record
+# keeps its primary rows, which are the same under both rules.
+f5_file <- function(dir, f5 = "primary") {
+  if (!f5 %in% c("primary", "precondition")) stop("f5 must be primary or precondition")
+  if (f5 == "precondition" && file.exists(file.path(dir, "testability-error.txt")))
+    return(file.path(dir, "testability-precondition.jsonl"))
+  file.path(dir, "testability.jsonl")
+}
+
+# The inputs the sensitivity analysis of DR-128 left out, over both groups:
+# the measured time points, the inputs left out, and the trials with any.
+f5_skipped <- function(design) {
+  m <- design[!is.na(design$OracleSkipped), ]
+  data.frame(points = nrow(m), skipped = sum(m$OracleSkipped), trials_with_skips = length(unique(m$trial[m$OracleSkipped > 0])))
 }
 
 # One trial's rows: design.tsv with the F5 columns joined by stage and the
 # stage means of the change metrics. The stages are numbered in the order
-# the record's plan runs them (its stage-plan.txt; G75).
-read_trial <- function(dir) {
+# the record's plan runs them (its stage-plan.txt; G75). f5 chooses the F5
+# rows (f5_file).
+read_trial <- function(dir, f5 = "primary") {
   d <- read.delim(file.path(dir, "design.tsv"), na.strings = "NA")
   d$stage <- as.integer(d$stage)
-  m <- merge(d, f5_rates(file.path(dir, "testability.jsonl")), by = "stage", all.x = TRUE)
+  m <- merge(d, f5_rates(f5_file(dir, f5)), by = "stage", all.x = TRUE)
   m$stage <- renumber_stages(m$stage, record_stage_order(dir))
   with_means(m[order(m$stage), ])
 }
@@ -122,12 +145,12 @@ read_trial <- function(dir) {
 # The trials of the accepted pairs of a runs directory (done.txt lines
 # "<pair> <type> <attempt>"), stacked with pair, type, group (1 = T) and
 # trial ("<pair>-T" or "<pair>-C", as harness/cmd/dataset names them).
-read_design <- function(runs) {
+read_design <- function(runs, f5 = "primary") {
   done <- read.table(file.path(runs, "done.txt"), col.names = c("pair", "type", "attempt"), colClasses = "character")
   rows <- list()
   for (i in seq_len(nrow(done))) for (tr in attempt_trials(file.path(runs, paste0("pair", done$pair[i]), done$attempt[i]))) {
     g <- tr$group
-    d <- read_trial(tr$dir)
+    d <- read_trial(tr$dir, f5)
     d$pair <- done$pair[i]; d$type <- done$type[i]; d$group <- as.integer(g == "T"); d$trial <- paste0(done$pair[i], "-", g)
     rows[[length(rows) + 1]] <- d
   }

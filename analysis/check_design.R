@@ -40,6 +40,22 @@ check(read_trial(rec)$LimitHit[1] == 0, "no limit stop is 0")
 unlink(file.path(rec, "testability.jsonl"))
 check(all(is.na(read_trial(rec)$Coverage)), "F5 is NA without testability.jsonl")
 
+# DR-128: the sensitivity analysis reads testability-precondition.jsonl for
+# a record whose primary measurement failed (testability-error.txt), and the
+# primary rows for every other record; the primary reading is unchanged.
+writeLines("pair 1 attempt1: oracle of dialect 3: oracle: server error", file.path(rec, "testability-error.txt"))
+writeLines('{"stage":4,"branches_covered":1,"branches_total":2,"coverage_observed":true,"quality_agreed":3,"quality_judged":4,"oracle_skipped":5}', file.path(rec, "testability-precondition.jsonl"))
+check(all(is.na(read_trial(rec)$Coverage)), "the primary reading leaves a failed record missing (G118)")
+r <- read_trial(rec, f5 = "precondition")
+check(r$Coverage[1] == 0.5 && r$Quality[1] == 0.75 && r$OracleSkipped[1] == 5, "the sensitivity analysis reads the precondition rows of a failed record")
+unlink(file.path(rec, "testability-error.txt"))
+writeLines('{"stage":4,"branches_covered":3,"branches_total":4,"coverage_observed":true}', file.path(rec, "testability.jsonl"))
+r <- read_trial(rec, f5 = "precondition")
+check(r$Coverage[1] == 0.75 && r$OracleSkipped[1] == 0, "a record measured by the primary rule keeps its primary rows, with no input skipped")
+unlink(file.path(rec, c("testability.jsonl", "testability-precondition.jsonl")))
+sk <- f5_skipped(data.frame(trial = c("1-T", "1-T", "1-C", "2-T"), OracleSkipped = c(5L, 2L, 0L, NA)))
+check(sk$skipped == 7 && sk$points == 3 && sk$trials_with_skips == 1, "the inputs left out are counted over both groups (DR-128)")
+
 # ---- a runs directory of synthetic pairs ----
 # Pair 1 (type a): T is the recursive-descent shape, C one function whose
 # largest McCabe grows; both complete stages 1..30. Pair 2 (type b): T stops

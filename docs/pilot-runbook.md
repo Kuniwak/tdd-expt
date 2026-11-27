@@ -445,6 +445,7 @@ an run_primary.R /runs/main/cost.tsv /runs/main/primary seed=1 $plan runs=/runs/
 an run_secondary.R /runs/main/cost.tsv /runs/main/secondary seed=1 $plan caps=/runs/main/caps.tsv \
   human=0:/runs/main/caps-h0.tsv,2:/runs/main/caps-h2.tsv,5:/runs/main/caps-h5.tsv,15:/runs/main/caps-h15.tsv primary=/runs/main/primary/primary.tsv
 an run_design.R /runs/main /runs/main/cost.tsv /runs/main/design - 1000 $plan
+an run_design.R /runs/main /runs/main/cost.tsv /runs/main/design-precondition - 1000 $plan f5=precondition   # DR-128 の感度分析
 an run_compliance.R /runs/main /runs/main/compliance - 1000 $plan
 an run_prior.R /runs/main /runs/main/cost.tsv /runs/main/prior groups 1000 /runs/main/style-overfit /runs/main/style-testform $plan
 an run_reading.R /runs/main /runs/main/reading groups 1000
