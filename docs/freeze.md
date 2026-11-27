@@ -63,3 +63,14 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 
 - 2026-11-27、Opus 5.5 の結果（群ごとの値、主要な解析と副次的な解析の出力、設計の指標）を誰も開いていない時点で、設計の指標を設計の良さの代表性の探索的な調査として報告すると決めた（DR-129）。
 - この決定を記録したコミットは、この節を足したコミットである（`git log -1 -- docs/dr/129-design-metrics-as-exploration-of-representativeness.md`）。origin に push した時刻が、結果を開く前であることの記録になる。
+
+## 追加の実験：Sonnet 5.5 の本番の前に決まった値（G48、G153）
+
+- 予備実験：組 301〜305（`runs/sonnet/pilot`）、5 組とも attempt 1 で受け入れ。
+- 較正：組 321（`runs/sonnet/calibration`）、attempt 1 と 2 はハーネス側の故障（DR-130 の欠陥）、attempt 3 で受け入れ。
+- 上限：`go run ./cmd/caps -pilot ../runs/sonnet/pilot -calibration ../runs/sonnet/calibration` の出力の `Scale` だけを 8 から 32 に書き換えた（G153、DR-122 と同じ手順）。`cmd/caps` の予測（段階 42 の 3 倍の前の上限）では倍率 8〜64 で較正の 2 試行の 50%〜100% が打ち切られ、倍率 128 で 0% になる。実際に当たる上限（段階 42 は 3 倍）では、倍率 32 で較正の 2 試行はどの段階でも上限に達しない（最大は段階 42 のトークンの 0.72 倍）。
+- `runs/sonnet/caps.json` の sha256：`ca1585371e75dcfbd7e6d3fd3766575b821abe34993655f6d34980f80dcb1320`
+- `runs/sonnet/main/stage-plan.txt` の sha256（本実験と同じ）：`c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf`
+- 標本の一覧の sha256（`find ../runs/samples-sonnet-main -type f | sort | xargs shasum -a 256 | shasum -a 256`）：`53ec7d123770f8c3da4624366d4a0f4acf2fee581ae74906ea922b39c5f2c6af`
+- ハーネスのコミット：`5c46d4fd0f567aea5b1d166987f2f4238913df30`、ハーネスと解析のコードの sha256（`git ls-tree -r <コミット> harness analysis | shasum -a 256`）：`a9f4ac62573edb01b61203a57824756df2be24e970bb4cf11715e56a636d39bb`
+- 本番：組 331〜341 の 11 組を目標とする（G153）。
