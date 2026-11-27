@@ -74,3 +74,7 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 - 標本の一覧の sha256（`find ../runs/samples-sonnet-main -type f | sort | xargs shasum -a 256 | shasum -a 256`）：`53ec7d123770f8c3da4624366d4a0f4acf2fee581ae74906ea922b39c5f2c6af`
 - ハーネスのコミット：`5c46d4fd0f567aea5b1d166987f2f4238913df30`、ハーネスと解析のコードの sha256（`git ls-tree -r <コミット> harness analysis | shasum -a 256`）：`a9f4ac62573edb01b61203a57824756df2be24e970bb4cf11715e56a636d39bb`
 - 本番：組 331〜341 の 11 組を目標とする（G153）。
+
+## 7 日間の枠のリセット
+
+- 2026-11-28 06:28 JST ごろ、利用者が研究の期間に 1 回だけ使えるリセットを使った（DR-108、G69）。Sonnet 5.5 の本番の 11 組が終わり、使用量がほぼ尽きた時点で、Haiku 5.5 の追加の実験のために使った。利用者が決めた（「Haiku がそれ以上に使用量を使うとは思えなかった」）。本実験の途中では枠は尽きず、リセットは使っていない。
