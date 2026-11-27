@@ -19,6 +19,14 @@ case "$msg" in
     sleep 30 &
     wait
     ;;
+  prompt)
+    # A long tool call that stops at once on SIGINT, as Claude Code aborts
+    # the tools and ends the turn: the turn ends before the SIGKILL that
+    # follows the interruption by KillGrace.
+    echo "{\"type\":\"assistant\",\"session_id\":\"$sid\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"sleep 100\"}}]}}"
+    trap 'exit 0' INT
+    while :; do sleep 0.1; done
+    ;;
   spend)
     # Two API calls of 1,000,000 output tokens each (20 dollars each at the
     # Opus 5.5 price); the first message repeats with the same id, as stream

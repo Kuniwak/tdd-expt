@@ -5,6 +5,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -68,7 +70,7 @@ func TestRun_shouldInterruptAToolCallPastTheLimit(t *testing.T) {
 	start := time.Now()
 
 	// execute
-	got, err := spec.Run("", "hang", time.Minute)
+	got, err := spec.Run("", "prompt", time.Minute)
 
 	// assert
 	if err != nil {
@@ -558,5 +560,43 @@ func TestRunLimited_shouldRecordTheTokensOfEachAPICallInOrder(t *testing.T) {
 	}
 	if len(two.Calls) != 2 || two.Calls[0] != want || two.Calls[1] != want {
 		t.Errorf("want two calls of %+v, got %+v", want, two.Calls)
+	}
+}
+
+func TestRun_shouldSendNoSignalAfterTheTurnEnded(t *testing.T) {
+	// setup: the "prompt" stub exits at once on SIGINT, so the turn ends
+	// before the SIGKILL that follows an interruption by KillGrace. A
+	// SIGKILL sent after the turn ended reaches the next turn's Claude Code
+	// in the container (pkill), which then dies before its first event
+	// (Sonnet 5.5's calibration pair 321).
+	spec := stub(t, io.Discard)
+	var mu sync.Mutex
+	var ended bool
+	var late []syscall.Signal
+	signal := spec.Signal
+	spec.Signal = func(pgid int, sig syscall.Signal) {
+		mu.Lock()
+		if ended {
+			late = append(late, sig)
+		}
+		mu.Unlock()
+		signal(pgid, sig)
+	}
+
+	// execute
+	got, err := spec.Run("", "prompt", time.Minute)
+	mu.Lock()
+	ended = true
+	mu.Unlock()
+	time.Sleep(spec.KillGrace + 500*time.Millisecond)
+
+	// assert
+	if err != nil || !got.Interrupted {
+		t.Fatalf("want an interrupted turn, got %+v (%v)", got, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(late) != 0 {
+		t.Errorf("want no signal after the turn ended, got %v", late)
 	}
 }

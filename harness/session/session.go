@@ -160,19 +160,11 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 		return Turn{}, err
 	}
 	pgid := cmd.Process.Pid
-	w := watch{limit: s.ToolLimit, open: map[string]time.Time{}, interrupt: func() {
-		s.Signal(pgid, syscall.SIGINT)
-		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
-	}}
+	k := &killer{signal: func(sig syscall.Signal) { s.Signal(pgid, sig) }, grace: s.KillGrace}
+	w := watch{limit: s.ToolLimit, open: map[string]time.Time{}, interrupt: k.stop}
 	stop := w.start()
-	b := &budget{limit: maxTok, pricing: s.Pricing, seen: map[string]cost.Tokens{}, exceed: func() {
-		s.Signal(pgid, syscall.SIGINT)
-		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
-	}}
-	clk := newClock(maxWall, maxRetry, s.Hooks, func() {
-		s.Signal(pgid, syscall.SIGINT)
-		time.AfterFunc(s.KillGrace, func() { s.Signal(pgid, syscall.SIGKILL) })
-	})
+	b := &budget{limit: maxTok, pricing: s.Pricing, seen: map[string]cost.Tokens{}, exceed: k.stop}
+	clk := newClock(maxWall, maxRetry, s.Hooks, k.stop)
 	turn, readErr := read(stdout, s.Transcript, &w, b, clk)
 	if readErr != nil {
 		// Claude Code may still be writing: stop it, and read the rest of
@@ -198,6 +190,7 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 	turn.Stopped, turn.RetryCapped, turn.RetryWait = clk.end()
 	stop()
 	waitErr := cmd.Wait()
+	k.end()
 	turn.Wall = time.Since(start)
 	turn.Interrupted = w.fired()
 	if readErr != nil {
@@ -432,6 +425,45 @@ func (b *budget) add(id string, t cost.Tokens) {
 	if total >= b.limit {
 		b.capped = true
 		b.exceed()
+	}
+}
+
+// killer stops Claude Code: SIGINT, then SIGKILL after the grace. Once the
+// turn has ended it sends nothing: its signals reach every Claude Code in
+// the agent's container (pkill), and a SIGKILL left pending by a turn that
+// ended within the grace would kill the next turn's Claude Code before its
+// first event.
+type killer struct {
+	mu     sync.Mutex
+	signal func(syscall.Signal)
+	grace  time.Duration
+	timers []*time.Timer
+	ended  bool
+}
+
+func (k *killer) stop() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.ended {
+		return
+	}
+	k.signal(syscall.SIGINT)
+	k.timers = append(k.timers, time.AfterFunc(k.grace, func() {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		if !k.ended {
+			k.signal(syscall.SIGKILL)
+		}
+	}))
+}
+
+// end cancels the pending SIGKILLs once the turn has ended.
+func (k *killer) end() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.ended = true
+	for _, t := range k.timers {
+		t.Stop()
 	}
 }
 
