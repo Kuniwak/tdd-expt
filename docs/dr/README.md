@@ -144,6 +144,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-128](128-oracle-failure-as-precondition-sensitivity.md) | オラクルが落ちた入力を事前条件違反とみなす感度分析を加える | 採用 |
 | [DR-129](129-design-metrics-as-exploration-of-representativeness.md) | 設計の指標は、設計の良さを代表しうるかの探索的な調査として報告する | 採用 |
 | [DR-130](130-cancel-pending-sigkill.md) | ターンの後に残った SIGKILL の欠陥を直し、受け入れた試行はそのまま使う | 採用 |
+| [DR-131](131-manipulation-check-of-model-difficulty.md) | H_model の補助仮説（題材の相対的な難しさ）の操作チェックを登録する | 採用 |
 
 ## 取り下げと改訂の関係
 
