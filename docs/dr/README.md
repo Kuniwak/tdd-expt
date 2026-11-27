@@ -142,6 +142,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-126](126-remeasure-testability-after-oracle-break.md) | オラクルが壊れて失敗したテストのしやすさの測定を、直してから測り直す | 採用 |
 | [DR-127](127-oracle-robustness-lesson.md) | 次回の実験では、オラクルが極端な入力に耐えるかを前もって確かめる | 採用 |
 | [DR-128](128-oracle-failure-as-precondition-sensitivity.md) | オラクルが落ちた入力を事前条件違反とみなす感度分析を加える | 採用 |
+| [DR-129](129-design-metrics-as-exploration-of-representativeness.md) | 設計の指標は、設計の良さを代表しうるかの探索的な調査として報告する | 採用 |
 
 ## 取り下げと改訂の関係
 
