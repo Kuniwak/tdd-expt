@@ -384,7 +384,7 @@ func (m Measurer) Fragility(tree string, body []string, next string, nextBody []
 	if err := os.RemoveAll(swapped); err != nil {
 		return 0, 0, err
 	}
-	if err := copyTree(tree, swapped); err != nil {
+	if err := CopyTree(tree, swapped); err != nil {
 		return 0, 0, err
 	}
 	for _, b := range body {
@@ -422,7 +422,9 @@ func (m Measurer) Fragility(tree string, body []string, next string, nextBody []
 	return broken, passing, nil
 }
 
-func copyTree(src, dst string) error {
+// CopyTree copies the files of src to dst, without node_modules, .git and
+// symbolic links.
+func CopyTree(src, dst string) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
