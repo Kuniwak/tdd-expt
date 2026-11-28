@@ -16,18 +16,20 @@ import (
 	"github.com/Kuniwak/tdd-expt/harness/stage"
 )
 
-// remeasuredBy marks a row whose coverage and quality were measured again
-// with the fixed instrumenter (DR-136).
-const remeasuredBy = "DR-136"
+// remeasuredBy marks a row measured again with the fixed tools (DR-136 and
+// its addendum: the first pass, "DR-136", fixed only the strict tsc of the
+// body).
+const remeasuredBy = "DR-136.2"
 
 // remeasureRows measures again, once, the rows whose coverage was not
-// observed and whose tests are kept (DR-136): measure replaces the fields of
-// coverage and quality; the agent's fields and the fragility stay. It
-// returns the number of rows measured again.
+// observed or whose tests logged no call of parse, and whose tests are kept
+// (DR-136): measure replaces the fields of coverage, quality and fragility;
+// the agent's fields stay. It returns the number of rows measured again.
 func remeasureRows(rows []map[string]any, kept func(k int) (string, bool), measure func(written string, k int, row map[string]any) error) (int, error) {
 	n := 0
 	for _, row := range rows {
-		if row["coverage_observed"] != false || row["remeasured"] != nil {
+		calls, _ := row["calls"].(float64)
+		if row["coverage_observed"] != false && calls > 0 || row["remeasured"] == remeasuredBy {
 			continue
 		}
 		s, ok := row["stage"].(float64)
@@ -47,7 +49,7 @@ func remeasureRows(rows []map[string]any, kept func(k int) (string, bool), measu
 	return n, nil
 }
 
-// remeasure measures again the unobserved rows of rec from the tests kept
+// remeasure measures again the rows of rec remeasureRows selects, from the tests kept
 // under testability/<stage>/written, without the fixed agent (DR-136). The
 // rows before it are kept in <rows>-before-dr136.jsonl, once.
 func (t tool) remeasure(rec string) error {
@@ -89,9 +91,18 @@ func (t tool) remeasure(rec string) error {
 				return err
 			}
 		}
-		var body []string
-		for _, f := range statics[slices.Index(stages, k)].Files {
-			body = append(body, f.Path)
+		bodyOf := func(i int) []string {
+			var b []string
+			for _, f := range statics[i].Files {
+				b = append(b, f.Path)
+			}
+			return b
+		}
+		i := slices.Index(stages, k)
+		var next string
+		var nextBody []string
+		if followedByNext(t.plan, stages, i) {
+			next, nextBody = dirs[i+1], bodyOf(i+1)
 		}
 		scratch, err := os.MkdirTemp("", "testability-")
 		if err != nil {
@@ -99,7 +110,7 @@ func (t tool) remeasure(rec string) error {
 		}
 		defer os.RemoveAll(scratch)
 		start := time.Now()
-		if err := t.measure(written, body, "", nil, k, row, scratch); err != nil {
+		if err := t.measure(written, bodyOf(i), next, nextBody, k, row, scratch); err != nil {
 			return err
 		}
 		row["remeasure_wall_s"] = time.Since(start).Seconds()

@@ -20,8 +20,9 @@
 // it resumes where it stopped (assumptions G118, G119).
 //
 // With -remeasure-unobserved, the tool runs no fixed agent: it measures
-// again, once, the coverage and quality of the rows whose coverage was not
-// observed, from the tests kept under testability/<stage>/written, and
+// again, once, the coverage, quality and fragility of the rows whose
+// coverage was not observed or whose tests logged no call of parse, from the
+// tests kept under testability/<stage>/written, and
 // rewrites the rows file with those rows marked "remeasured" (DR-136).
 //
 // Run it only while no trial runs: it uses the host's CPU and the plan's
@@ -92,7 +93,7 @@ func main() {
 	harness := flag.String("harness", ".", "harness module directory")
 	stagesFlag := flag.String("stages", "", "comma-separated stages to measure (default: every completed stage)")
 	precondition := flag.Bool("precondition", false, "leave out the inputs the oracles fail on as precondition violations, writing testability-precondition.jsonl (the sensitivity analysis of DR-128); give it only the records the primary measurement left missing")
-	remeasureFlag := flag.Bool("remeasure-unobserved", false, "measure again, once, the coverage and quality of the rows whose coverage was not observed, from the tests kept in the record, without the fixed agent (DR-136); the rows before it go to <rows>-before-dr136.jsonl")
+	remeasureFlag := flag.Bool("remeasure-unobserved", false, "measure again, once, the coverage, quality and fragility of the rows whose coverage was not observed or whose tests logged no call of parse, from the tests kept in the record, without the fixed agent (DR-136); the rows before it go to <rows>-before-dr136.jsonl")
 	stopOn := flag.String("stop-on", "", "YYYY-MM-DD: start no record or stage on or after this day, local time (DR-116: three days before the deadline)")
 	flag.Parse()
 	stopAt, err := stopTime(*stopOn)
