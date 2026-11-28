@@ -32,6 +32,8 @@ for (const rel of files) {
   const instrumenter = createInstrumenter({ esModules: true, parserPlugins: plugins, compact: false, produceSourceMap: false, autoWrap: true });
   const out = instrumenter.instrumentSync(code, rel);
   baseline[rel] = instrumenter.lastFileCoverage();
-  fs.writeFileSync(abs, out + hook);
+  // The subject's own type check (tsc in its test script) must not reject
+  // the counters or the hook, which are not typed.
+  fs.writeFileSync(abs, '// @ts-nocheck\n' + out + hook);
 }
 fs.writeFileSync(path.join(outDir, 'baseline.json'), JSON.stringify(baseline));

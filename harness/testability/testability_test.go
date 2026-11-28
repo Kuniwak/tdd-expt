@@ -112,7 +112,7 @@ func TestMeasurer_shouldMeasureKnownFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := []string{"src/index.ts"}
-	testCases := map[string]replay.Framework{"node": replay.NodeTest, "vitest": replay.Vitest, "vitest-threads": replay.Vitest}
+	testCases := map[string]replay.Framework{"node": replay.NodeTest, "vitest": replay.Vitest, "vitest-threads": replay.Vitest, "node-tsc": replay.NodeTest}
 
 	for fixture, f := range testCases {
 		t.Run(fixture, func(t *testing.T) {
