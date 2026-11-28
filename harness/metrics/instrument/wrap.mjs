@@ -5,6 +5,8 @@
 // subject's tsc first still runs. When that tsc emits the JavaScript the
 // tests load, the wrapper imports the moved module by the .js name tsc keeps
 // in its output; otherwise by its .ts name, which node and vitest load.
+// The wrapper keeps parse's own type, so that tests compiled by that tsc
+// still type check.
 // Usage: node wrap.mjs <subject dir>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +20,7 @@ fs.writeFileSync(entry, `// @ts-nocheck
 import * as __m from './__tddexpt_index${ext}';
 export * from './__tddexpt_index${ext}';
 export default (__m as any).default;
-export function parse(...args: any[]): any {
+export const parse = (function (...args: any[]): any {
   let accepted = true;
   try {
     return (__m as any).parse(...args);
@@ -31,7 +33,7 @@ export function parse(...args: any[]): any {
       process.getBuiltinModule('fs').appendFileSync(log, JSON.stringify({ input: args[0], mode: typeof args[1] === 'string' ? args[1] : null, nargs: args.length, accepted }) + '\\n');
     }
   }
-}
+}) as typeof __m.parse;
 `);
 
 // builtByTsc reports whether the test script (with the npm scripts it runs)
