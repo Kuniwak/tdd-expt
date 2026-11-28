@@ -29,6 +29,12 @@ wls_slope <- function(x, y, w) {
 # fit converges.
 fit_gamma <- function(d) unname(estimate(d)[["group"]])
 
+# The delta of the primary model (2.1) for one model's data, for the
+# exploratory version of lambda on delta that sets the owner's prediction
+# (docs/predictions-before-opening.md) beside the registered lambda on gamma
+# (DR-134). No verdict is written for it.
+fit_delta <- function(d) unname(estimate(d)[["group_l"]])
+
 # For one metric: the point estimate of gamma per model and B_boot pair
 # bootstrap replicates of it. tsvs is a list of cost TSVs, qs their ranks.
 # The random stream is set once (set.seed(seed + 1), the bootstrap seed of

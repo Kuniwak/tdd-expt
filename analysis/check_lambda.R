@@ -96,6 +96,11 @@ check(abs(tm$lambda) < 0.1 && tm$lo < 0 && tm$hi > 0 && tm$statement == "undecid
 check(tk$B_used + tk$dropped == B && tm$B_used + tm$dropped == B, "replicates used and dropped add up to B_boot")
 cat(vapply(seq_len(nrow(res$lambda)), function(i) lambda_statement(res$lambda[i, ]), character(1)), sep = "\n")
 
+# ---- the exploratory version for delta (the owner's prediction; DR-134) ----
+check(identical(fit_delta, fit_delta) && isTRUE(all.equal(fit_delta(primary_data(sims[[1]], "tok", stages = p29$stages, center = p29$center, milestones = p29$milestones)),
+      unname(estimate(primary_data(sims[[1]], "tok", stages = p29$stages, center = p29$center, milestones = p29$milestones))[["group_l"]]))),
+      "fit_delta takes the group-by-l coefficient of the primary model")
+
 # ---- run_lambda.R on synthetic cost TSVs ----
 dir <- tempfile(); dir.create(dir)
 for (q in 0:2) write.table(sims[[q + 1]], file.path(dir, sprintf("cost-%d.tsv", q)), sep = "\t", quote = FALSE, row.names = FALSE)
@@ -112,6 +117,12 @@ if (status == 0 && all(file.exists(files))) {
         "run_lambda.R: lambda per metric with the replicates used and dropped")
   check(length(rt) == 2 && all(grepl("λ", rt)), "run_lambda.R: a sentence per metric")
 }
+st3 <- system2("Rscript", c(file.path(model_dir, "run_lambda.R"), file.path(dir, "delta"),
+                           sprintf("model=%d:%s", 2:0, file.path(dir, sprintf("cost-%d.tsv", 2:0))), "B_boot=3", "n=29", "param=delta"),
+               stdout = FALSE, stderr = FALSE)
+dfiles <- file.path(dir, "delta", c("lambda-delta-models.tsv", "lambda-delta.tsv"))
+check(st3 == 0 && all(file.exists(dfiles)) && !file.exists(file.path(dir, "delta", "lambda.txt")),
+      "run_lambda.R param=delta writes the delta tables and no sentences (exploratory, DR-134)")
 st2 <- system2("Rscript", c(file.path(model_dir, "run_lambda.R"), file.path(dir, "bad"), sprintf("model=0:%s", file.path(dir, "cost-0.tsv"))),
                stdout = FALSE, stderr = FALSE)
 check(st2 != 0, "run_lambda.R refuses a single model")
