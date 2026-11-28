@@ -19,6 +19,11 @@
 // stages already in testability.jsonl and the records that failed, so that
 // it resumes where it stopped (assumptions G118, G119).
 //
+// With -remeasure-unobserved, the tool runs no fixed agent: it measures
+// again, once, the coverage and quality of the rows whose coverage was not
+// observed, from the tests kept under testability/<stage>/written, and
+// rewrites the rows file with those rows marked "remeasured" (DR-136).
+//
 // Run it only while no trial runs: it uses the host's CPU and the plan's
 // usage (formal-plan.md 3.6).
 package main
@@ -87,6 +92,7 @@ func main() {
 	harness := flag.String("harness", ".", "harness module directory")
 	stagesFlag := flag.String("stages", "", "comma-separated stages to measure (default: every completed stage)")
 	precondition := flag.Bool("precondition", false, "leave out the inputs the oracles fail on as precondition violations, writing testability-precondition.jsonl (the sensitivity analysis of DR-128); give it only the records the primary measurement left missing")
+	remeasureFlag := flag.Bool("remeasure-unobserved", false, "measure again, once, the coverage and quality of the rows whose coverage was not observed, from the tests kept in the record, without the fixed agent (DR-136); the rows before it go to <rows>-before-dr136.jsonl")
 	stopOn := flag.String("stop-on", "", "YYYY-MM-DD: start no record or stage on or after this day, local time (DR-116: three days before the deadline)")
 	flag.Parse()
 	stopAt, err := stopTime(*stopOn)
@@ -128,6 +134,10 @@ func main() {
 		}
 	}
 	t.stopAt = stopAt
+	if *remeasureFlag {
+		t.runRemeasure(flag.Args())
+		return
+	}
 	t.run(flag.Args(), only)
 }
 
@@ -146,6 +156,25 @@ func (t tool) run(recs []string, only []int) {
 		})
 	})
 	report(os.Stderr, t.stopAt, left, failed)
+}
+
+// runRemeasure measures again the unobserved rows of the records (DR-136).
+// A record that fails keeps its error in testability-dr136-error.txt and is
+// not measured again; its rows stay as they were measured.
+func (t tool) runRemeasure(recs []string) {
+	failed := 0
+	for _, rec := range recs {
+		err := onceIn(rec, "testability-dr136-error.txt", func(rec string) error {
+			return withOracles(t.oracles, func(asks oracle.Asks) error {
+				t.asks = asks
+				return t.remeasure(rec)
+			})
+		})
+		if err != nil {
+			failed++
+		}
+	}
+	fmt.Fprintf(os.Stderr, "testability: remeasure: %d of %d records failed\n", failed, len(recs))
 }
 
 func fail(err error) {
