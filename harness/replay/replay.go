@@ -172,6 +172,12 @@ type Event struct {
 // filter is a regular expression that selects test cases by name; env adds
 // environment variables.
 func (r Runner) Run(f Framework, filter string, env []string) ([]Event, bool) {
+	return r.RunWith(f, filter, env, nil)
+}
+
+// RunWith runs the tests as Run does, with extra arguments to the vitest
+// command (none for node:test).
+func (r Runner) RunWith(f Framework, filter string, env, vitestArgs []string) ([]Event, bool) {
 	d, a := r.Trial.Docker, r.Trial.Agent
 	_, _ = d("exec", a, "rm", "-f", outFile)
 	secs := fmt.Sprint(int(r.Timeout.Seconds()))
@@ -191,6 +197,7 @@ func (r Runner) Run(f Framework, filter string, env []string) ([]Event, bool) {
 		if filter != "" {
 			args = append(args, "-t", filter)
 		}
+		args = append(args, vitestArgs...)
 	}
 	start := time.Now()
 	_, _ = d(args...)
