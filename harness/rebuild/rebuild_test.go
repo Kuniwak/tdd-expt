@@ -1,0 +1,66 @@
+package rebuild
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestActions_shouldListTheChangesInOrderAndMarkFailedOnes(t *testing.T) {
+	// setup: a Write, a Read (not a change), a Bash with a timeout and an
+	// Edit whose result is an error.
+	transcript := strings.Join([]string{
+		`{"type":"system","subtype":"init","cwd":"/home/dev/work"}`,
+		`{"type":"assistant","timestamp":"2026-11-28T18:46:54.912Z","message":{"content":[{"type":"text","text":"x"},{"type":"tool_use","id":"a","name":"Write","input":{"file_path":"/home/dev/work/test/p.test.ts","content":"one"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":false}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b","name":"Read","input":{"file_path":"/home/dev/work/src/index.ts"}},{"type":"tool_use","id":"c","name":"Bash","input":{"command":"npm install -D vitest","timeout":300000}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b"},{"type":"tool_result","tool_use_id":"c","is_error":true}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"d","name":"Edit","input":{"file_path":"/home/dev/work/test/p.test.ts","old_string":"x","new_string":"y","replace_all":false}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"d","is_error":true}]}}`,
+	}, "\n")
+
+	// execute
+	got, start, err := Actions(strings.NewReader(transcript))
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Action{
+		{Kind: Write, Path: "/home/dev/work/test/p.test.ts", Content: "one"},
+		{Kind: Bash, Command: "npm install -D vitest", Timeout: 300 * time.Second, Failed: true},
+		{Kind: Edit, Path: "/home/dev/work/test/p.test.ts", Old: "x", New: "y", Failed: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("want %+v, got %+v", want, got)
+	}
+	if start != time.Date(2026, 11, 28, 18, 46, 54, 912e6, time.UTC) {
+		t.Errorf("want the first timestamp, got %v", start)
+	}
+}
+
+func TestApply_shouldReplaceAsTheEditToolDoes(t *testing.T) {
+	testCases := map[string]struct {
+		in   string
+		a    Action
+		want string
+		ok   bool
+	}{
+		"one":       {"a-b-a", Action{Kind: Edit, Old: "b", New: "c"}, "a-c-a", true},
+		"all":       {"a-b-a", Action{Kind: Edit, Old: "a", New: "z", ReplaceAll: true}, "z-b-z", true},
+		"missing":   {"a-b-a", Action{Kind: Edit, Old: "q", New: "z"}, "", false},
+		"ambiguous": {"a-b-a", Action{Kind: Edit, Old: "a", New: "z"}, "", false},
+	}
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			// execute
+			got, err := Apply(tc.in, tc.a)
+
+			// assert
+			if (err == nil) != tc.ok || got != tc.want {
+				t.Errorf("want %q (ok %v), got %q (%v)", tc.want, tc.ok, got, err)
+			}
+		})
+	}
+}
