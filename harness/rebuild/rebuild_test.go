@@ -64,3 +64,53 @@ func TestApply_shouldReplaceAsTheEditToolDoes(t *testing.T) {
 		})
 	}
 }
+
+type fakeBox struct {
+	files map[string]string
+	log   []string
+}
+
+func (b *fakeBox) Run(cmd string, timeout time.Duration, env []string) {
+	b.log = append(b.log, "run "+cmd+" "+timeout.String()+" "+strings.Join(env, ","))
+}
+func (b *fakeBox) Read(rel string) (string, error) { return b.files[rel], nil }
+func (b *fakeBox) Put(rel, content string) error {
+	b.files[rel] = content
+	b.log = append(b.log, "put "+rel)
+	return nil
+}
+
+func TestReplay_shouldReplayTheChangesInOrderSkippingFailedEdits(t *testing.T) {
+	// setup
+	box := &fakeBox{files: map[string]string{}}
+	start := time.Date(2026, 11, 28, 18, 46, 54, 0, time.UTC)
+	actions := []Action{
+		{Kind: Write, Path: "/home/dev/work/test/p.test.ts", Content: "a-b"},
+		{Kind: Bash, Command: "npm install -D vitest", Failed: true},
+		{Kind: Edit, Path: "/home/dev/work/test/p.test.ts", Old: "b", New: "c"},
+		{Kind: Write, Path: "/home/dev/work/x.ts", Content: "never", Failed: true},
+	}
+
+	// execute
+	err := Replay(box, actions, start)
+
+	// assert: a failed Bash still ran (its effects may be partial), with
+	// npm pinned to the transcript's time and the default timeout.
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLog := []string{"put test/p.test.ts", "run npm install -D vitest 2m0s npm_config_before=2026-11-28T18:46:54Z", "put test/p.test.ts"}
+	if !reflect.DeepEqual(box.log, wantLog) || box.files["test/p.test.ts"] != "a-c" || len(box.files) != 1 {
+		t.Errorf("want %v and a-c, got %v and %v", wantLog, box.log, box.files)
+	}
+}
+
+func TestReplay_shouldRefuseAPathOutsideTheWorkDirectory(t *testing.T) {
+	// execute
+	err := Replay(&fakeBox{files: map[string]string{}}, []Action{{Kind: Write, Path: "/etc/x", Content: "x"}}, time.Time{})
+
+	// assert
+	if err == nil {
+		t.Error("want an error")
+	}
+}

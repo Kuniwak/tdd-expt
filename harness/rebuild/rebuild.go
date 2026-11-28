@@ -116,3 +116,56 @@ func Apply(content string, a Action) (string, error) {
 	}
 	return strings.Replace(content, a.Old, a.New, 1), nil
 }
+
+// WorkDir is where the fixed agent worked (env.WorkDir).
+const WorkDir = "/home/dev/work"
+
+// defaultTimeout is the Bash tool's default limit of a command.
+const defaultTimeout = 2 * time.Minute
+
+// Box is the container the changes are replayed in. Paths are relative to
+// WorkDir; Run runs a command there and ignores its outcome.
+type Box interface {
+	Run(cmd string, timeout time.Duration, env []string)
+	Read(rel string) (string, error)
+	Put(rel, content string) error
+}
+
+// Replay replays the actions on the tree in box. Write and Edit whose
+// result was an error are skipped, as they changed nothing; every Bash
+// command runs, as a failed command may still have written files. npm
+// resolves packages as of start, the time of the transcript.
+func Replay(box Box, actions []Action, start time.Time) error {
+	env := []string{"npm_config_before=" + start.UTC().Format(time.RFC3339)}
+	for _, a := range actions {
+		if a.Kind == Bash {
+			timeout := a.Timeout
+			if timeout == 0 {
+				timeout = defaultTimeout
+			}
+			box.Run(a.Command, timeout, env)
+			continue
+		}
+		if a.Failed {
+			continue
+		}
+		rel, ok := strings.CutPrefix(a.Path, WorkDir+"/")
+		if !ok {
+			return fmt.Errorf("rebuild: %s outside %s", a.Path, WorkDir)
+		}
+		content := a.Content
+		if a.Kind == Edit {
+			old, err := box.Read(rel)
+			if err != nil {
+				return err
+			}
+			if content, err = Apply(old, a); err != nil {
+				return err
+			}
+		}
+		if err := box.Put(rel, content); err != nil {
+			return err
+		}
+	}
+	return nil
+}
