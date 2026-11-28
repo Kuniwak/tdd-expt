@@ -202,6 +202,84 @@ func Branches(baseline map[string]FileCoverage, runs []map[string]FileCoverage) 
 	return covered, total
 }
 
+// TestCoverage is the coverage of the body by one test run on its own.
+type TestCoverage struct {
+	Name                               string
+	BranchesCovered, BranchesTotal     int
+	StatementsCovered, StatementsTotal int
+}
+
+// PerTestCoverage runs each passing test of tree on its own with the body
+// instrumented and returns the branches and statements of the body each
+// covered (assumptions-goal2.md G156). Tests are selected by their innermost
+// name as in Calls; a run where a selected test failed, or that wrote no
+// counters, is left out. Vitest runs in the forks pool, as in Coverage.
+func (m Measurer) PerTestCoverage(tree string, body []string, f replay.Framework) ([]TestCoverage, error) {
+	d, a := m.Trial.Docker, m.Trial.Agent
+	if err := m.Load(tree); err != nil {
+		return nil, err
+	}
+	if _, err := d(append([]string{"exec", a, "sh", "-c", "rm -rf " + covDir + " && node " + instrumentDir + "/instrument.mjs " + replay.TreeDir + " " + covDir + ` "$@"`, "sh"}, body...)...); err != nil {
+		return nil, fmt.Errorf("testability: instrument: %w", err)
+	}
+	var pool []string
+	if f == replay.Vitest {
+		pool = []string{"--pool=forks"}
+	}
+	events, ok := m.RunWith(f, "", nil, pool)
+	if !ok {
+		return nil, nil
+	}
+	var leaves []string
+	for _, e := range events {
+		parts := strings.Split(e.Name, " > ")
+		if leaf := parts[len(parts)-1]; e.Passed && !slices.Contains(leaves, leaf) {
+			leaves = append(leaves, leaf)
+		}
+	}
+	var out []TestCoverage
+	for _, leaf := range leaves {
+		_, _ = d("exec", a, "sh", "-c", "rm -f "+covDir+"/cov-*.json")
+		evs, ok := m.RunWith(f, replay.NameFilter(leaf), nil, pool)
+		if !ok || len(evs) == 0 || slices.ContainsFunc(evs, func(e replay.Event) bool { return !e.Passed }) {
+			continue
+		}
+		baseline, runs, err := m.readCoverage()
+		if err != nil {
+			return nil, err
+		}
+		if len(runs) == 0 {
+			continue
+		}
+		c := TestCoverage{Name: leaf}
+		c.BranchesCovered, c.BranchesTotal = Branches(baseline, runs)
+		c.StatementsCovered, c.StatementsTotal = Statements(baseline, runs)
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// readCoverage reads the baseline and the counters the runs wrote.
+func (m Measurer) readCoverage() (map[string]FileCoverage, []map[string]FileCoverage, error) {
+	out, err := m.Trial.Docker("exec", m.Trial.Agent, "sh", "-c", "cat "+covDir+"/baseline.json; echo; for f in "+covDir+"/cov-*.json; do [ -f \"$f\" ] && cat \"$f\" && echo; done; true")
+	if err != nil {
+		return nil, nil, fmt.Errorf("testability: read coverage: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	var baseline map[string]FileCoverage
+	if err := json.Unmarshal([]byte(lines[0]), &baseline); err != nil {
+		return nil, nil, fmt.Errorf("testability: baseline: %w", err)
+	}
+	var runs []map[string]FileCoverage
+	for _, l := range lines[1:] {
+		var r map[string]FileCoverage
+		if json.Unmarshal([]byte(l), &r) == nil {
+			runs = append(runs, r)
+		}
+	}
+	return baseline, runs, nil
+}
+
 // Call is one call of parse made while a passing test ran.
 type Call struct {
 	Input    string  `json:"input"`

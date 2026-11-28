@@ -159,6 +159,24 @@ func TestMeasurer_shouldMeasureKnownFixtures(t *testing.T) {
 				}
 			}
 
+			// One passing test at a time: "abc" takes the false sides of the
+			// first two ifs and the true side of the third (3 of 6
+			// branches, 4 of 7 statements); "" takes the first if's true
+			// side (1 of 6, 2 of 7). The failing test is left out.
+			per, err := m.PerTestCoverage(tree, body, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantPer := map[string][4]int{"accepts a name": {3, 6, 4, 7}, "rejects empty": {1, 6, 2, 7}}
+			if len(per) != len(wantPer) {
+				t.Errorf("per-test coverage: want %v, got %+v", wantPer, per)
+			}
+			for _, c := range per {
+				if w, ok := wantPer[c.Name]; !ok || w != [4]int{c.BranchesCovered, c.BranchesTotal, c.StatementsCovered, c.StatementsTotal} {
+					t.Errorf("per-test coverage: unexpected %+v", c)
+				}
+			}
+
 			broken, passing, err := m.Fragility(tree, body, "testdata/next", body, f, t.TempDir())
 			if err != nil || broken != 1 || passing != 2 {
 				t.Errorf("fragility: want 1 of 2, got %d of %d (%v)", broken, passing, err)
