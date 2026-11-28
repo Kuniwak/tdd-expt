@@ -104,3 +104,10 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 
 - `cmd/testability`：固定のエージェントが書いたテストの木を、記録の `testability/<段階>/written/` に写す `3d4d3c5`（前の構造の変更 `e60d4e3`）。`testability.jsonl` の行を求める処理は変えていない。試運転の記録（`runs/shakedown/batch12` の 1 記録の写し、段階 3）で、行の項目が変更の前と同じであること、テストの木が残ることを確かめた。
 - 1 件ずつのカバレッジ：`testability.PerTestCoverage` `2e69d7b`（前の構造の変更 `9661420`、後の構造の変更 `950b47a`）、`cmd/pertest` `f3c3864`。結果は記録の `pertest.jsonl` に出し、`testability.jsonl` は変えない。
+
+## 型検査で測れなかった行を測り直す道具（DR-136）
+
+どのモデルの結果も開いていない時点、Haiku 5.5 と Opus 5.5 の行を測り直す前に、次をコミットし、origin に push した。
+
+- 測定の道具：計数を足したファイルと `parse` を包むファイルが、被験者の strict の `tsc` を通るようにした `dea1ec8`。計測のイメージ `tdd-expt-metrics:latest` を作り直した（前 `sha256:479e64128ae8`、後 `sha256:e3e055029fd8`。前のイメージは `tdd-expt-metrics:pre-dr136` として残す）。直す前から測れていた 3 つの固定の木（node:test、vitest、vitest の threads）の値は変わらないことを、同じテストで確かめた。
+- `cmd/testability -remeasure-unobserved` `850cd5e`。予備実験 c の 15 記録で、観測されなかった 11 行がすべて観測され、ほかの行が変わらないことを確かめた。
