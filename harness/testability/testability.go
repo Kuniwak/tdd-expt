@@ -144,21 +144,9 @@ func (m Measurer) CoverageAll(tree string, body []string, f replay.Framework) (C
 		run = append(run, "--", "--pool=forks")
 	}
 	_, _ = d(run...)
-	out, err := d("exec", a, "sh", "-c", "cat "+covDir+"/baseline.json; echo; for f in "+covDir+"/cov-*.json; do [ -f \"$f\" ] && cat \"$f\" && echo; done; true")
+	baseline, runs, err := m.readCoverage()
 	if err != nil {
-		return CoverageResult{}, fmt.Errorf("testability: read coverage: %w", err)
-	}
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	var baseline map[string]FileCoverage
-	if err := json.Unmarshal([]byte(lines[0]), &baseline); err != nil {
-		return CoverageResult{}, fmt.Errorf("testability: baseline: %w", err)
-	}
-	var runs []map[string]FileCoverage
-	for _, l := range lines[1:] {
-		var r map[string]FileCoverage
-		if json.Unmarshal([]byte(l), &r) == nil {
-			runs = append(runs, r)
-		}
+		return CoverageResult{}, err
 	}
 	r := CoverageResult{Observed: len(runs) > 0}
 	r.StatementsCovered, r.StatementsTotal = Statements(baseline, runs)
