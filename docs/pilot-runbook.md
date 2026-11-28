@@ -403,7 +403,7 @@ Claude Code がエラーで終えたターンは、予備実験と同じく回�
 
 ## 本実験の後の計測と解析
 
-本実験の試行がすべて終わってから（期限に達して止めた後を含む）、ホストの負荷が試行に影響しないときに、次の順に動かす（計画 2 章、3.6 節、3.7 節、7 章）。盲検の規則は、本実験の最後の組が終わった後のこの節から解け、群ごとの値を見てよい（計画 3.1、DR-116 の決定 3）。
+本実験の試行がすべて終わってから（期限に達して止めた後を含む）、ホストの負荷が試行に影響しないときに、次の順に動かす（計画 2 章、3.6 節、3.7 節、7 章）。盲検の規則は、Haiku 5.5 の追加の実験の最後の組が終わり、全モデルの試行の後の計測が済んだ時点で解け、全モデルの群ごとの値を同時に見てよい（計画 3.1、DR-116 の決定 3、DR-123、DR-134）。それまでは、試行の後の計測を動かしてよいが、見てよいのは両群をまとめた量とハーネスの健全さに関わる量だけである。
 
 ### 試行の後の計測（harness で動かす）
 
@@ -435,6 +435,10 @@ done
 
 2 つのコード化（計画 2.6 の指標 3 と 8、G64）は、`cmd/style blind -scheme overfit -seed 1 -out ../runs/main/style-overfit $recs` と `cmd/style blind -scheme testform -seed 1 -out ../runs/main/style-testform $recs` の後に、それぞれ `code`（反例への過剰適合は `review` と `agree` も）を済ませる。`key.tsv` は、コード化と読み直しが済むまで開かない（G51）。
 
+### 追加の実験の後の計測（DR-134）
+
+Sonnet 5.5（`runs/sonnet/main`）と Haiku 5.5（`runs/haiku/main`）にも、上の「試行の後の計測」をそのまま当てる。`../runs/main` をそのモデルの実行のディレクトリに、`../runs/caps.json` をそのモデルの `caps.json` に、`-pilot ../runs/pilot -calibration ../runs/calibration` をそのモデルの予備実験と較正のディレクトリに読み替える。テストのしやすさの測定は、すべての追加の試行が終わってから、同じ `-stop-on 2026-12-18` と `-stages 19,28,32,41` で動かし、見張り（`scripts/stall-watch.sh <記録の親> 60 <pid>`）を付ける。止まったときの扱いは DR-134 の決定 6 による。LLM のコード化（`cmd/style`）は Opus 5.5 のまま、各モデルの記録で別の出力先に作る。
+
 ### 解析（リポジトリの根で動かす）
 
 ```sh
@@ -455,5 +459,6 @@ cd harness
 
 - `run_primary.R`：主要な表と 4.1 節の文（`primary.tsv`、`primary.txt`）。`runs=` と `hostmon=` で、印の付いた組を除いた感度分析（`primary-without-host`、`-typescript`、`-both`）と `marks.tsv` を出し、印の数を標準出力に出す。`mde=` は「MDE の算出」の節の `mde.tsv` である。
 - `run_secondary.R`：2.6 節の副次的な結果、関数形の感度分析（`secondary-form.tsv`、`form-note.txt`。後半だけの比較で除いた試行の数を群ごとに添える。G84-5、G86）、4.2 節の条件と文（`design-conditions.tsv`、`design.txt`、`form-agreement.tsv`）。`run_primary.R` の後に動かす。
+- 追加の実験の解析：各モデルの実行のディレクトリと `cost.tsv` で、`run_primary.R`、`run_secondary.R`、`run_design.R`（`f5=precondition` を含む）、`run_compliance.R`、`run_prior.R`、`run_explore.R` を、出力先を分けて動かす（DR-133 がモデルごとの値を使う）。H_model は `an run_lambda.R /runs/lambda model=0:/runs/main/cost.tsv model=1:/runs/sonnet/main/cost.tsv model=2:/runs/haiku/main/cost.tsv $plan` と、同じ引数に `param=delta` を足したもの（出力先は `/runs/lambda-delta`。DR-134）で求める。
 - `run_design.R`、`run_compliance.R`、`run_prior.R`、`run_reading.R` はシードの引数を持たず、1 に固定している。1000 は $B_{\text{boot}}$ である（G24）。`run_reading.R` は段階の列の引数を持たず、記録の `stage-plan.txt` で段階を振り直す。
 - `cmd/style blind` は記録を `../runs/main/...` の形で `key.tsv` に書くので、解析のコンテナの中（`-w /analysis`）でも `/runs/main/...` として読める。記録の一覧を絶対パスで渡さない。

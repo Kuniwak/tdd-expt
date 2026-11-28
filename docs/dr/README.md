@@ -147,6 +147,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-131](131-manipulation-check-of-model-difficulty.md) | H_model の補助仮説（題材の相対的な難しさ）の操作チェックを登録する | 採用 |
 | [DR-132](132-haiku-cap-scale.md) | Haiku 5.5 の上限の倍率を 128 にする | 採用 |
 | [DR-133](133-prior-tdd-findings-on-llms.md) | 過去の TDD の実証研究の仮説が LLM に当てはまるかを、探索的に読む | 採用 |
+| [DR-134](134-audit-after-the-freeze.md) | 凍結の後の変更の監査への対応 | 採用 |
 
 ## 取り下げと改訂の関係
 
