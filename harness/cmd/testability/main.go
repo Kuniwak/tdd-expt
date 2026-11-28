@@ -215,8 +215,12 @@ func (t tool) record(rec string, only []int) error {
 		if err := testability.Prepare(dirs[i], bodyOf(i), prepared); err != nil {
 			return err
 		}
-		turn, err := t.write(prepared, written, filepath.Join(rec, "testability", strconv.Itoa(k)))
+		keep := filepath.Join(rec, "testability", strconv.Itoa(k))
+		turn, err := t.write(prepared, written, keep)
 		if err != nil {
+			return err
+		}
+		if err := keepWritten(written, keep); err != nil {
 			return err
 		}
 		row["tokens"], row["reported_cost"], row["agent_wall_s"], row["completed"] = turn.Tokens, turn.ReportedCost, turn.Wall.Seconds(), turn.Completed
@@ -239,6 +243,13 @@ func (t tool) record(rec string, only []int) error {
 		}
 	}
 	return nil
+}
+
+// keepWritten keeps the tests the fixed agent wrote (without node_modules
+// and .git) under keep/written, for the per-test coverage of
+// assumptions-goal2.md G156 and G157. The rows measured are not changed.
+func keepWritten(written, keep string) error {
+	return testability.CopyTree(written, filepath.Join(keep, "written"))
 }
 
 // write lets the fixed agent write tests in a fresh environment and copies
