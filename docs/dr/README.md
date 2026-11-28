@@ -151,6 +151,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-135](135-testability-claim-and-pilot.md) | テストのしやすさの主張と、その量を確かめる予備実験 | 採用 |
 | [DR-136](136-remeasure-testability-unobserved-by-strict-tsc.md) | 型検査で測れなかったテストのしやすさの行を、直した道具で測り直す | 採用 |
 | [DR-137](137-pilot-c-stage-2-rates-the-tests.md) | 予備実験 c の第 2 段階では、固定のエージェントのテストの選び方を評価する | 採用 |
+| [DR-138](138-testability-is-descriptive-after-pilot-c.md) | 予備実験 c の後、テストのしやすさは主張から外し、描写にする | 採用 |
 
 ## 取り下げと改訂の関係
 
