@@ -46,16 +46,18 @@ read_turns <- function(runs) {
 
 # The manipulation check of DR-131, over both groups of one model: the
 # shares of trials that completed the last stage and that were truncated
-# (with the median stage truncated at), and the medians per stage (stages 2
-# and on, observed) of the send-backs, the turns, the output tokens and,
-# for reference only, the time cost in seconds.
+# (with the median stage truncated at), and the medians per stage of the
+# send-backs, the turns, the output tokens and, for reference only, the time
+# cost in seconds, all over the observed stages from stage 2 on: a stage a
+# trial was truncated at is left out of every median (DR-134).
 difficulty <- function(cost, turns) {
   tr <- unique(cost[, c("trial", "completed", "reached")])
   cut <- aggregate(cens ~ trial, cost, function(x) any(x == 1))
   tr <- merge(tr, cut, by = "trial")
   tok <- cost[cost$metric == "tok" & cost$stage >= 2 & cost$cens == 0, ]
   time <- cost[cost$metric == "time" & cost$stage >= 2 & cost$cens == 0, ]
-  t2 <- turns[turns$stage >= 2, ]
+  seen <- paste(tok$trial, tok$stage)
+  t2 <- turns[turns$stage >= 2 & paste(turns$trial, turns$stage) %in% seen, ]
   data.frame(
     trials = nrow(tr),
     completed_share = mean(tr$completed == 1),
@@ -142,5 +144,30 @@ p14 <- function(trials, cost, n = 43, B = 1000, seed = 1) {
   out <- list()
   for (x in c("GranularityMedian", "GranularitySD", "TestFirstShare")) for (y in c("q", "tok", "time"))
     out[[length(out) + 1]] <- data.frame(x = x, y = y, t(spearman_ci(t[[x]], t[[y]], t$pair, B, seed)))
+  do.call(rbind, out)
+}
+
+# The cost TSV of one model truncated again at the caps of another scale
+# (caps: stage, tok, time, the table of cmd/caps -table): a trial is cut at
+# the first stage whose token or time cost reaches its cap, if that comes
+# before its own truncation; the stages after it are not observed. For the
+# manipulation check, Haiku 5.5's trials (scale 128, DR-132) are compared
+# with the other models' at the caps of scale 32 (DR-134).
+retruncate <- function(cost, caps) {
+  out <- list()
+  for (tr in unique(cost$trial)) {
+    d <- cost[cost$trial == tr, ]
+    tok <- d[d$metric == "tok", ]; tim <- d[d$metric == "time", ]
+    m <- merge(merge(tok[, c("stage", "cost", "cens")], tim[, c("stage", "cost")], by = "stage", suffixes = c("_tok", "_time")), caps, by = "stage")
+    hit <- m$stage[m$cens == 0 & (m$cost_tok >= m$tok | m$cost_time >= m$time)]
+    if (length(hit) > 0) {
+      k <- min(hit)
+      d <- d[d$stage <= k, ]
+      d$cens[d$stage == k] <- 1
+      d$completed <- 0
+      d$reached <- k
+    }
+    out[[length(out) + 1]] <- d
+  }
   do.call(rbind, out)
 }

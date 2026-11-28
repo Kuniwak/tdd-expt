@@ -446,7 +446,7 @@ an run_secondary.R /runs/main/cost.tsv /runs/main/secondary seed=1 $plan caps=/r
   human=0:/runs/main/caps-h0.tsv,2:/runs/main/caps-h2.tsv,5:/runs/main/caps-h5.tsv,15:/runs/main/caps-h15.tsv primary=/runs/main/primary/primary.tsv
 an run_design.R /runs/main /runs/main/cost.tsv /runs/main/design - 1000 $plan
 an run_design.R /runs/main /runs/main/cost.tsv /runs/main/design-precondition - 1000 $plan f5=precondition   # DR-128 の感度分析
-an run_explore.R /runs/main /runs/main/cost.tsv /runs/main/explore 1000   # DR-131 の操作チェックと DR-133 の P9、P10、P14（追加の実験では /runs/sonnet/main、/runs/haiku/main でも）
+an run_explore.R /runs/main /runs/main/cost.tsv /runs/main/explore 1000   # DR-131 の操作チェックと DR-133 の P9、P10、P14（追加の実験では /runs/sonnet/main、/runs/haiku/main でも。Haiku 5.5 には、倍率 32 の上限の表 caps=/runs/haiku/caps32.tsv も渡す。DR-134）
 an run_compliance.R /runs/main /runs/main/compliance - 1000 $plan
 an run_prior.R /runs/main /runs/main/cost.tsv /runs/main/prior groups 1000 /runs/main/style-overfit /runs/main/style-testform $plan
 an run_reading.R /runs/main /runs/main/reading groups 1000

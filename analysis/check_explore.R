@@ -19,12 +19,21 @@ cost <- data.frame(
   cost = c(1, 2, 3, 1, 4, 4, 2, 2, 2, 1, 1, 8), cens = c(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
   sendbacks = c(0, 1, 3, 0, 2, 2, 0, 0, 0, 0, 5, 9), q = NA, reached = rep(c(3, 3, 3, 3), each = 3), completed = rep(c(1, 1, 1, 0), each = 3))
 cost <- rbind(cost, transform(cost, metric = "time", cost = cost * 60))
-turns <- data.frame(trial = "x", stage = c(1, 2, 3, 2), turns = c(9, 2, 4, 6), output = c(100, 10, 30, 20))
+turns <- data.frame(trial = c("1-T", "1-T", "1-C", "2-C"), stage = c(1, 2, 3, 3), turns = c(9, 2, 4, 6), output = c(100, 10, 30, 20))
 d <- difficulty(cost, turns)
 check(d$trials == 4 && near(d$completed_share, 0.75) && near(d$truncated_share, 0.25) && d$truncated_stage_median == 3,
       "the shares completed and truncated, and the stage truncated at")
-check(near(d$sendbacks_median, 2) && near(d$turns_median, 4) && near(d$output_median, 20) && near(d$time_median_s, 120),
-      "the medians from stage 2 on, truncated stages left out of the costs")
+check(near(d$sendbacks_median, 2) && near(d$turns_median, 3) && near(d$output_median, 20) && near(d$time_median_s, 120),
+      "the medians over the observed stages from stage 2 on: a truncated stage is left out of every median")
+
+# Haiku 5.5 ran at scale 128; for the comparison between models its trials
+# are truncated again at the caps of scale 32 (DR-134).
+caps <- data.frame(stage = 1:3, tok = c(10, 10, 3), time = c(1e6, 1e6, 1e6))
+rt <- retruncate(cost[cost$trial %in% c("1-T", "2-T"), ], caps)
+check(all(rt$cens[rt$trial == "1-T" & rt$stage == 3] == 1) && all(rt$cens[rt$trial == "1-T" & rt$stage < 3] == 0) &&
+      all(rt$completed[rt$trial == "1-T"] == 0) && all(rt$reached[rt$trial == "1-T"] == 3),
+      "a trial reaching a cap of the lower scale is truncated there; its later stages are not observed")
+check(all(rt$cens[rt$trial == "2-T"] == 0) && all(rt$completed[rt$trial == "2-T"] == 1), "a trial under every cap is unchanged")
 
 # ---- P9: the whole-code stages against the others (DR-133) ----
 p <- data.frame()
