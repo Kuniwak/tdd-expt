@@ -51,6 +51,9 @@ func TestApply_shouldReplaceAsTheEditToolDoes(t *testing.T) {
 		"all":       {"a-b-a", Action{Kind: Edit, Old: "a", New: "z", ReplaceAll: true}, "z-b-z", true},
 		"missing":   {"a-b-a", Action{Kind: Edit, Old: "q", New: "z"}, "", false},
 		"ambiguous": {"a-b-a", Action{Kind: Edit, Old: "a", New: "z"}, "", false},
+		// The Edit tool also matches a non-ASCII character written as a
+		// \u escape in the file, and keeps the file's form (pilot c).
+		"escaped": {`ng('_\u3000#m', /M/);`, Action{Kind: Edit, Old: "ng('_\u3000#m', /M/);", New: "ng('_\u3000#m', /I/);"}, `ng('_\u3000#m', /I/);`, true},
 	}
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {

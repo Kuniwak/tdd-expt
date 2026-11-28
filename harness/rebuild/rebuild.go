@@ -104,8 +104,16 @@ func Actions(r io.Reader) ([]Action, time.Time, error) {
 }
 
 // Apply applies an Edit to content as the Edit tool does: the old string
-// must occur, and occur once unless every occurrence is replaced.
+// must occur, and occur once unless every occurrence is replaced. When it
+// does not occur as it is, the Edit tool also matches it with its non-ASCII
+// characters written as \u escapes, as the file may write them, and writes
+// the new string in the same form (seen in pilot c).
 func Apply(content string, a Action) (string, error) {
+	if !strings.Contains(content, a.Old) {
+		if esc := escapeNonASCII(a.Old); esc != a.Old && strings.Contains(content, esc) {
+			a.Old, a.New = esc, escapeNonASCII(a.New)
+		}
+	}
 	switch n := strings.Count(content, a.Old); {
 	case n == 0:
 		return "", fmt.Errorf("rebuild: edit of %s: old string not found", a.Path)
@@ -137,7 +145,7 @@ type Box interface {
 // resolves packages as of start, the time of the transcript.
 func Replay(box Box, actions []Action, start time.Time) error {
 	env := []string{"npm_config_before=" + start.UTC().Format(time.RFC3339)}
-	for _, a := range actions {
+	for i, a := range actions {
 		if a.Kind == Bash {
 			timeout := a.Timeout
 			if timeout == 0 {
@@ -160,7 +168,7 @@ func Replay(box Box, actions []Action, start time.Time) error {
 				return err
 			}
 			if content, err = Apply(old, a); err != nil {
-				return err
+				return fmt.Errorf("action %d of %d: %w", i+1, len(actions), err)
 			}
 		}
 		if err := box.Put(rel, content); err != nil {
@@ -168,4 +176,22 @@ func Replay(box Box, actions []Action, start time.Time) error {
 		}
 	}
 	return nil
+}
+
+// escapeNonASCII writes the characters outside ASCII as JavaScript \u
+// escapes (surrogate pairs above the basic plane).
+func escapeNonASCII(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r < 0x80:
+			b.WriteRune(r)
+		case r <= 0xffff:
+			fmt.Fprintf(&b, "\\u%04x", r)
+		default:
+			r -= 0x10000
+			fmt.Fprintf(&b, "\\u%04x\\u%04x", 0xd800+(r>>10), 0xdc00+(r&0x3ff))
+		}
+	}
+	return b.String()
 }
