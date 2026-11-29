@@ -152,6 +152,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-136](136-remeasure-testability-unobserved-by-strict-tsc.md) | 型検査で測れなかったテストのしやすさの行を、直した道具で測り直す | 採用 |
 | [DR-137](137-pilot-c-stage-2-rates-the-tests.md) | 予備実験 c の第 2 段階では、固定のエージェントのテストの選び方を評価する | 採用 |
 | [DR-138](138-testability-is-descriptive-after-pilot-c.md) | 予備実験 c の後、テストのしやすさは主張から外し、描写にする | 採用 |
+| [DR-139](139-follow-up-keeps-the-task-and-meta-analyses.md) | 追実験は題材を保ち、22〜33 組を足して、本実験とメタ分析でまとめる | 採用 |
 
 ## 取り下げと改訂の関係
 
