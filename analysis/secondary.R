@@ -226,7 +226,9 @@ payback_ratio <- function(tf, metric, direction = c("better", "worse")) {
 }
 
 # The conditions of 4.2 in both directions: a row per direction and
-# condition with whether it is met and the value it looks at. primary is the
+# condition with whether it is met, the value it looks at, and its role
+# (DR-140): condition 1, D+ or D-, is the claim; conditions 2 and 3 are
+# exploratory values attached to it. primary is the
 # table of primary_table (or primary.tsv), models that of secondary_models
 # (its "tok_nocr" rows), tf that of trial_frame. Condition 3 has a row per
 # rejected metric of condition 1 ("3 tok", "3 time").
@@ -240,11 +242,11 @@ design_conditions <- function(primary, models, tf) {
     sgn <- if (direction == "better") -1 else 1
     ok <- function(x, strict) !is.na(x) && (if (strict) sgn * x > 0 else sgn * x >= 0)
     c1 <- any(rej) && all(vapply(d$estimate[rej], ok, logical(1), strict = TRUE)) && all(vapply(d$estimate[!rej], ok, logical(1), strict = FALSE))
-    out[[length(out) + 1]] <- data.frame(direction = direction, condition = "1", met = c1, value = NA_real_, stringsAsFactors = FALSE)
-    out[[length(out) + 1]] <- data.frame(direction = direction, condition = "2", met = ok(nocr, TRUE), value = nocr, stringsAsFactors = FALSE)
+    out[[length(out) + 1]] <- data.frame(direction = direction, condition = "1", met = c1, value = NA_real_, role = "claim", stringsAsFactors = FALSE)
+    out[[length(out) + 1]] <- data.frame(direction = direction, condition = "2", met = ok(nocr, TRUE), value = nocr, role = "exploratory", stringsAsFactors = FALSE)
     for (m in d$metric[rej]) {
       r <- payback_ratio(tf, m, direction)
-      out[[length(out) + 1]] <- data.frame(direction = direction, condition = paste("3", m), met = ok(log(r), TRUE), value = r, stringsAsFactors = FALSE)
+      out[[length(out) + 1]] <- data.frame(direction = direction, condition = paste("3", m), met = ok(log(r), TRUE), value = r, role = "exploratory", stringsAsFactors = FALSE)
     }
   }
   res <- do.call(rbind, out)
@@ -252,23 +254,31 @@ design_conditions <- function(primary, models, tf) {
   res
 }
 
-# The sentence of 4.2 (three sentences written as one), or one line saying
-# it is not written and which conditions failed.
+# The sentence of 4.2 as DR-140 revised it: written when D+ (or D-) holds,
+# condition 1; the values of conditions 2 and 3 follow it as exploratory
+# values. Otherwise one line saying it is not written.
 design_statement <- function(primary, models, tf, n = last_stage) {
   conds <- design_conditions(primary, models, tf)
-  holds <- function(direction) all(conds$met[conds$direction == direction])
+  holds <- function(direction) all(conds$met[conds$direction == direction & conds$role == "claim"])
   definition <- "ここで設計とは、トップレベル仕様をコンポーネント仕様に分割するプロセスとその成果物（テストを含む）を指し、より良いとは、未来にわたって開発コストを低く抑えられること（1.1 節の P1）を指す。"
   observed <- function(what) sprintf("本実験では、JSDoc 型式パーサを %d 段階にわたって仕様を追加し続け、ハーネスが毎ターン反例を返して品質を揃えた条件のもとで、%sことを、その観測とした。", n, what)
+  values <- function(direction) {
+    r <- conds[conds$direction == direction & conds$role == "exploratory", ]
+    nocr <- r$value[r$condition == "2"]
+    pay <- r[startsWith(r$condition, "3 "), ]
+    sprintf("探索的な値（主張の条件ではない）：キャッシュの読み出しを除いたトークンの δ̂ は %s、立ち上げを含めた最終段階の累積コストの比は %s。",
+            if (length(nocr) && !is.na(nocr)) formatC(nocr, format = "f", digits = 3) else "推定できなかった",
+            paste(sprintf("%s で %s", c(tok = "トークン", time = "時間")[sub("^3 ", "", pay$condition)], formatC(pay$value, format = "f", digits = 2)), collapse = "、"))
+  }
   if (holds("better")) {
     return(c("TDD を指示すると、より良い設計になる。", definition,
-             observed("段階内コストの伸びが小さく、かつ立ち上げの投資を含めた累積コストが観測した範囲の中で回収された")))
+             observed("段階内コストの群の差が、段階が進むほど TDD を指示した側に有利な向きへ動いた（D⁺）"), values("better")))
   }
   if (holds("worse")) {
     return(c("TDD を指示すると、より悪い設計になる。", definition,
-             observed("段階内コストの伸びが大きく、かつ累積コストが観測した範囲の中で上回った")))
+             observed("段階内コストの群の差が、段階が進むほど指示しない側に有利な向きへ動いた（D⁻）"), values("worse")))
   }
-  failed <- function(direction) paste0("条件 ", conds$condition[conds$direction == direction & !conds$met], collapse = "、")
-  sprintf("設計について書かない（4.2 節。より良い：%s を満たさない。より悪い：%s を満たさない）。", failed("better"), failed("worse"))
+  "設計について書かない（4.2 節、DR-140。D⁺ も D⁻ も成り立たない）。"
 }
 
 # ---- models ----

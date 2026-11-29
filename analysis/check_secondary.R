@@ -76,30 +76,35 @@ mods <- function(est) data.frame(analysis = "tok_nocr", metric = "tok_nocr", par
 # every pair: T 1, C 4 except pair 1, whose T trial was truncated at 1 against 4
 btsv <- do.call(rbind, lapply(1:5, function(p) rbind(trial_rows(p, "T", c(0.5, 0.5), truncated = p == 1, n = 2), trial_rows(p, "C", c(2, 2), n = 2))))
 btf <- trial_frame(btsv, n = 2)
+# DR-140: the claim needs D+ (condition 1) only; conditions 2 and 3 are
+# exploratory values always attached to it.
 s <- design_statement(prim(-0.1, TRUE, -0.05, FALSE), mods(-0.02), btf, n = 2)
-check(grepl("より良い設計になる", s[1]) && grepl("2 段階にわたって", s[3]) && grepl("回収された", s[3]) && length(s) == 3,
-      "better: the three sentences of 4.2 when every condition holds")
+check(grepl("より良い設計になる", s[1]) && grepl("2 段階にわたって", s[3]) && grepl("TDD を指示した側に有利な向き", s[3]) && !grepl("回収", s[3]) &&
+      length(s) == 4 && grepl("探索的", s[4]) && grepl("-0.020", s[4], fixed = TRUE) && grepl("0.25", s[4], fixed = TRUE),
+      "better: the sentences of D+ with the exploratory values of conditions 2 and 3")
 c3 <- design_conditions(prim(-0.1, TRUE, -0.05, FALSE), mods(-0.02), btf)
-check(near(c3$value[c3$direction == "better" & c3$condition == "3 tok"], 0.25) && all(c3$met[c3$direction == "better"]),
-      "better: the conditions and the tipped ratio of the rejected metric")
+check(near(c3$value[c3$direction == "better" & c3$condition == "3 tok"], 0.25) && all(c3$met[c3$direction == "better"]) &&
+      identical(unique(c3$role[c3$condition == "1"]), "claim") && all(c3$role[c3$condition != "1"] == "exploratory"),
+      "better: the conditions, the tipped ratio of the rejected metric, and which row is the claim")
 # five pairs with T truncated in three: the tipped median is infinite
 ttsv <- do.call(rbind, lapply(1:5, function(p) rbind(trial_rows(p, "T", c(0.5, 0.5), truncated = p <= 3, n = 2), trial_rows(p, "C", c(2, 2), n = 2))))
 s <- design_statement(prim(-0.1, TRUE, -0.05, FALSE), mods(-0.02), trial_frame(ttsv, n = 2), n = 2)
-check(length(s) == 1 && grepl("書かない", s) && grepl("条件 3", s), "better: not written when the T truncations keep the ratio from falling below 1")
-check(grepl("書かない", design_statement(prim(-0.1, TRUE, 0.05, FALSE), mods(-0.02), btf, n = 2)), "better: a positive delta not rejected fails condition 1")
-check(grepl("書かない", design_statement(prim(-0.1, TRUE, -0.05, FALSE), mods(0.01), btf, n = 2)), "better: the model without cache reads must have delta below 0")
+check(grepl("より良い設計になる", s[1]) && grepl("Inf", s[4]), "better: written though the ratio does not fall below 1, which is reported")
+check(grepl("書かない", design_statement(prim(-0.1, TRUE, 0.05, FALSE), mods(-0.02), btf, n = 2)), "better: a positive delta not rejected fails D+")
+check(grepl("より良い設計になる", design_statement(prim(-0.1, TRUE, -0.05, FALSE), mods(0.01), btf, n = 2)[1]),
+      "better: the model without cache reads is reported, not a condition")
 check(grepl("書かない", design_statement(prim(-0.1, FALSE, -0.05, FALSE), mods(-0.02), btf, n = 2)), "nothing rejected: not written")
 check(grepl("書かない", design_statement(prim(NA, TRUE, -0.05, FALSE), mods(-0.02), btf, n = 2)), "an estimate that could not be made: not written")
 # worse: T costs more; C truncated in pair 1
 wtsv <- do.call(rbind, lapply(1:5, function(p) rbind(trial_rows(p, "T", c(2, 2), n = 2), trial_rows(p, "C", c(0.5, 0.5), truncated = p == 1, n = 2))))
 s <- design_statement(prim(0.1, FALSE, 0.2, TRUE), mods(0.03), trial_frame(wtsv, n = 2), n = 2)
-check(grepl("より悪い設計になる", s[1]) && grepl("伸びが大きく", s[3]) && grepl("上回った", s[3]), "worse: the reversed sentences when every condition holds")
+check(grepl("より悪い設計になる", s[1]) && grepl("指示しない側に有利な向き", s[3]) && grepl("4.00", s[4], fixed = TRUE), "worse: the reversed sentences of D-")
 w3 <- design_conditions(prim(0.1, FALSE, 0.2, TRUE), mods(0.03), trial_frame(wtsv, n = 2))
 check(identical(w3$condition[w3$direction == "worse"], c("1", "2", "3 time")) && near(w3$value[w3$direction == "worse" & w3$condition == "3 time"], 4),
       "worse: condition 3 only for the rejected metric")
 ctsv <- do.call(rbind, lapply(1:5, function(p) rbind(trial_rows(p, "T", c(2, 2), n = 2), trial_rows(p, "C", c(0.5, 0.5), truncated = p <= 3, n = 2))))
-check(grepl("書かない", design_statement(prim(0.1, FALSE, 0.2, TRUE), mods(0.03), trial_frame(ctsv, n = 2), n = 2)),
-      "worse: not written when the C truncations keep the ratio from rising above 1")
+check(grepl("より悪い設計になる", design_statement(prim(0.1, FALSE, 0.2, TRUE), mods(0.03), trial_frame(ctsv, n = 2), n = 2)[1]),
+      "worse: written though the C truncations keep the ratio from rising above 1")
 
 # ---- the permutation test of the stage 1 ratio ----
 check(near(sign_flip_test(c(1, 2, 3)), 2 / 8), "exact sign flips: 3 positive differences give p = 2 / 8")
