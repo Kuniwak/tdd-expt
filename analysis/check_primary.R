@@ -7,11 +7,28 @@ check <- function(ok, what) { ok <- isTRUE(ok); cat(if (ok) "PASS" else "FAIL", 
 
 check(abs(practical_band("gamma") - 0.182) < 0.001 && abs(practical_band("delta", 43) - 0.077) < 0.001, "the bands of 4.1: 0.182 and 0.077 for n = 43")
 
-row <- function(param, est, lo, hi, p, rej) data.frame(metric = "tok", param = param, estimate = est, lo = lo, hi = hi, p = p, rejected = rej)
+row <- function(param, est, lo, hi, p, rej, e = NA, elo = NA, ehi = NA) data.frame(metric = "tok", param = param, estimate = est, lo = lo, hi = hi, p = p, rejected = rej,
+  e_estimate = e, e_lo = elo, e_hi = ehi, e_stage = 86)
+# DR-140: a rejection states the sign of the projected estimand only; the
+# size is a reported value, and no shape is claimed.
 s <- statement(row("gamma", log(1.5), log(1.2), log(1.9), 0.001, TRUE))
-check(grepl("1.50 倍（区間 [1.20, 1.90]）", s, fixed = TRUE) && grepl("近似的な検定", s), "gamma rejected: the ratio and its interval")
-s <- statement(row("delta", 0.5, 0.2, 0.8, 0.002, TRUE))
-check(grepl(sprintf("%s 倍", fmt(2^0.5)), s, fixed = TRUE) && grepl("段階 4〜43", s), "delta rejected: the factor per doubling and the observed range")
+check(grepl("γ* > 0", s, fixed = TRUE) && grepl("高い", s) && grepl("1.50 倍（区間 [1.20, 1.90]）", s, fixed = TRUE) && grepl("近似的な検定", s) && grepl("向きだけ", s),
+      "gamma rejected: the sign, with the ratio and its interval as reported values")
+s <- statement(row("gamma", log(0.7), log(0.5), log(0.9), 0.001, TRUE))
+check(grepl("γ* < 0", s, fixed = TRUE) && grepl("低い", s), "gamma rejected below 0: lower")
+s <- statement(row("delta", 0.5, 0.2, 0.8, 0.002, TRUE, e = 1.2, elo = 0.4, ehi = 2.0), gamma = 0.3)
+check(grepl("δ* > 0", s, fixed = TRUE) && grepl(sprintf("%s 倍", fmt(2^0.5)), s, fixed = TRUE) && grepl("段階 4〜43", s) && grepl("向きだけ", s) &&
+      !grepl("傾向が成り立つ", s) && !grepl("A_cont", s, fixed = TRUE), "delta rejected above 0: the sign and the reported factor, no extrapolation")
+s <- statement(row("delta", -0.3, -0.5, -0.1, 0.002, TRUE, e = -0.9, elo = -1.5, ehi = -0.3), gamma = -0.2)
+check(grepl("δ* < 0", s, fixed = TRUE) && grepl("A_cont", s, fixed = TRUE) && grepl("段階 86", s) && grepl("検定していない", s) &&
+      grepl(sprintf("%s 倍（区間 [%s, %s]）", fmt(exp(-0.9)), fmt(exp(-1.5)), fmt(exp(-0.3))), s, fixed = TRUE) && grepl("有利が広がる", s),
+      "delta rejected below 0 with gamma below 0: the extrapolation under A_cont, an advantage that widens")
+s <- statement(row("delta", -0.3, -0.5, -0.1, 0.002, TRUE, e = 0.1, elo = -0.5, ehi = 0.7), gamma = 0.4)
+check(grepl("割高が縮む", s), "gamma above 0 and the extrapolation above 0: the extra cost shrinks")
+s <- statement(row("delta", -0.3, -0.5, -0.1, 0.002, TRUE, e = -0.2, elo = -0.8, ehi = 0.4), gamma = 0.4)
+check(grepl("入れ替わる", s), "gamma above 0 and the extrapolation below 0: the sides swap")
+check(!any(grepl("ずつ変わる|傾向が成り立つ|冪乗に従う", c(statement(row("delta", 0.5, 0.2, 0.8, 0.002, TRUE)), statement(row("delta", -0.3, -0.5, -0.1, 0.002, TRUE, e = -0.9, elo = -1.5, ehi = -0.3), gamma = -0.2)))),
+      "no claim of a shape in a rejection")
 s <- statement(row("gamma", 0.05, -0.1, 0.15, 0.4, FALSE), mde = 0.3)
 check(grepl("差があるとは言えない", s) && grepl("MDE は 0.300", s) && grepl("否定された", s), "gamma not rejected inside the band: the four elements and the negation")
 s <- statement(row("gamma", 0.05, -0.3, 0.4, 0.4, FALSE))
@@ -38,6 +55,14 @@ g <- tab[tab$metric == "tok" & tab$param == "gamma", ]
 check(g$lo < g$estimate && g$estimate < g$hi && g$estimate < -0.5, "the interval holds the estimate of the large effect")
 check("se_effect" %in% names(tab) && all(is.finite(tab$se_effect) & tab$se_effect > 0), "the pair bootstrap standard errors of the effects (2.6)")
 check(tab$se_effect[1] < (tab$hi[1] - tab$lo[1]), "the bootstrap standard error is below the width of the 95% interval")
+check(all(c("e_estimate", "e_lo", "e_hi", "e_stage") %in% names(tab)) && all(tab$e_stage == 86) &&
+      all(tab$e_lo < tab$e_estimate & tab$e_estimate < tab$e_hi),
+      "the extrapolation E to stage 2n with its bootstrap interval (DR-140)")
+gt <- tab[tab$metric == "tok" & tab$param == "gamma", ]; dt <- tab[tab$metric == "tok" & tab$param == "delta", ]
+check(abs(gt$e_estimate - (gt$estimate + dt$estimate * (log(86) - log_stage_mean))) < 1e-9 && gt$e_estimate == dt$e_estimate,
+      "E is gamma + delta * l at stage 2n, on both rows of the metric")
+tm <- primary_table(tsv, B_perm = 39, interval = "model")
+check(all(is.finite(tm$e_lo)) && all(tm$e_lo < tm$e_estimate & tm$e_estimate < tm$e_hi), "E has a model interval when interval = model")
 check(identical(tab$rejected, unname(holm(setNames(tab$p, paste(tab$metric, tab$param))))), "Holm's decisions over the four p values")
 check(tab$p[tab$metric == "tok" & tab$param == "gamma"] < tab$p[tab$metric == "time" & tab$param == "gamma"], "the large effect has the smaller p value")
 txt <- statements(tab, data.frame(metric = "time", param = "gamma", mde = 0.4))

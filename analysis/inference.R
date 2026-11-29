@@ -23,8 +23,9 @@ primary_data <- function(tsv, metric, stages = first_stage:last_stage, center = 
 # The estimates of gamma and delta, or NA when nothing converges (2.1).
 estimate <- function(d) {
   f <- fit_simplified(d)
-  if (is.null(f)) return(c(group = NA, group_l = NA, se_group = NA, se_group_l = NA))
-  c(f$beta[c("group", "group_l")], se_group = f$se[["group"]], se_group_l = f$se[["group_l"]])
+  if (is.null(f)) return(c(group = NA, group_l = NA, se_group = NA, se_group_l = NA, cov_group = NA))
+  c(f$beta[c("group", "group_l")], se_group = f$se[["group"]], se_group_l = f$se[["group_l"]],
+    cov_group = if (is.null(f$vcov)) NA_real_ else f$vcov["group", "group_l"])
 }
 
 # Resamples pairs with replacement; a pair drawn twice gets distinct ids.

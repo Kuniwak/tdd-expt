@@ -111,7 +111,10 @@ fit_model <- function(d, flags = full_flags, prepared = prepare(d)) {
   names(beta) <- colnames(p$X)
   se <- if (!is.null(rep)) sqrt(diag(rep$cov.fixed))[names(rep$par.fixed) == "beta"] else rep(NA, length(beta))
   names(se) <- colnames(p$X)
-  list(converged = converged, flags = flags, beta = beta, se = se, loglik = -opt$objective, par = opt$par)
+  # The covariance of the fixed effects, for quantities that combine them
+  # (the extrapolation E of DR-140).
+  vcov <- if (!is.null(rep)) { i <- names(rep$par.fixed) == "beta"; v <- rep$cov.fixed[i, i, drop = FALSE]; dimnames(v) <- list(colnames(p$X), colnames(p$X)); v } else NULL
+  list(converged = converged, flags = flags, beta = beta, se = se, vcov = vcov, loglik = -opt$objective, par = opt$par)
 }
 
 # Fits the full model and, while it does not converge, drops components in

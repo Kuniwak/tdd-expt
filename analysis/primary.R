@@ -29,6 +29,7 @@ primary_metric <- function(tsv, metric, B_perm = 2000, B_boot = 1000, se = "mode
   d <- primary_data(tsv, metric, stages, center, milestones)
   pt <- permutation_test(d, B_perm = B_perm, se = se, B_boot = B_boot, seed = seed)
   est <- pt$observed$est[c("group", "group_l")]
+  boot <- NULL
   if (interval == "model") {
     se_effect <- unname(pt$observed$est[c("se_group", "se_group_l")])
     ci <- rbind(est - qnorm(0.975) * se_effect, est + qnorm(0.975) * se_effect)
@@ -40,9 +41,21 @@ primary_metric <- function(tsv, metric, B_perm = 2000, B_boot = 1000, se = "mode
     # replications and meta-analyses (2.6, DR-050).
     se_effect <- if (is.null(boot)) c(NA_real_, NA_real_) else apply(boot, 2, sd, na.rm = TRUE)
   }
+  # The extrapolation E of DR-140: gamma + delta * l at stage 2n, the
+  # difference at stage 2n were the difference to keep the line it has over
+  # stages 4..n (A_cont, not tested). Reported on both rows of the metric.
+  e_stage <- 2 * max(stages)
+  l2n <- log(e_stage) - center
+  e_est <- unname(est[1] + est[2] * l2n)
+  e_ci <- if (anyNA(est)) c(NA_real_, NA_real_) else if (interval == "model") {
+    o <- pt$observed$est
+    s2 <- o[["se_group"]]^2 + l2n^2 * o[["se_group_l"]]^2 + 2 * l2n * o[["cov_group"]]
+    e_est + c(-1, 1) * qnorm(0.975) * sqrt(s2)
+  } else if (is.null(boot)) c(NA_real_, NA_real_) else unname(quantile(boot[, 1] + boot[, 2] * l2n, c(0.025, 0.975), na.rm = TRUE))
   data.frame(metric = metric, param = c("gamma", "delta"),
              estimate = unname(est), lo = unname(ci[1, ]), hi = unname(ci[2, ]),
              se_effect = unname(se_effect), interval = interval, p = unname(pt$p), exact = pt$exact, pairs = length(unique(d$pair)),
+             e_estimate = e_est, e_lo = e_ci[1], e_hi = e_ci[2], e_stage = e_stage,
              stringsAsFactors = FALSE)
 }
 
@@ -56,23 +69,45 @@ primary_table <- function(tsv, metrics = c("tok", "time"), ...) {
 
 fmt <- function(x, digits = 2) formatC(x, format = "f", digits = digits)
 
-# The sentence of 4.1 for one row. mde is the MDE of the parameter (3.5),
-# NA when unknown; n the last stage.
-statement <- function(row, mde = NA, n = last_stage) {
+# The sentence of 4.1 for one row, as DR-140 revised it. mde is the MDE of
+# the parameter (3.5), NA when unknown; n the last stage; gamma the estimate
+# of gamma of the same metric, which words the extrapolation of a delta
+# rejected below 0.
+#
+# A rejection states the sign proposition C_gamma or C_delta: the sign of
+# the projection gamma* or delta* of the population difference onto
+# (1, l_k) over stages 4..n is that of the estimate. The size is a reported
+# value, not claimed, and no shape of the difference is claimed. A delta
+# rejected below 0 adds the extrapolation E to stage 2n under A_cont, an
+# exploratory sentence whose assumption is not tested.
+statement <- function(row, mde = NA, n = last_stage, gamma = NA) {
   m <- row$metric
   label <- c(tok = "トークン", time = "時間")[[m]]
   if (is.na(row$estimate)) {
     return(sprintf("段階内コスト（%s）の%s は推定できなかった（2.1 節）。", label, if (row$param == "gamma") "γ" else "δ"))
   }
   approx <- "近似的な検定に基づく。"
+  only_sign <- "主張は向きだけで、大きさは報告する値として添える。"
   if (row$param == "gamma") {
     if (isTRUE(row$rejected)) {
-      return(sprintf("全段階を通して平均すると、TDD を指示した場合の段階内コスト（%s）は、指示しない場合の %s 倍（区間 [%s, %s]）である（p = %s、Holm 法で棄却。%s）",
-                     label, fmt(exp(row$estimate)), fmt(exp(row$lo)), fmt(exp(row$hi)), fmt(row$p, 4), approx))
+      up <- row$estimate > 0
+      return(sprintf("C_γ（%s）：段階 4〜%d で平均すると、TDD を指示した場合の段階内コスト（%s）は、指示しない場合より%s（γ* %s 0。p = %s、Holm 法で棄却。%s）。報告する値：比の推定値 %s 倍（区間 [%s, %s]）。%s",
+                     label, n, label, if (up) "高い" else "低い", if (up) ">" else "<", fmt(row$p, 4), approx,
+                     fmt(exp(row$estimate)), fmt(exp(row$lo)), fmt(exp(row$hi)), only_sign))
     }
   } else if (isTRUE(row$rejected)) {
-    return(sprintf("段階数が 2 倍になるごとに、TDD を指示した場合の段階内コスト（%s）は、指示しない場合に対して %s 倍（区間 [%s, %s]）ずつ変わる（p = %s、Holm 法で棄却。%s）。観測した段階 4〜%d の範囲でこの傾向が成り立つ。",
-                   label, fmt(2^row$estimate), fmt(2^row$lo), fmt(2^row$hi), fmt(row$p, 4), approx, n))
+    down <- row$estimate < 0
+    s <- sprintf("C_δ（%s）：段階 4〜%d で、TDD を指示した場合と指示しない場合の段階内コスト（%s）の差は、段階が進むほど%sに有利な向きへ動く（δ* %s 0。p = %s、Holm 法で棄却。%s）。報告する値：段階が 2 倍になるごとの比の変化の推定値 %s 倍（区間 [%s, %s]）。%s差の形（冪乗など）は主張しない。",
+                 label, n, label, if (down) "TDD を指示した側" else "指示しない側", if (down) "<" else ">", fmt(row$p, 4), approx,
+                 fmt(2^row$estimate), fmt(2^row$lo), fmt(2^row$hi), only_sign)
+    if (down && !is.null(row$e_estimate) && !is.na(row$e_estimate)) {
+      what <- if (is.na(gamma)) "" else if (gamma <= 0) "TDD を指示した側の有利が広がる向きの外挿である。"
+              else if (row$e_estimate > 0) "TDD を指示した側の割高が縮む向きの外挿である。"
+              else "段階 4〜n での割高が、段階 2n までに有利へ入れ替わる向きの外挿である。"
+      s <- paste0(s, sprintf("探索的（仮定つき）：段階 %d より先でも差が段階 4〜%d と同じ直線に従うと仮定すれば（A_cont、検定していない）、段階 %d での比はおよそ %s 倍（区間 [%s, %s]）になる。%s",
+                             n, n, row$e_stage, fmt(exp(row$e_estimate)), fmt(exp(row$e_lo)), fmt(exp(row$e_hi)), what))
+    }
+    return(s)
   }
   band <- practical_band(row$param, n)
   what <- if (row$param == "gamma") "差" else "伸び方の差"
@@ -94,7 +129,8 @@ statements <- function(tab, mdes = NULL, n = last_stage) {
   vapply(seq_len(nrow(tab)), function(i) {
     r <- tab[i, ]
     mde <- if (is.null(mdes)) NA else { x <- mdes$mde[mdes$metric == r$metric & mdes$param == r$param]; if (length(x)) x[1] else NA }
-    statement(r, mde, n)
+    g <- tab$estimate[tab$metric == r$metric & tab$param == "gamma"]
+    statement(r, mde, n, gamma = if (length(g)) g[1] else NA)
   }, character(1))
 }
 
