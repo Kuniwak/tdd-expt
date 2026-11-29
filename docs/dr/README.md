@@ -153,6 +153,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-137](137-pilot-c-stage-2-rates-the-tests.md) | 予備実験 c の第 2 段階では、固定のエージェントのテストの選び方を評価する | 採用 |
 | [DR-138](138-testability-is-descriptive-after-pilot-c.md) | 予備実験 c の後、テストのしやすさは主張から外し、描写にする | 採用 |
 | [DR-139](139-follow-up-keeps-the-task-and-meta-analyses.md) | 追実験は題材を保ち、22〜33 組を足して、本実験とメタ分析でまとめる | 採用 |
+| [DR-140](140-claims-as-sign-propositions.md) | 確証的な主張を推定の対象の符号の命題として定め、設計の主張の条件を 1 つにする | 採用 |
 
 ## 取り下げと改訂の関係
 
