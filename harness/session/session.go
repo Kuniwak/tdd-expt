@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -47,6 +48,10 @@ type Spec struct {
 	// began, which the time cost leaves out; the turn's time limit is
 	// extended by it (formal-plan.md 1.10, 1.11; G125). Nil means none.
 	Hooks func() time.Duration
+	// MessageOnStdin sends the message on standard input instead of as the
+	// last argument, for messages longer than one argument may be (128 KB
+	// on Linux; the qualitative coder's prompts, G160). False for the trials.
+	MessageOnStdin bool
 }
 
 // Turn is the outcome of one turn.
@@ -147,9 +152,14 @@ func (s Spec) RunLimited(sessionID, message string, maxWall time.Duration, maxTo
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	}
-	args = append(args, "--", message)
+	if !s.MessageOnStdin {
+		args = append(args, "--", message)
+	}
 	cmd := exec.Command(s.Command, args...)
 	cmd.Dir, cmd.Env, cmd.Stderr = s.Dir, s.Env, s.Stderr
+	if s.MessageOnStdin {
+		cmd.Stdin = strings.NewReader(message)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

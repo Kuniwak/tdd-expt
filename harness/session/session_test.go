@@ -600,3 +600,17 @@ func TestRun_shouldSendNoSignalAfterTheTurnEnded(t *testing.T) {
 		t.Errorf("want no signal after the turn ended, got %v", late)
 	}
 }
+
+func TestRun_shouldSendTheMessageOnStandardInputWhenAsked(t *testing.T) {
+	// setup: a message longer than one argument may be (the coder's prompts)
+	spec := stub(t, io.Discard)
+	spec.MessageOnStdin = true
+
+	// execute
+	got, err := spec.Run("", "stdin-only", time.Minute)
+
+	// assert
+	if err != nil || !got.Completed {
+		t.Errorf("want a completed turn from a message on standard input, got (%+v, %v)", got, err)
+	}
+}

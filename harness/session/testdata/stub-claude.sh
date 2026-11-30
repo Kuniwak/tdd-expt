@@ -1,16 +1,23 @@
 #!/bin/sh
 # Stub of Claude Code for tests: replays a scripted stream-json transcript
-# chosen by the message (the argument after "--").
+# chosen by the message (the argument after "--", or standard input when
+# there is none).
 sid=new-session
 partial=
+via=stdin
 while [ $# -gt 0 ]; do
   case "$1" in
     --include-partial-messages) partial=1; shift ;;
     --resume) sid="$2"; shift 2 ;;
-    --) msg="$2"; break ;;
+    --) msg="$2"; via=arg; break ;;
     *) shift ;;
   esac
 done
+[ "$via" = stdin ] && msg=$(cat)
+# "stdin-only" completes a turn only when it came on standard input.
+if [ "$msg" = stdin-only ]; then
+  if [ "$via" = stdin ]; then msg=hello; else msg=apierror; fi
+fi
 echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$sid\"}"
 case "$msg" in
   hang)
