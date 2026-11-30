@@ -22,8 +22,13 @@ primary_data <- function(tsv, metric, stages = first_stage:last_stage, center = 
 
 # The estimates of gamma and delta, or NA when nothing converges (2.1).
 estimate <- function(d) {
+  na <- c(group = NA_real_, group_l = NA_real_, se_group = NA_real_, se_group_l = NA_real_, cov_group = NA_real_)
+  # Without a row of one group (a pair bootstrap that drew only pairs whose T
+  # trial ended early), the group columns are dropped from the design and
+  # gamma and delta are not estimable (G159).
+  if (length(unique(d$group)) < 2) return(na)
   f <- fit_simplified(d)
-  if (is.null(f)) return(c(group = NA, group_l = NA, se_group = NA, se_group_l = NA, cov_group = NA))
+  if (is.null(f)) return(na)
   c(f$beta[c("group", "group_l")], se_group = f$se[["group"]], se_group_l = f$se[["group_l"]],
     cov_group = if (is.null(f$vcov)) NA_real_ else f$vcov["group", "group_l"])
 }

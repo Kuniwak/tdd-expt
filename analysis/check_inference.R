@@ -19,6 +19,15 @@ sim <- function(gamma, delta, n_pairs, seed, cap = Inf) {
   simulate_data(n_pairs, beta, sv = 0.3, su0 = 0.4, su1 = 0.2, rho = 0.3, se = 0.5, phi = 0.4, cap = cap, seed = seed)
 }
 
+# A pair bootstrap may draw only pairs whose T trial has no rows (a model on
+# late stages): the group columns are then zero and dropped from the design,
+# and the replicate is not estimable rather than an error (G159).
+d0 <- sim(0, 0, 4, 5)
+d0 <- d0[d0$group == 0, ]
+e0 <- tryCatch(estimate(d0), error = function(e) conditionMessage(e))
+check(is.numeric(e0) && all(is.na(e0[c("group", "group_l", "se_group", "se_group_l", "cov_group")])),
+      "estimate gives NA, not an error, on data without a T row")
+
 # Permutation keeps the pair structure and the request type.
 d <- sim(0, 0, 8, 1)
 set.seed(2)
