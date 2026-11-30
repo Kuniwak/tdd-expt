@@ -80,7 +80,15 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	servers, err := oracle.StartAll(oracleDir, oracle.Runtime{Env: []string{"PATH=" + os.Getenv("PATH")}, Stderr: os.Stderr, Timeout: 30 * time.Second})
+	// Servers restarted after a failure, so that an input the oracles do not
+	// answer leaves out only that input (DR-141).
+	servers, err := oracle.NewRestarting(func() (oracle.Asks, func() error, error) {
+		s, err := oracle.StartAll(oracleDir, oracle.Runtime{Env: []string{"PATH=" + os.Getenv("PATH")}, Stderr: os.Stderr, Timeout: 30 * time.Second})
+		if err != nil {
+			return oracle.Asks{}, nil, err
+		}
+		return s.Asks(), s.Close, nil
+	})
 	if err != nil {
 		fail(err)
 	}
@@ -204,10 +212,11 @@ func (t tool) measure(m testability.Measurer, dir string, body []string, k int) 
 		}
 		row["calls_from"] = "per-test"
 	}
-	agreed, judged, err := testability.QualityIn(t.plan, calls, k, t.asks)
+	agreed, judged, skipped, err := testability.QualitySkippingOracle(t.plan, calls, k, t.asks)
 	if err != nil {
 		return nil, err
 	}
 	row["calls"], row["expect_agreed"], row["expect_judged"] = len(calls), agreed, judged
+	row["oracle_skipped"] = skipped // inputs the oracles did not answer (DR-141)
 	return row, nil
 }

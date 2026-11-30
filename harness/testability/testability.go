@@ -374,7 +374,7 @@ func Quality(calls []Call, k int, asks oracle.Asks) (agreed, judged int, err err
 // QualityIn counts as Quality does, with the requirement of stage k of the
 // plan; a call in a mode the plan does not have is not decided.
 func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged int, err error) {
-	agreed, judged, _, err = quality(p, calls, k, asks, false)
+	agreed, judged, _, err = quality(p, calls, k, asks, false, false)
 	return agreed, judged, err
 }
 
@@ -388,10 +388,19 @@ func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, jud
 var RecognizeLimit = 30 * time.Second
 
 func QualitySkipping(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged, skipped int, err error) {
-	return quality(p, calls, k, asks, true)
+	return quality(p, calls, k, asks, true, true)
 }
 
-func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip bool) (agreed, judged, skipped int, err error) {
+// QualitySkippingOracle counts as QualityIn does, but leaves out a call whose
+// input the oracles fail on (its requirement is not decided) and returns how
+// many it left out; unlike QualitySkipping, the recognizer has no time limit
+// (the subject's own tests, DR-141). The oracles should restart after a
+// failure (oracle.Restarting).
+func QualitySkippingOracle(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged, skipped int, err error) {
+	return quality(p, calls, k, asks, false, true)
+}
+
+func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool) (agreed, judged, skipped int, err error) {
 	for _, c := range calls {
 		mode := requirement.ModeNone
 		if c.NArgs >= 2 {
@@ -416,7 +425,7 @@ func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip bool) (ag
 			use, generated = generator.Recognize(c.Input)
 		}
 		v, err := asks.Judge(c.Input)
-		if err != nil && skip {
+		if err != nil && skipOracle {
 			skipped++
 			continue
 		}

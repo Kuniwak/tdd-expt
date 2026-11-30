@@ -280,6 +280,31 @@ func TestQualitySkipping_shouldLeaveOutACallTheOraclesFailOn(t *testing.T) {
 	}
 }
 
+func TestQualitySkippingOracle_shouldLeaveOutOnlyACallTheOraclesFailOn(t *testing.T) {
+	// setup: one oracle fails on "bad" (the subject's own tests, DR-141)
+	asks := oracle.Fixed(requirement.Verdicts{true, true, true, true})
+	ok := asks[0]
+	asks[0] = func(in string) (bool, error) {
+		if in == "bad" {
+			return false, errors.New("oracle: no answer within 30s")
+		}
+		return ok(in)
+	}
+	calls := []testability.Call{
+		{Input: "abc", NArgs: 1, Accepted: true},
+		{Input: "bad", NArgs: 1, Accepted: false},
+		{Input: "def", NArgs: 1, Accepted: false},
+	}
+
+	// execute
+	agreed, judged, skipped, err := testability.QualitySkippingOracle(stage.Full, calls, 1, asks)
+
+	// assert
+	if err != nil || agreed != 1 || judged != 2 || skipped != 1 {
+		t.Errorf("want 1 of 2 and 1 skipped, got %d of %d, %d skipped (%v)", agreed, judged, skipped, err)
+	}
+}
+
 func TestQualitySkipping_shouldLeaveOutACallTheRecognizerCannotDecideInTime(t *testing.T) {
 	// setup: the requirement of an input the recognizer does not finish in
 	// time is not decided either (DR-128, addendum)
