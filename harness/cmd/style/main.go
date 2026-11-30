@@ -316,11 +316,19 @@ func ask(harness, token, keep, prompt string) (string, string, error) {
 		return "", "", err
 	}
 	defer stderr.Close()
+	file := filepath.Join(keep, "prompt.md")
+	if err := os.WriteFile(file, []byte(prompt), 0o644); err != nil {
+		return "", "", err
+	}
+	if _, err := tr.Docker("cp", file, tr.Agent+":"+promptPath); err != nil {
+		return "", "", err
+	}
 	spec := session.Spec{
-		Command: "docker", Args: []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", tr.Agent, "claude", "--strict-mcp-config", "--max-budget-usd", testability.BudgetUSD},
+		Command: "docker", Args: coderArgs(tr.Agent),
 		Dir: keep, Env: append(os.Environ(), "CLAUDE_CODE_OAUTH_TOKEN="+token, "PATH="+os.Getenv("HOME")+"/.docker/bin:"+os.Getenv("PATH")),
 		Model: model, ToolLimit: 60 * time.Second, KillGrace: 10 * time.Second, Transcript: transcript, Stderr: stderr,
-		// The prompt holds whole files and may exceed one argument (G160).
+		// The prompt holds whole files and may exceed one argument; claude
+		// reads it from promptPath (G160).
 		MessageOnStdin: true,
 		Signal: func(pgid int, sig syscall.Signal) {
 			name := map[syscall.Signal]string{syscall.SIGINT: "-INT", syscall.SIGKILL: "-KILL"}[sig]
@@ -342,6 +350,19 @@ func ask(harness, token, keep, prompt string) (string, string, error) {
 	defer r.Close()
 	text, err := style.ResultText(r)
 	return text, limit, err
+}
+
+// promptPath is where the coder's prompt is copied in the agent container.
+const promptPath = "/tmp/style-prompt.md"
+
+// coderArgs returns the docker arguments that run the coder in the agent
+// container with the prompt file on its standard input (G160): Claude Code
+// waits only a few seconds for standard input, which docker exec may not
+// relay in time. The flags the session appends follow as "$@"; exec keeps
+// "claude --strict-mcp-config" in the command line that Signal looks for.
+func coderArgs(agent string) []string {
+	return []string{"exec", "-i", "-e", "CLAUDE_CODE_OAUTH_TOKEN", agent, "sh", "-c", `exec claude "$@" < ` + promptPath, "sh",
+		"--strict-mcp-config", "--max-budget-usd", testability.BudgetUSD}
 }
 
 func appendLine(path, line string) error {
