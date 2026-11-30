@@ -148,3 +148,11 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
 
 - ハーネスのコード（G160）：`session.Spec` に、メッセージを標準入力で渡す `MessageOnStdin` を足し（1872c9c）、`cmd/style code` のコード化役でそれを使うようにした（76c8047）。試行と F5 の固定のエージェントの渡し方は変わらない。`go test ./session ./cmd/style ./style` は通る。
+
+## 被験者のテストの期待値の正しさで、オラクルが答えない入力（DR-141）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- 登録：オラクルが答えない入力を、期待値の正しさの分母と分子から除き、除いた数を報告する（DR-141）。
+- ハーネスのコード（DR-141）：オラクルを起動し直す仕組みを `cmd/testability` から `oracle` パッケージに移し（0af9cd5、構造の変更）、`cmd/subjecttests` で、起動し直すオラクルと、オラクルの失敗だけを除く `testability.QualitySkippingOracle` を使い、`oracle_skipped` を書くようにした（28ab65a）。`go test ./oracle ./testability ./cmd/testability ./cmd/subjecttests` は通る。
+- この変更の前に測り終えた記録（Opus 5.5 の 11、Sonnet 5.5 の 5、Haiku 5.5 の 22）は、オラクルの失敗がなかったので測り直さない。その行には `oracle_skipped` がなく、0 と読む。
