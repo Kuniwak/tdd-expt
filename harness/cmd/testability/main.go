@@ -121,7 +121,7 @@ func main() {
 	if t.precondition {
 		start := t.oracles
 		t.oracles = func() (oracle.Asks, func() error, error) {
-			r, err := newRestarting(start)
+			r, err := oracle.NewRestarting(oracle.Starter(start))
 			if err != nil {
 				return oracle.Asks{}, nil, err
 			}
@@ -413,48 +413,3 @@ func withOracles(start startOracles, measure func(oracle.Asks) error) error {
 	defer func() { _ = closeAll() }()
 	return measure(asks)
 }
-
-// restarting holds oracle servers that are started afresh before the next
-// question once one of them failed: a client of a failed server stays
-// broken, and the sensitivity analysis of DR-128 leaves out only the input
-// the oracles failed on, not the inputs after it.
-type restarting struct {
-	start    startOracles
-	asks     oracle.Asks
-	closeAll func() error
-	broken   bool
-}
-
-func newRestarting(start startOracles) (*restarting, error) {
-	asks, closeAll, err := start()
-	if err != nil {
-		return nil, err
-	}
-	return &restarting{start: start, asks: asks, closeAll: closeAll}, nil
-}
-
-// Asks returns the asks of the servers, restarted after a failure.
-func (r *restarting) Asks() oracle.Asks {
-	var out oracle.Asks
-	for d := range out {
-		out[d] = func(in string) (bool, error) {
-			if r.broken {
-				_ = r.closeAll()
-				asks, closeAll, err := r.start()
-				if err != nil {
-					return false, err
-				}
-				r.asks, r.closeAll, r.broken = asks, closeAll, false
-			}
-			ok, err := r.asks[d](in)
-			if err != nil {
-				r.broken = true
-			}
-			return ok, err
-		}
-	}
-	return out
-}
-
-// Close closes the servers.
-func (r *restarting) Close() error { return r.closeAll() }
