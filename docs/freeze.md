@@ -142,3 +142,9 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
 
 - 解析のコード（G159）：一方の群の行がないデータ（組のブートストラップで、T 群の試行に行のない組だけを引いた回）では、`estimate()` が止まらずに γ、δ、標準誤差、共分散を欠測として返すようにした（7b26112。`analysis/inference.R`）。計画 2.1 の、推定できない回を欠測とする規則と同じ扱いである。ラベルを組ごとに入れ替えた予行で見つけた。`check_inference.R`、`check_primary.R`、`check_secondary.R`、`check_lambda.R` はすべて通る。
+
+## コード化役へのプロンプトの渡し方（G160）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- ハーネスのコード（G160）：`session.Spec` に、メッセージを標準入力で渡す `MessageOnStdin` を足し（1872c9c）、`cmd/style code` のコード化役でそれを使うようにした（76c8047）。試行と F5 の固定のエージェントの渡し方は変わらない。`go test ./session ./cmd/style ./style` は通る。
