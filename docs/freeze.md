@@ -188,3 +188,10 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
 
 - ハーネスのコード（G161 の追記）：`cmd/subjecttests` が、認識器にかけた入力の数、上限内に読めなかった数、覚えた結果を使った数を、すべての記録をまとめて 10 分ごとに標準エラーに書くようにした（d488c58）。記録の名前と群は書かない。測る値は変わらない。`go test ./testability ./cmd/subjecttests` は通る。
+
+## 被験者のテストの期待値の正しさで、どのオラクルも拒否する入力（DR-144）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- 登録：どのオラクルも拒否する入力には認識器を使わず、要求を拒否とする（DR-144）。
+- ハーネスのコード（DR-144）：`testability.QualitySkippingEach` が、オラクルに先に聞き、どのオラクルも拒否する入力では認識器を使わないようにした（eafce69）。F5 の `QualityIn` と `QualitySkipping` は変えていない。`go test ./testability ./cmd/subjecttests ./cmd/testability` は通る。

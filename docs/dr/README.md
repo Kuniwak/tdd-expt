@@ -157,6 +157,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-141](141-subject-tests-leave-out-unanswered-inputs.md) | 被験者のテストの期待値の正しさで、オラクルが答えない入力だけを除く | 採用 |
 | [DR-142](142-overfit-review-ten-per-model.md) | 反例への過剰適合のコード化の見直しを、モデルごとに 10 件にする | 採用 |
 | [DR-143](143-subject-tests-recognizer-limit.md) | 被験者のテストの期待値の正しさで、認識器が 30 秒で読めない入力を除く | 採用 |
+| [DR-144](144-subject-tests-oracle-first.md) | 被験者のテストの期待値の正しさで、どのオラクルも拒否する入力には認識器を使わない | 採用 |
 
 ## 取り下げと改訂の関係
 
