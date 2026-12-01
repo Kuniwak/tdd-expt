@@ -69,6 +69,8 @@ type tool struct {
 	// plan is the plan of stages of the record being measured (its
 	// stage-plan.txt); the zero value is stage.Full.
 	plan stage.Plan
+	// memo keeps the recognizer's decisions over the stages of a run (G161).
+	memo testability.Recognitions
 }
 
 func main() {
@@ -94,6 +96,7 @@ func main() {
 	}
 	defer servers.Close()
 	t.asks = servers.Asks()
+	t.memo = testability.Recognitions{}
 	var only []int
 	for _, s := range strings.Split(*stagesFlag, ",") {
 		if k, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
@@ -212,7 +215,7 @@ func (t tool) measure(m testability.Measurer, dir string, body []string, k int) 
 		}
 		row["calls_from"] = "per-test"
 	}
-	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(t.plan, calls, k, t.asks)
+	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(t.plan, calls, k, t.asks, t.memo)
 	if err != nil {
 		return nil, err
 	}

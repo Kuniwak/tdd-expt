@@ -302,11 +302,39 @@ func TestQualitySkippingEach_shouldCountTheCallsTheRecognizerAndTheOraclesLeaveO
 	}
 
 	// execute
-	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(stage.Full, calls, 1, asks)
+	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(stage.Full, calls, 1, asks, testability.Recognitions{})
 
 	// assert
 	if err != nil || agreed != 1 || judged != 2 || unrecognized != 1 || unanswered != 1 {
 		t.Errorf("want 1 of 2, 1 unrecognized and 1 unanswered, got %d of %d, %d and %d (%v)", agreed, judged, unrecognized, unanswered, err)
+	}
+}
+
+func TestQualitySkippingEach_shouldSearchAnInputOnceAcrossStages(t *testing.T) {
+	// setup: an input the recognizer does not decide in time recurs at the
+	// next stage (G161)
+	asks := oracle.Fixed(requirement.Verdicts{true, true, true, true})
+	limit := testability.RecognizeLimit
+	testability.RecognizeLimit = 300 * time.Millisecond
+	defer func() { testability.RecognizeLimit = limit }()
+	calls := []testability.Call{
+		{Input: "abc", NArgs: 1, Accepted: true},
+		{Input: strings.Repeat("?", 30000) + "T", NArgs: 1, Accepted: false},
+	}
+	memo := testability.Recognitions{}
+	_, _, _, _, _ = testability.QualitySkippingEach(stage.Full, calls, 1, asks, memo)
+
+	// execute
+	start := time.Now()
+	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(stage.Full, calls, 2, asks, memo)
+	took := time.Since(start)
+
+	// assert
+	if err != nil || agreed != 1 || judged != 1 || unrecognized != 1 || unanswered != 0 {
+		t.Errorf("want 1 of 1 and 1 unrecognized, got %d of %d, %d and %d (%v)", agreed, judged, unrecognized, unanswered, err)
+	}
+	if took >= 150*time.Millisecond {
+		t.Errorf("want the second stage not to search again, took %v", took)
 	}
 }
 

@@ -396,12 +396,38 @@ func QualitySkipping(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agree
 // many calls it left out because the recognizer did not decide the input
 // within RecognizeLimit and how many because the oracles failed on it (the
 // subject's own tests, DR-141 and DR-143). The oracles should restart after a
-// failure (oracle.Restarting).
-func QualitySkippingEach(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged, unrecognized, unanswered int, err error) {
-	return quality(p, calls, k, asks, true, true)
+// failure (oracle.Restarting). memo keeps what the recognizer decided for
+// each input, so that an input that recurs at a later stage is searched once
+// (G161).
+func QualitySkippingEach(p stage.Plan, calls []Call, k int, asks oracle.Asks, memo Recognitions) (agreed, judged, unrecognized, unanswered int, err error) {
+	return qualityWith(p, calls, k, asks, true, true, memo)
+}
+
+// Recognitions keeps, per input, what generator.RecognizeWithin decided for
+// it within RecognizeLimit (G161).
+type Recognitions map[string]recognition
+
+type recognition struct {
+	use           []requirement.Element
+	generated, ok bool
+}
+
+func (m Recognitions) within(x string) ([]requirement.Element, bool, bool) {
+	if r, ok := m[x]; ok {
+		return r.use, r.generated, r.ok
+	}
+	use, generated, ok := generator.RecognizeWithin(x, RecognizeLimit)
+	if m != nil {
+		m[x] = recognition{use, generated, ok}
+	}
+	return use, generated, ok
 }
 
 func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool) (agreed, judged, unrecognized, unanswered int, err error) {
+	return qualityWith(p, calls, k, asks, skip, skipOracle, nil)
+}
+
+func qualityWith(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool, memo Recognitions) (agreed, judged, unrecognized, unanswered int, err error) {
 	for _, c := range calls {
 		mode := requirement.ModeNone
 		if c.NArgs >= 2 {
@@ -418,7 +444,7 @@ func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOrac
 		var generated bool
 		if skip {
 			var ok bool
-			if use, generated, ok = generator.RecognizeWithin(c.Input, RecognizeLimit); !ok {
+			if use, generated, ok = memo.within(c.Input); !ok {
 				unrecognized++
 				continue
 			}
