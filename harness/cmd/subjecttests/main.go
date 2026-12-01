@@ -70,7 +70,7 @@ type tool struct {
 	// stage-plan.txt); the zero value is stage.Full.
 	plan stage.Plan
 	// memo keeps the recognizer's decisions over the stages of a run (G161).
-	memo testability.Recognitions
+	memo *testability.Recognitions
 }
 
 func main() {
@@ -96,7 +96,8 @@ func main() {
 	}
 	defer servers.Close()
 	t.asks = servers.Asks()
-	t.memo = testability.Recognitions{}
+	t.memo = testability.NewRecognitions()
+	go heartbeat(t.memo, 10*time.Minute)
 	var only []int
 	for _, s := range strings.Split(*stagesFlag, ",") {
 		if k, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
@@ -108,6 +109,16 @@ func main() {
 			// Name the record by pair and attempt only (blinding, G42).
 			fail(blind.Error(rec, err))
 		}
+	}
+}
+
+// heartbeat prints, every period, how many test inputs the recognizer has
+// searched, not decided in time, and answered from what it kept, over all
+// records together (no record name or group, G42).
+func heartbeat(memo *testability.Recognitions, period time.Duration) {
+	for range time.Tick(period) {
+		searched, timedOut, reused := memo.Counts()
+		fmt.Fprintf(os.Stderr, "progress: %s searched %d, timed out %d, reused %d\n", time.Now().Format("15:04"), searched, timedOut, reused)
 	}
 }
 

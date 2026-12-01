@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Kuniwak/tdd-expt/harness/generator"
@@ -399,35 +400,68 @@ func QualitySkipping(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agree
 // failure (oracle.Restarting). memo keeps what the recognizer decided for
 // each input, so that an input that recurs at a later stage is searched once
 // (G161).
-func QualitySkippingEach(p stage.Plan, calls []Call, k int, asks oracle.Asks, memo Recognitions) (agreed, judged, unrecognized, unanswered int, err error) {
+func QualitySkippingEach(p stage.Plan, calls []Call, k int, asks oracle.Asks, memo *Recognitions) (agreed, judged, unrecognized, unanswered int, err error) {
 	return qualityWith(p, calls, k, asks, true, true, memo)
 }
 
 // Recognitions keeps, per input, what generator.RecognizeWithin decided for
-// it within RecognizeLimit (G161).
-type Recognitions map[string]recognition
+// it within RecognizeLimit (G161), and counts the inputs it searched, those
+// it did not decide in time, and those it answered from what it kept. A nil
+// *Recognitions keeps nothing.
+type Recognitions struct {
+	mu                         sync.Mutex
+	kept                       map[string]recognition
+	searched, timedOut, reused int
+}
 
 type recognition struct {
 	use           []requirement.Element
 	generated, ok bool
 }
 
-func (m Recognitions) within(x string) ([]requirement.Element, bool, bool) {
-	if r, ok := m[x]; ok {
+// NewRecognitions returns an empty Recognitions.
+func NewRecognitions() *Recognitions {
+	return &Recognitions{kept: map[string]recognition{}}
+}
+
+// Counts returns how many inputs were searched, how many of them the
+// recognizer did not decide in time, and how many were answered from what
+// was kept.
+func (m *Recognitions) Counts() (searched, timedOut, reused int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.searched, m.timedOut, m.reused
+}
+
+func (m *Recognitions) within(x string) ([]requirement.Element, bool, bool) {
+	if m == nil {
+		return generator.RecognizeWithin(x, RecognizeLimit)
+	}
+	m.mu.Lock()
+	r, ok := m.kept[x]
+	if ok {
+		m.reused++
+	}
+	m.mu.Unlock()
+	if ok {
 		return r.use, r.generated, r.ok
 	}
-	use, generated, ok := generator.RecognizeWithin(x, RecognizeLimit)
-	if m != nil {
-		m[x] = recognition{use, generated, ok}
+	use, generated, decided := generator.RecognizeWithin(x, RecognizeLimit)
+	m.mu.Lock()
+	m.kept[x] = recognition{use, generated, decided}
+	m.searched++
+	if !decided {
+		m.timedOut++
 	}
-	return use, generated, ok
+	m.mu.Unlock()
+	return use, generated, decided
 }
 
 func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool) (agreed, judged, unrecognized, unanswered int, err error) {
 	return qualityWith(p, calls, k, asks, skip, skipOracle, nil)
 }
 
-func qualityWith(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool, memo Recognitions) (agreed, judged, unrecognized, unanswered int, err error) {
+func qualityWith(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool, memo *Recognitions) (agreed, judged, unrecognized, unanswered int, err error) {
 	for _, c := range calls {
 		mode := requirement.ModeNone
 		if c.NArgs >= 2 {

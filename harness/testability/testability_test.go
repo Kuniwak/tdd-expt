@@ -302,7 +302,7 @@ func TestQualitySkippingEach_shouldCountTheCallsTheRecognizerAndTheOraclesLeaveO
 	}
 
 	// execute
-	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(stage.Full, calls, 1, asks, testability.Recognitions{})
+	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(stage.Full, calls, 1, asks, testability.NewRecognitions())
 
 	// assert
 	if err != nil || agreed != 1 || judged != 2 || unrecognized != 1 || unanswered != 1 {
@@ -321,7 +321,7 @@ func TestQualitySkippingEach_shouldSearchAnInputOnceAcrossStages(t *testing.T) {
 		{Input: "abc", NArgs: 1, Accepted: true},
 		{Input: strings.Repeat("?", 30000) + "T", NArgs: 1, Accepted: false},
 	}
-	memo := testability.Recognitions{}
+	memo := testability.NewRecognitions()
 	_, _, _, _, _ = testability.QualitySkippingEach(stage.Full, calls, 1, asks, memo)
 
 	// execute
@@ -335,6 +335,28 @@ func TestQualitySkippingEach_shouldSearchAnInputOnceAcrossStages(t *testing.T) {
 	}
 	if took >= 150*time.Millisecond {
 		t.Errorf("want the second stage not to search again, took %v", took)
+	}
+}
+
+func TestRecognitions_shouldCountSearchedTimedOutAndReusedInputs(t *testing.T) {
+	// setup
+	asks := oracle.Fixed(requirement.Verdicts{true, true, true, true})
+	limit := testability.RecognizeLimit
+	testability.RecognizeLimit = 200 * time.Millisecond
+	defer func() { testability.RecognizeLimit = limit }()
+	calls := []testability.Call{
+		{Input: "abc", NArgs: 1, Accepted: true},
+		{Input: strings.Repeat("?", 30000) + "T", NArgs: 1, Accepted: false},
+	}
+	memo := testability.NewRecognitions()
+
+	// execute
+	_, _, _, _, _ = testability.QualitySkippingEach(stage.Full, calls, 1, asks, memo)
+	_, _, _, _, _ = testability.QualitySkippingEach(stage.Full, calls, 2, asks, memo)
+
+	// assert
+	if searched, timedOut, reused := memo.Counts(); searched != 2 || timedOut != 1 || reused != 2 {
+		t.Errorf("want 2 searched, 1 timed out, 2 reused, got %d, %d, %d", searched, timedOut, reused)
 	}
 }
 
