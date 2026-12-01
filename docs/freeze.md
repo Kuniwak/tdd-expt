@@ -182,3 +182,9 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
 
 - ハーネスのコード（G161）：`testability.QualitySkippingEach` が、認識器の結果を入力ごとに覚える `testability.Recognitions` を受け取り、`cmd/subjecttests` が実行の間それを使い回すようにした（151f5a1）。`go test ./testability ./cmd/subjecttests` は通る。
+
+## 被験者のテストの入力の認識の進み具合（G161 の追記）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- ハーネスのコード（G161 の追記）：`cmd/subjecttests` が、認識器にかけた入力の数、上限内に読めなかった数、覚えた結果を使った数を、すべての記録をまとめて 10 分ごとに標準エラーに書くようにした（d488c58）。記録の名前と群は書かない。測る値は変わらない。`go test ./testability ./cmd/subjecttests` は通る。
