@@ -155,6 +155,7 @@ DR では議論の当時の記号のまま書いた。
 | [DR-139](139-follow-up-keeps-the-task-and-meta-analyses.md) | 追実験は題材を保ち、22〜33 組を足して、本実験とメタ分析でまとめる | 採用 |
 | [DR-140](140-claims-as-sign-propositions.md) | 確証的な主張を推定の対象の符号の命題として定め、設計の主張の条件を 1 つにする | 採用 |
 | [DR-141](141-subject-tests-leave-out-unanswered-inputs.md) | 被験者のテストの期待値の正しさで、オラクルが答えない入力だけを除く | 採用 |
+| [DR-142](142-overfit-review-ten-per-model.md) | 反例への過剰適合のコード化の見直しを、モデルごとに 10 件にする | 採用 |
 
 ## 取り下げと改訂の関係
 
