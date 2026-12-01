@@ -374,7 +374,7 @@ func Quality(calls []Call, k int, asks oracle.Asks) (agreed, judged int, err err
 // QualityIn counts as Quality does, with the requirement of stage k of the
 // plan; a call in a mode the plan does not have is not decided.
 func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged int, err error) {
-	agreed, judged, _, err = quality(p, calls, k, asks, false, false)
+	agreed, judged, _, _, err = quality(p, calls, k, asks, false, false)
 	return agreed, judged, err
 }
 
@@ -388,19 +388,20 @@ func QualityIn(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, jud
 var RecognizeLimit = 30 * time.Second
 
 func QualitySkipping(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged, skipped int, err error) {
+	agreed, judged, unrecognized, unanswered, err := quality(p, calls, k, asks, true, true)
+	return agreed, judged, unrecognized + unanswered, err
+}
+
+// QualitySkippingEach counts as QualitySkipping does, but returns apart how
+// many calls it left out because the recognizer did not decide the input
+// within RecognizeLimit and how many because the oracles failed on it (the
+// subject's own tests, DR-141 and DR-143). The oracles should restart after a
+// failure (oracle.Restarting).
+func QualitySkippingEach(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged, unrecognized, unanswered int, err error) {
 	return quality(p, calls, k, asks, true, true)
 }
 
-// QualitySkippingOracle counts as QualityIn does, but leaves out a call whose
-// input the oracles fail on (its requirement is not decided) and returns how
-// many it left out; unlike QualitySkipping, the recognizer has no time limit
-// (the subject's own tests, DR-141). The oracles should restart after a
-// failure (oracle.Restarting).
-func QualitySkippingOracle(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agreed, judged, skipped int, err error) {
-	return quality(p, calls, k, asks, false, true)
-}
-
-func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool) (agreed, judged, skipped int, err error) {
+func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool) (agreed, judged, unrecognized, unanswered int, err error) {
 	for _, c := range calls {
 		mode := requirement.ModeNone
 		if c.NArgs >= 2 {
@@ -418,7 +419,7 @@ func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOrac
 		if skip {
 			var ok bool
 			if use, generated, ok = generator.RecognizeWithin(c.Input, RecognizeLimit); !ok {
-				skipped++
+				unrecognized++
 				continue
 			}
 		} else {
@@ -426,11 +427,11 @@ func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOrac
 		}
 		v, err := asks.Judge(c.Input)
 		if err != nil && skipOracle {
-			skipped++
+			unanswered++
 			continue
 		}
 		if err != nil {
-			return 0, 0, 0, err
+			return 0, 0, 0, 0, err
 		}
 		req := requirement.Decide(requirement.Input{Plan: p, Stage: k, Mode: mode, Generated: generated, Use: use, Verdicts: v})
 		if req == requirement.None {
@@ -441,7 +442,7 @@ func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOrac
 			agreed++
 		}
 	}
-	return agreed, judged, skipped, nil
+	return agreed, judged, unrecognized, unanswered, nil
 }
 
 // Fragility runs the tests of tree (the tests written for stage k's code)

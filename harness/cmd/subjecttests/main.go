@@ -212,11 +212,12 @@ func (t tool) measure(m testability.Measurer, dir string, body []string, k int) 
 		}
 		row["calls_from"] = "per-test"
 	}
-	agreed, judged, skipped, err := testability.QualitySkippingOracle(t.plan, calls, k, t.asks)
+	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(t.plan, calls, k, t.asks)
 	if err != nil {
 		return nil, err
 	}
 	row["calls"], row["expect_agreed"], row["expect_judged"] = len(calls), agreed, judged
-	row["oracle_skipped"] = skipped // inputs the oracles did not answer (DR-141)
+	row["oracle_skipped"] = unanswered      // inputs the oracles did not answer (DR-141)
+	row["recognize_skipped"] = unrecognized // inputs the recognizer did not decide in time (DR-143)
 	return row, nil
 }

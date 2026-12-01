@@ -280,8 +280,9 @@ func TestQualitySkipping_shouldLeaveOutACallTheOraclesFailOn(t *testing.T) {
 	}
 }
 
-func TestQualitySkippingOracle_shouldLeaveOutOnlyACallTheOraclesFailOn(t *testing.T) {
-	// setup: one oracle fails on "bad" (the subject's own tests, DR-141)
+func TestQualitySkippingEach_shouldCountTheCallsTheRecognizerAndTheOraclesLeaveOutApart(t *testing.T) {
+	// setup: one input the recognizer does not decide in time and one the
+	// oracles fail on (the subject's own tests, DR-141 and DR-143)
 	asks := oracle.Fixed(requirement.Verdicts{true, true, true, true})
 	ok := asks[0]
 	asks[0] = func(in string) (bool, error) {
@@ -290,18 +291,22 @@ func TestQualitySkippingOracle_shouldLeaveOutOnlyACallTheOraclesFailOn(t *testin
 		}
 		return ok(in)
 	}
+	limit := testability.RecognizeLimit
+	testability.RecognizeLimit = 200 * time.Millisecond
+	defer func() { testability.RecognizeLimit = limit }()
 	calls := []testability.Call{
 		{Input: "abc", NArgs: 1, Accepted: true},
 		{Input: "bad", NArgs: 1, Accepted: false},
+		{Input: strings.Repeat("?", 30000) + "T", NArgs: 1, Accepted: false},
 		{Input: "def", NArgs: 1, Accepted: false},
 	}
 
 	// execute
-	agreed, judged, skipped, err := testability.QualitySkippingOracle(stage.Full, calls, 1, asks)
+	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(stage.Full, calls, 1, asks)
 
 	// assert
-	if err != nil || agreed != 1 || judged != 2 || skipped != 1 {
-		t.Errorf("want 1 of 2 and 1 skipped, got %d of %d, %d skipped (%v)", agreed, judged, skipped, err)
+	if err != nil || agreed != 1 || judged != 2 || unrecognized != 1 || unanswered != 1 {
+		t.Errorf("want 1 of 2, 1 unrecognized and 1 unanswered, got %d of %d, %d and %d (%v)", agreed, judged, unrecognized, unanswered, err)
 	}
 }
 
