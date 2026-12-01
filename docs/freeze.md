@@ -176,3 +176,9 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 - 登録：認識器が 30 秒以内に読めない入力を、期待値の正しさの分母と分子から除き、除いた数を `recognize_skipped` として報告する（DR-143）。
 - ハーネスのコード（DR-143）：`testability.QualitySkippingOracle` を、認識器に `RecognizeLimit` を付けて除いた数を分けて返す `testability.QualitySkippingEach` に置き換え、`cmd/subjecttests` で `recognize_skipped` を書くようにした（26078fa）。`go test ./testability ./cmd/subjecttests ./cmd/testability ./oracle` は通る。
 - この変更の前に測り終えた記録（Opus 5.5 の 11、Sonnet 5.5 の 5、Haiku 5.5 の 22）は測り直さない。その行には `recognize_skipped` がなく、0 と読む。
+
+## 被験者のテストの入力の認識の再利用（G161）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- ハーネスのコード（G161）：`testability.QualitySkippingEach` が、認識器の結果を入力ごとに覚える `testability.Recognitions` を受け取り、`cmd/subjecttests` が実行の間それを使い回すようにした（151f5a1）。`go test ./testability ./cmd/subjecttests` は通る。
