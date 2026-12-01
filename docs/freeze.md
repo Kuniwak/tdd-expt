@@ -168,3 +168,11 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
 
 - 登録：見直しをモデルごとに 10 件にし、`review.tsv` の並びの先頭からとる。先頭から飛ばさずに 10 件を超えて分類したモデルでは、分類した項目をすべて使う（DR-142）。コード化役の分類（`codes.tsv`）は、利用者の見直しが終わるまで開かない。
+
+## 被験者のテストの期待値の正しさで、認識器が読めない入力（DR-143）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- 登録：認識器が 30 秒以内に読めない入力を、期待値の正しさの分母と分子から除き、除いた数を `recognize_skipped` として報告する（DR-143）。
+- ハーネスのコード（DR-143）：`testability.QualitySkippingOracle` を、認識器に `RecognizeLimit` を付けて除いた数を分けて返す `testability.QualitySkippingEach` に置き換え、`cmd/subjecttests` で `recognize_skipped` を書くようにした（26078fa）。`go test ./testability ./cmd/subjecttests ./cmd/testability ./oracle` は通る。
+- この変更の前に測り終えた記録（Opus 5.5 の 11、Sonnet 5.5 の 5、Haiku 5.5 の 22）は測り直さない。その行には `recognize_skipped` がなく、0 と読む。
