@@ -360,6 +360,31 @@ func TestRecognitions_shouldCountSearchedTimedOutAndReusedInputs(t *testing.T) {
 	}
 }
 
+func TestQualitySkippingEach_shouldJudgeAnInputEveryOracleRejectsWithoutTheRecognizer(t *testing.T) {
+	// setup: every oracle rejects, so the requirement is reject whatever the
+	// recognizer would say (DR-144); the input is one it does not decide in
+	// time
+	asks := oracle.Fixed(requirement.Verdicts{false, false, false, false})
+	limit := testability.RecognizeLimit
+	testability.RecognizeLimit = 200 * time.Millisecond
+	defer func() { testability.RecognizeLimit = limit }()
+	calls := []testability.Call{
+		{Input: strings.Repeat("?", 30000) + "T", NArgs: 1, Accepted: false},
+	}
+	memo := testability.NewRecognitions()
+
+	// execute
+	agreed, judged, unrecognized, unanswered, err := testability.QualitySkippingEach(stage.Full, calls, 1, asks, memo)
+
+	// assert
+	if err != nil || agreed != 1 || judged != 1 || unrecognized != 0 || unanswered != 0 {
+		t.Errorf("want 1 of 1 and none left out, got %d of %d, %d and %d (%v)", agreed, judged, unrecognized, unanswered, err)
+	}
+	if searched, _, _ := memo.Counts(); searched != 0 {
+		t.Errorf("want the recognizer not to search, searched %d", searched)
+	}
+}
+
 func TestQualitySkipping_shouldLeaveOutACallTheRecognizerCannotDecideInTime(t *testing.T) {
 	// setup: the requirement of an input the recognizer does not finish in
 	// time is not decided either (DR-128, addendum)

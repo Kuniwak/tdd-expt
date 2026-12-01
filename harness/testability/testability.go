@@ -399,9 +399,11 @@ func QualitySkipping(p stage.Plan, calls []Call, k int, asks oracle.Asks) (agree
 // subject's own tests, DR-141 and DR-143). The oracles should restart after a
 // failure (oracle.Restarting). memo keeps what the recognizer decided for
 // each input, so that an input that recurs at a later stage is searched once
-// (G161).
+// (G161). It asks the oracles first and does not run the recognizer on an
+// input every oracle rejects, whose requirement is reject whatever the
+// recognizer would say (DR-144).
 func QualitySkippingEach(p stage.Plan, calls []Call, k int, asks oracle.Asks, memo *Recognitions) (agreed, judged, unrecognized, unanswered int, err error) {
-	return qualityWith(p, calls, k, asks, true, true, memo)
+	return qualityWith(p, calls, k, asks, true, true, memo, true)
 }
 
 // Recognitions keeps, per input, what generator.RecognizeWithin decided for
@@ -458,10 +460,10 @@ func (m *Recognitions) within(x string) ([]requirement.Element, bool, bool) {
 }
 
 func quality(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool) (agreed, judged, unrecognized, unanswered int, err error) {
-	return qualityWith(p, calls, k, asks, skip, skipOracle, nil)
+	return qualityWith(p, calls, k, asks, skip, skipOracle, nil, false)
 }
 
-func qualityWith(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool, memo *Recognitions) (agreed, judged, unrecognized, unanswered int, err error) {
+func qualityWith(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skipOracle bool, memo *Recognitions, oracleFirst bool) (agreed, judged, unrecognized, unanswered int, err error) {
 	for _, c := range calls {
 		mode := requirement.ModeNone
 		if c.NArgs >= 2 {
@@ -474,24 +476,41 @@ func qualityWith(p stage.Plan, calls []Call, k int, asks oracle.Asks, skip, skip
 			}
 			mode = m
 		}
+		var v requirement.Verdicts
+		asked := false
+		if oracleFirst {
+			if v, err = asks.Judge(c.Input); err != nil && skipOracle {
+				unanswered++
+				continue
+			}
+			if err != nil {
+				return 0, 0, 0, 0, err
+			}
+			asked = true
+		}
 		var use []requirement.Element
 		var generated bool
-		if skip {
+		switch {
+		case asked && v.RejectedByAll():
+			// The requirement is reject whatever the recognizer would say
+			// (DR-144).
+		case skip:
 			var ok bool
 			if use, generated, ok = memo.within(c.Input); !ok {
 				unrecognized++
 				continue
 			}
-		} else {
+		default:
 			use, generated = generator.Recognize(c.Input)
 		}
-		v, err := asks.Judge(c.Input)
-		if err != nil && skipOracle {
-			unanswered++
-			continue
-		}
-		if err != nil {
-			return 0, 0, 0, 0, err
+		if !asked {
+			if v, err = asks.Judge(c.Input); err != nil && skipOracle {
+				unanswered++
+				continue
+			}
+			if err != nil {
+				return 0, 0, 0, 0, err
+			}
 		}
 		req := requirement.Decide(requirement.Input{Plan: p, Stage: k, Mode: mode, Generated: generated, Use: use, Verdicts: v})
 		if req == requirement.None {
