@@ -153,3 +153,43 @@ func TestRecordDecision_shouldFailOnAMalformedRecord(t *testing.T) {
 		t.Error("want an error for a malformed record")
 	}
 }
+
+func TestReportMain_shouldShowTheRatesWithoutAPilotDecision(t *testing.T) {
+	// setup: three trials a group, one T trial unjudgeable
+	gate := compliance.ComputeGate([]compliance.TrialResult{
+		{Group: "T", DidTDDPlus: true, DidTDDMinus: true}, {Group: "T", DidTDDPlus: true}, {Group: "T", Unjudgeable: true},
+		{Group: "C"}, {Group: "C"}, {Group: "C"},
+	})
+	var out strings.Builder
+
+	// execute
+	reportMain(&out, gate, 3)
+
+	// assert
+	got := out.String()
+	for _, want := range []string{
+		"pairs 3\n", "judged T 2, C 3; unjudgeable T 1, C 0\n",
+		"rho+: phi_T 1.00, phi_C 0.00, Delta 1.00\n", "rho-: phi_T 0.50, phi_C 0.00, Delta 0.50\n",
+		"note: phi_T is at most 0.5",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("want %q in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "decision") || strings.Contains(got, "proceed") || strings.Contains(got, "extend") {
+		t.Errorf("want no pilot decision, got\n%s", got)
+	}
+}
+
+func TestReportMain_shouldNotNoteAMajorityOrAnUndefinedPhi(t *testing.T) {
+	for _, trials := range [][]compliance.TrialResult{
+		{{Group: "T", DidTDDPlus: true, DidTDDMinus: true}, {Group: "C"}},
+		{{Group: "T", Unjudgeable: true}, {Group: "C"}},
+	} {
+		var out strings.Builder
+		reportMain(&out, compliance.ComputeGate(trials), 1)
+		if strings.Contains(out.String(), "at most 0.5") {
+			t.Errorf("want no note, got\n%s", out.String())
+		}
+	}
+}

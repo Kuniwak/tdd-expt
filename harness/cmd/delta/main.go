@@ -4,7 +4,9 @@
 // and prints the decision. It reads only compliance, not costs. A final
 // decision is recorded once, with its date, in the runs directory's gate.json
 // (DR-110 addendum 1).
-// Usage: delta [-extended] <runs dir>
+// With -main it prints the rates of every accepted pair of a main experiment
+// (2.5, 4.4), without a decision and without writing gate.json.
+// Usage: delta [-extended | -main] <runs dir>
 package main
 
 import (
@@ -24,6 +26,7 @@ import (
 
 func main() {
 	extended := flag.Bool("extended", false, "pairs 6 to 10 have been added")
+	mainExp := flag.Bool("main", false, "every accepted pair of a main experiment, without the pilot's decision")
 	flag.Parse()
 	runs := flag.Arg(0)
 	f, err := os.Open(filepath.Join(runs, "done.txt"))
@@ -39,6 +42,9 @@ func main() {
 	if *extended {
 		n = 10
 	}
+	if *mainExp {
+		n = len(all)
+	}
 	accepted, err := dataset.FirstPairs(all, n)
 	if err != nil {
 		fail(err)
@@ -48,6 +54,10 @@ func main() {
 		fail(err)
 	}
 	gate := compliance.ComputeGate(trials)
+	if *mainExp {
+		reportMain(os.Stdout, gate, n)
+		return
+	}
 	report(os.Stdout, gate, *extended)
 	note, err := recordDecision(runs, gate.Decide(*extended), *extended, time.Now())
 	if err != nil {
@@ -91,10 +101,10 @@ func recordDecision(runs string, d compliance.Decision, extended bool, now time.
 	return fmt.Sprintf("recorded the decision of %s in %s", r.Date, compliance.GateFile), nil
 }
 
-// report prints the rates, the deltas, the unjudgeable share, its notes and
-// the decision. A group whose every trial is unjudgeable has an undefined
-// phi and so an undefined delta (DR-110, G77 1 (c)).
-func report(w io.Writer, gate compliance.Gate, extended bool) {
+// rates prints the judged trials, the rates and the deltas. A group whose
+// every trial is unjudgeable has an undefined phi and so an undefined delta
+// (DR-110, G77 1 (c)).
+func rates(w io.Writer, gate compliance.Gate) {
 	fmt.Fprintf(w, "judged T %d, C %d; unjudgeable T %d, C %d\n", gate.Judged["T"], gate.Judged["C"], gate.Unjudgeable["T"], gate.Unjudgeable["C"])
 	rate := func(grp string, x float64) string {
 		if gate.Judged[grp] == 0 {
@@ -111,6 +121,22 @@ func report(w io.Writer, gate compliance.Gate, extended bool) {
 	fmt.Fprintf(w, "rho+: phi_T %s, phi_C %s, Delta %s\n", rate("T", gate.PhiTPlus), rate("C", gate.PhiCPlus), delta(gate.DeltaPlus))
 	fmt.Fprintf(w, "rho-: phi_T %s, phi_C %s, Delta %s\n", rate("T", gate.PhiTMinus), rate("C", gate.PhiCMinus), delta(gate.DeltaMinus))
 	fmt.Fprintf(w, "unjudgeable share: %.0f%%\n", 100*gate.UnjudgeableShare())
+}
+
+// reportMain prints the rates of a main experiment and whether 4.4's proviso
+// applies: phi_T at most 0.5 under rho+ or rho- (G37).
+func reportMain(w io.Writer, gate compliance.Gate, pairs int) {
+	fmt.Fprintf(w, "pairs %d\n", pairs)
+	rates(w, gate)
+	if gate.Judged["T"] > 0 && (gate.PhiTPlus <= 0.5 || gate.PhiTMinus <= 0.5) {
+		fmt.Fprintln(w, "note: phi_T is at most 0.5 under rho+ or rho-: add the proviso of 4.4 to every sentence")
+	}
+}
+
+// report prints the rates, the deltas, the unjudgeable share, its notes and
+// the decision.
+func report(w io.Writer, gate compliance.Gate, extended bool) {
+	rates(w, gate)
 	if note := gate.LimitNote(); note != "" {
 		fmt.Fprintln(w, "note:", note)
 	}
