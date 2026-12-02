@@ -74,6 +74,9 @@ func TestFiles(dir string) ([]string, error) {
 			}
 			return nil
 		}
+		if isTwin(p) {
+			return nil
+		}
 		rel, err := filepath.Rel(dir, p)
 		if err != nil {
 			return err

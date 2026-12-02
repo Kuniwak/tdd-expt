@@ -164,6 +164,11 @@ func (t tool) record(rec string, only []int) error {
 	if err := m.Prepare(); err != nil {
 		return err
 	}
+	scratch, err := os.MkdirTemp("", "subjecttests-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
 	var rows []byte
 	for i, k := range stages {
 		if len(only) > 0 && !slices.Contains(only, k) {
@@ -173,7 +178,13 @@ func (t tool) record(rec string, only []int) error {
 		for _, f := range statics[i].Files {
 			body = append(body, f.Path)
 		}
-		row, err := t.measure(m, dirs[i], body, k)
+		// The scoring copy holds the scorer's .mjs twins, which vitest would
+		// load in place of the subject's .ts files (DR-145).
+		tree := filepath.Join(scratch, strconv.Itoa(k))
+		if err := metrics.CopyWithoutTwins(dirs[i], tree); err != nil {
+			return fmt.Errorf("stage %d: %w", k, err)
+		}
+		row, err := t.measure(m, tree, body, k)
 		if err != nil {
 			return fmt.Errorf("stage %d: %w", k, err)
 		}
