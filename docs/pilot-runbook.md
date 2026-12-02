@@ -413,6 +413,7 @@ go run ./cmd/testability -token-file <トークンのファイル> -stop-on 2026
 go run ./cmd/hostmon-report ../runs/main > ../runs/main/hostmon-report.tsv   # ホストのメモリの印（G45）。run_primary.R の hostmon=
 go run ./cmd/hostversions -count ../docs/freeze.md ../runs/main          # attempt の後にオラクルのホストの版が違った受け入れた組の数（G136）と、版ごとの受け入れた組の数（DR-121）。報告に書く
 go run ./cmd/compliance -harness . ../runs/main                          # 遵守と遵守の内訳（compliance.json、compliance-secondary.json）
+go run ./cmd/delta -main ../runs/main > ../runs/main/delta.txt            # φ と Δ（計画 2.5、4.4）。群ごとの値なので、開封の後に動かす
 go run ./cmd/observe ../runs/main                                        # 文脈の長さ、自動要約（注記があれば利用者に伝える。G86）、利用上限の後の再開の数（G127 への追記）、API の再試行の時間の分布（G115 への追記）ほか
 go run ./cmd/metrics -harness . $recs                                    # 設計の指標（design.tsv）
 go run ./cmd/stageend -harness . -samples ../runs/samples-main-stageend ../runs/main   # stage-end.tsv、counterexamples.tsv、residual.tsv

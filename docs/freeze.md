@@ -208,3 +208,9 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
 
 - 登録：`cmd/pertest` は本実験の記録では動かさない（DR-146）。
+
+## 本実験の TDD 実施率（計画 2.5、4.4）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- ハーネスのコード：`cmd/delta -main` が、本実験の受け入れた組すべての $\phi_T$、$\phi_C$、$\Delta$ を出し、4.4 節の但し書きが要るかを書く（a2f2f4c）。計算は予備実験と同じ `compliance.ComputeGate` で、判定の行と `gate.json` は書かない。`go test ./cmd/delta` は通る。
