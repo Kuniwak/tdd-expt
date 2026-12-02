@@ -195,3 +195,16 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 
 - 登録：どのオラクルも拒否する入力には認識器を使わず、要求を拒否とする（DR-144）。
 - ハーネスのコード（DR-144）：`testability.QualitySkippingEach` が、オラクルに先に聞き、どのオラクルも拒否する入力では認識器を使わないようにした（eafce69）。F5 の `QualityIn` と `QualitySkipping` は変えていない。`go test ./testability ./cmd/subjecttests ./cmd/testability` は通る。
+
+## 採点のサーバが作った .mjs を除く測り直し（DR-145）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- 登録：3 モデルのすべての記録で、`cmd/metrics` と `cmd/subjecttests` を測り直す（DR-145）。前の値は `design-before-dr145.tsv` と `subject-tests-before-dr145.jsonl` に残す。
+- ハーネスのコード（DR-145）：`metrics.CopyWithoutTwins` を足し、`metrics.TestFiles` と `cmd/subjecttests` が `.mjs` の写しを除くようにした（cffc251）。`go test ./metrics ./cmd/subjecttests ./cmd/style ./cmd/metrics` は通る。
+
+## 1 件あたりのカバレッジ（DR-146）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- 登録：`cmd/pertest` は本実験の記録では動かさない（DR-146）。
