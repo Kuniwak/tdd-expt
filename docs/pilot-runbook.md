@@ -425,8 +425,8 @@ go run ./cmd/dataset ../runs/main > ../runs/main/cost.tsv                 # 解�
 go run ./cmd/missing ../runs/main                                        # 欠測の数
 go run ./cmd/dataset -resends ../runs/main                               # 完了せずに送り直したターンと、送り直しの途中の打ち切り（群ごと。DR-114、G76）
 go run ./cmd/caps -caps ../runs/caps.json -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps.tsv   # 打ち切りの感度分析の上限（run_secondary.R の caps=）
-for h in 0 2 5 15; do                                                    # 人の時間を含めた時間の上限 B^h_k（計画 2.6。run_secondary.R の human=）
-  go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration -human-minutes $h -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps-h$h.tsv
+for h in 0 2 5 15; do                                                    # 人の時間を含めた時間の上限 B^h_k（計画 2.6。run_secondary.R の human=。-scale は実験で使った倍率で、Haiku 5.5 では 128。G169）
+  go run ./cmd/caps -pilot ../runs/pilot -calibration ../runs/calibration -human-minutes $h -scale 32 -table -stage-plan ../runs/main/stage-plan.txt > ../runs/main/caps-h$h.tsv
 done
 ```
 

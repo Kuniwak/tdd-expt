@@ -236,3 +236,11 @@ c285433449670f0f318826b8d33cf045262b69a879d82ffe747e1c780c56addf  ../runs/main/s
 
 - 登録：3 モデルのすべての記録で `cmd/metrics` を測り直す（G165）。前の値は `design-before-g165.tsv` に残す。
 - ハーネスのコード：`metrics/static.mjs` がトークンを構文木の葉から取る（このコミット）。`go test ./metrics` は通る。
+
+## 仮定とコードの照合で見つけた食い違いの直し（G166〜G171）
+
+どのモデルの結果も開いていない時点で、次をコミットし、origin に push した。
+
+- 解析のコード（G166、G167、G168、G170）：`secondary.R`、`prior.R`、`compliance.R`、`explore.R` とそれを動かすスクリプト。
+- ハーネスのコード（G169）：`cmd/caps` の `-scale`。`caps-h<h>.tsv` を作り直した。
+- 登録：G171 を限界として報告する。
