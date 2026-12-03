@@ -201,15 +201,26 @@ function analyzeFile(rel) {
   // Lines with code and the token stream for clone detection.
   const codeLines = new Set();
   const tokens = [];
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, sf.languageVariant, text);
-  for (let k = scanner.scan(); k !== ts.SyntaxKind.EndOfFileToken; k = scanner.scan()) {
-    const start = scanner.getTokenStart(), end = scanner.getTokenEnd();
-    if (k === ts.SyntaxKind.SingleLineCommentTrivia || k === ts.SyntaxKind.MultiLineCommentTrivia) {
-      if (/@ts-(ignore|expect-error|nocheck)\b/.test(text.slice(start, end))) out.escapes.tsComments++;
-      continue;
+  // Tokens come from the parsed tree: a bare scanner splits regular
+  // expressions and template strings wrongly.
+  const leaves = [];
+  const collect = (n) => {
+    if (n.kind >= ts.SyntaxKind.FirstJSDocNode && n.kind <= ts.SyntaxKind.LastJSDocNode) return;
+    const cs = n.getChildren(sf);
+    if (cs.length === 0) { if (n.getEnd() > n.getStart(sf)) leaves.push([n.getStart(sf), n.getEnd()]); return; }
+    cs.forEach(collect);
+  };
+  collect(sf);
+  leaves.sort((x, y) => x[0] - y[0]);
+  let prev = 0;
+  for (const [start, end] of [...leaves, [text.length, text.length]]) {
+    const s = ts.createScanner(ts.ScriptTarget.Latest, false, sf.languageVariant, text.slice(prev, start));
+    for (let k = s.scan(); k !== ts.SyntaxKind.EndOfFileToken; k = s.scan()) {
+      if ((k === ts.SyntaxKind.SingleLineCommentTrivia || k === ts.SyntaxKind.MultiLineCommentTrivia) && /@ts-(ignore|expect-error|nocheck)\b/.test(s.getTokenText())) out.escapes.tsComments++;
     }
-    if (k === ts.SyntaxKind.WhitespaceTrivia || k === ts.SyntaxKind.NewLineTrivia || k === ts.SyntaxKind.ShebangTrivia) continue;
-    for (let l = lineOf(start); l <= lineOf(Math.max(start, end - 1)); l++) codeLines.add(l);
+    prev = Math.max(prev, end);
+    if (start === end) continue;
+    for (let l = lineOf(start); l <= lineOf(end - 1); l++) codeLines.add(l);
     tokens.push(text.slice(start, end));
   }
   out.sloc = codeLines.size;

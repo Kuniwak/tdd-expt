@@ -143,3 +143,23 @@ func TestRunStatic_shouldCountDecisionsLikeESLintComplexity(t *testing.T) {
 		}
 	}
 }
+
+// The lines after a template string or a regular expression with a quote
+// must not be taken as part of a string (G165).
+func TestRunStatic_shouldCountLinesAfterTemplatesAndRegexes(t *testing.T) {
+	if testing.Short() || os.Getenv("HARNESS_UNIT_ONLY") != "" {
+		t.Skip("starts a container")
+	}
+	script, _ := filepath.Abs("static.mjs")
+
+	// execute
+	got, err := metrics.RunStatic("tdd-expt-agent:latest", script, []string{"testdata/tokens"})
+
+	// assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := metrics.StaticValues(got[0]); v.SLOC != 5 {
+		t.Errorf("want 5 code lines, got %v", v.SLOC)
+	}
+}
