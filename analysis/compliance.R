@@ -16,6 +16,8 @@ source(file.path(Sys.getenv("ANALYSIS_DIR", "."), "design.R"))
 trial_kinds <- c(
   # metric 4: shares of the events with an implementation point (sum 1)
   TestFirstShare = "diff", DeemedShare = "diff", TestLastShare = "diff", NoTestShare = "diff",
+  # and the number of events without one
+  NoImplementation = "count",
   # metric 5: after minus before the first automatic compaction
   RhoPlusChange = "diff", RhoMinusChange = "diff",
   # metric 6: edits per episode (granularity, uniformity) and the runs
@@ -59,6 +61,7 @@ trial_values <- function(j, r = NULL) {
   data.frame(
     TestFirstShare = share(k$test_first, n), DeemedShare = share(k$deemed, n),
     TestLastShare = share(k$test_last, n), NoTestShare = share(k$no_test, n),
+    NoImplementation = num(k$no_implementation),
     RhoPlusChange = change("rho_plus"), RhoMinusChange = change("rho_minus"),
     GranularityMedian = num(g$median_edits), GranularitySD = num(g$sd_edits), Episodes = num(g$episodes),
     TestRuns = num(g$test_runs), CheckRuns = num(g$check_runs), UnverifiedEdits = num(g$unverified_edits),

@@ -72,6 +72,10 @@ stage_frame <- function(tsv) {
   base
 }
 
+# The stages a trial completed: the per-stage tables compare no truncated
+# stage (3.7, G72, G166).
+completed_stages <- function(sf) sf[sf$cens == 0, , drop = FALSE]
+
 # One row per trial: the stage 1, start-up (stages 1..3) and final costs
 # (every stage observed; a truncated trial's sum is a lower bound), the stage
 # reached, completion (reached stage n, truncated there or not: plan 2.6,
@@ -531,7 +535,7 @@ flip_pairs <- function(tsv, flip) {
 # value of its log (2.3's relabelling within pairs; the log ratio itself is
 # the statistic, not studentized; G72). A statistic that cannot be computed
 # counts against the hypothesis.
-variation_table <- function(tsv, metric, n = last_stage, B_perm = 2000, with_model = TRUE, seed = 1, plan = stage_plan(n, strict = FALSE)) {
+variation_table <- function(tsv, metric, n = last_stage, B_perm = 2000, with_model = TRUE, seed = 1, plan = stage_plan(n, strict = FALSE), B_boot = 1000) {
   set.seed(seed)
   obs <- variation_stats(tsv, metric, n, with_model, plan)
   pairs <- unique(tsv$pair)
@@ -548,7 +552,16 @@ variation_table <- function(tsv, metric, n = last_stage, B_perm = 2000, with_mod
     for (i in seq_len(B_perm)) b <- b + count(variation_stats(flip_pairs(tsv, pairs[runif(length(pairs)) < 0.5]), metric, n, with_model, plan))
     p <- (b + 1) / (B_perm + 1)
   }
-  data.frame(metric = metric, measure = names(obs), ratio = exp(unname(obs)), p = p, exact = exact,
+  # The pair bootstrap interval P11 is read by (DR-134, G168), with its own
+  # seed so that the permutations stay as they were.
+  set.seed(seed + 1)
+  bs <- vapply(seq_len(B_boot), function(b) tryCatch(unname(variation_stats(resample_pairs(tsv), metric, n, with_model, plan)),
+                                                     error = function(e) rep(NA_real_, length(obs))), numeric(length(obs)))
+  bs <- matrix(bs, nrow = length(obs))
+  bs[!is.finite(bs)] <- NA
+  ci <- apply(bs, 1, function(x) if (all(is.na(x))) c(NA_real_, NA_real_) else quantile(x, c(0.025, 0.975), na.rm = TRUE, names = FALSE))
+  data.frame(metric = metric, measure = names(obs), ratio = exp(unname(obs)), lo = exp(ci[1, ]), hi = exp(ci[2, ]),
+             n_boot = rowSums(!is.na(bs)), p = p, exact = exact,
              centre_stage = centre_stage(n, plan$center), stringsAsFactors = FALSE)
 }
 

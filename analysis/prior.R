@@ -192,7 +192,13 @@ read_codes <- function(dir) {
 # Items per group, time point (a milestone "M<k>", otherwise the trial's
 # last completed stage, "last") and category.
 code_table <- function(codes, pooled = FALSE) {
-  codes$point <- ifelse(codes$stage %in% milestones, paste0("M", codes$stage), "last")
+  # "last" is every trial's last coded stage, milestone or not (G167).
+  trial <- paste(codes$pair, codes$group)
+  last <- codes[codes$stage == ave(codes$stage, trial, FUN = max), ]
+  last$point <- rep("last", nrow(last))
+  at <- codes[codes$stage %in% milestones, ]
+  at$point <- if (nrow(at) > 0) paste0("M", at$stage) else character(0)
+  codes <- rbind(last, at)
   if (pooled) codes$group <- "all"
   out <- aggregate(list(n = rep(1L, nrow(codes))), by = list(group = codes$group, point = codes$point, category = codes$category), FUN = sum)
   out[order(out$point != "last", out$point, out$group, out$category), ]

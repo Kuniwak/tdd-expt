@@ -128,8 +128,19 @@ trial_cost <- function(cost, metric, n = 43) {
 
 # P10 of DR-133: in the T group only, the test-first share against the mean
 # q (Fucci et al. 2014: the more conformance, the better the quality).
+p10_points <- function(trials, cost) merge(trials[trials$group == 1, c("pair", "trial", "TestFirstShare")], trial_q(cost), by = "trial")
+
+plot_p10 <- function(trials, cost, file) {
+  t <- p10_points(trials, cost)
+  pdf(file, width = 5, height = 4.5)
+  on.exit(dev.off())
+  ok <- is.finite(t$TestFirstShare) & is.finite(t$q)
+  if (any(ok)) plot(t$TestFirstShare[ok], t$q[ok], pch = 16, xlab = "test-first share (T trials)", ylab = "mean disagreement rate q", main = "P10")
+  invisible(file)
+}
+
 p10 <- function(trials, cost, B = 1000, seed = 1) {
-  t <- merge(trials[trials$group == 1, c("pair", "trial", "TestFirstShare")], trial_q(cost), by = "trial")
+  t <- p10_points(trials, cost)
   data.frame(x = "TestFirstShare", y = "q", t(spearman_ci(t$TestFirstShare, t$q, t$pair, B, seed)))
 }
 

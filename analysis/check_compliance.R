@@ -50,6 +50,8 @@ check(near(t1$TestFirstShare, 5 / 6) && near(t1$DeemedShare, 1 / 6) && t1$TestLa
 check(near(c1$TestLastShare + c1$NoTestShare + c1$TestFirstShare + c1$DeemedShare, 1), "the four shares sum to 1")
 check(near(t1$RhoPlusChange, 1 - 1) && near(t1$RhoMinusChange, 2 / 2 - 3 / 4), "metric 5: after minus before the compaction")
 check(is.na(c1$RhoPlusChange), "no compaction: no change")
+check(all(c("NoImplementation") %in% names(t1)) && !is.na(t1$NoImplementation) && trial_kinds[["NoImplementation"]] == "count",
+      "metric 4: the events without an implementation point are counted")
 check(t1$GranularityMedian == 2 && t1$GranularitySD == 1 && t1$Episodes == 10 && c1$CheckRuns == 3 && c1$UnverifiedEdits == 5, "metric 6 values")
 t2 <- tr[tr$trial == "2-T", ]; c2 <- tr[tr$trial == "2-C", ]
 check(is.na(t2$GranularitySD) && is.na(c2$GranularityMedian), "metric 6 NA stays NA")

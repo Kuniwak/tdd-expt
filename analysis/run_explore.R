@@ -28,4 +28,5 @@ if (!is.null(caps_file)) w(difficulty(retruncate(cost, read.delim(caps_file)), t
 w(rbind(p9(cost, "tok", B = B), p9(cost, "time", B = B)), "p9.tsv")
 trials <- read_compliance(args[1])$trials
 w(p10(trials, cost, B = B), "p10.tsv")
+plot_p10(trials, cost, file.path(out, "p10.pdf"))
 w(p14(trials, cost, B = B), "p14.tsv")

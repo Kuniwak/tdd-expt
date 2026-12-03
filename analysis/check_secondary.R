@@ -157,6 +157,9 @@ v <- variation_table(sim, "tok", n = 12, B_perm = 39, with_model = FALSE)
 check(identical(v$measure, c("sd_centre", "top10")) && !v$exact[1] && all(v$p > 0 & v$p <= 1) && v$centre_stage[1] == centre_stage(12),
       "variation without the model: two ratios with permutation p values")
 check(v$ratio[v$measure == "sd_centre"] > 1, "the wider T trials have the larger SD at the centre stage")
+vb <- variation_table(sim, "tok", n = 12, B_perm = 39, B_boot = 60, with_model = FALSE)
+check(all(vb$lo <= vb$ratio + 1e-9 & vb$ratio - 1e-9 <= vb$hi) && all(vb$n_boot > 0) && identical(vb$p, v$p),
+      "variation: a pair bootstrap interval of each ratio, and the same p values (G168)")
 check(centre_stage(43) == 20, "the stage nearest l_k = 0 is 20 for n = 43")
 check(centre_stage(34) == centre_stage(34, stage_plan(34)$center) && centre_stage(34, 2.5) == 12, "the centre stage follows the centre of l_k (G75)")
 vs <- variation_stats(sim, "tok", n = 12, with_model = TRUE)
@@ -257,6 +260,11 @@ ag <- form_agreement(pa, fa)
 check(identical(ag$param, c("gamma", "delta", "gamma")) && identical(ag$primary, c("-", "0", "-")) && identical(ag$sensitivity, c("-", "+", "0")) &&
         identical(ag$agrees, c(TRUE, FALSE, FALSE)), "agreement: the primary decision against the sign of the interval; the late gamma against the primary gamma")
 
+# ---- completed stages only (G72, G166) ----
+cs <- completed_stages(stage_frame(tsv))
+check(!any(cs$trial == "1-T" & cs$stage == 3) && any(cs$trial == "1-T" & cs$stage == 2), "a truncated stage is left out of the per-stage tables")
+cd <- stage_diffs(cs, stage_kinds)
+check(max(cd$stage[cd$pair == "1"]) == 2, "the last stage of a pair is the last one both trials completed")
 # ---- figures ----
 pf <- tempfile(fileext = ".pdf")
 sd2 <- stage_diffs(stage_frame(sim), stage_kinds)

@@ -61,7 +61,7 @@ write_tsv(trial_groups(tf), "secondary-groups.tsv")
 write_tsv(reached_table(tf), "secondary-reached.tsv")
 plot_trials(tp, ts, file.path(out, "secondary-trials.pdf"))
 
-sd <- stage_diffs(stage_frame(tsv), stage_kinds)
+sd <- stage_diffs(completed_stages(stage_frame(tsv)), stage_kinds)
 pd <- point_diffs(sd, plan$milestones)
 ss <- design_summary(pd, B = B_boot, seed = seed, kinds = stage_kinds)
 write_tsv(sd, "secondary-stage-pairs.tsv")
@@ -85,7 +85,7 @@ if (opt$models == "1") {
   }
 } else if (!is.null(opt$primary)) stop("primary= needs models=1 (condition 2 of 4.2 uses the model without cache reads)")
 if (opt$variation == "1") {
-  write_tsv(do.call(rbind, lapply(c("tok", "time"), function(m) variation_table(tsv, m, n, B_perm = B_perm, seed = seed, plan = plan))), "secondary-variation.tsv")
+  write_tsv(do.call(rbind, lapply(c("tok", "time"), function(m) variation_table(tsv, m, n, B_perm = B_perm, B_boot = B_boot, seed = seed, plan = plan))), "secondary-variation.tsv")
 }
 if (opt$form == "1") {
   fs <- form_sensitivity(tsv, plan, B_boot = B_boot, seed = seed)

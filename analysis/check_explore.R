@@ -55,6 +55,10 @@ qc <- data.frame(pair = rep(as.character(1:6), each = 2), trial = trials$trial, 
                  cost = exp(1:12), cens = 0, q = c(0.01, 0.5, 0.02, 0.5, 0.03, 0.5, 0.04, 0.5, 0.05, 0.5, 0.06, 0.5))
 r10 <- p10(trials, qc, B = 50)
 check(r10$n == 6 && near(r10$rho, -1), "P10: in the T group only, more test-first with less disagreement gives rho -1")
+pp <- p10_points(trials, qc)
+check(nrow(pp) == 6 && near(pp$q[pp$pair == "1"], 0.01), "P10: the points of the scatter plot are the T trials")
+f10 <- tempfile(fileext = ".pdf"); plot_p10(trials, qc, f10)
+check(file.exists(f10) && file.size(f10) > 1000, "P10: the scatter plot is drawn")
 r14 <- p14(trials, rbind(qc, transform(qc, metric = "time")), B = 50)
 g <- r14[r14$x == "GranularityMedian" & r14$y == "tok", ]
 check(g$n == 12 && near(g$rho, 1), "P14: the granularity against the mean log cost over both groups")
