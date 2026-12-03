@@ -98,3 +98,13 @@ func TestPerStage_shouldNameAFailedRecordWithoutItsGroup(t *testing.T) {
 		t.Errorf("want an error naming pair 2 attempt1 only, got %v", err)
 	}
 }
+
+// The caps of the person's time use the scale the experiment ran with (G169).
+func TestWithScale_shouldReplaceTheCalibratedScale(t *testing.T) {
+	if got := withScale(cost.Caps{Scale: 8}, 32).Scale; got != 32 {
+		t.Errorf("want 32, got %v", got)
+	}
+	if got := withScale(cost.Caps{Scale: 8}, 0).Scale; got != 8 {
+		t.Errorf("want 8, got %v", got)
+	}
+}

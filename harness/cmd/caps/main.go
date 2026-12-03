@@ -41,6 +41,7 @@ func main() {
 	pilot := flag.String("pilot", "", "pilot runs directory")
 	calibration := flag.String("calibration", "", "calibration runs directory")
 	human := flag.Float64("human-minutes", 0, "h: minutes of the person's time per send-back added to the time (formal-plan.md 2.6)")
+	scale := flag.Float64("scale", 0, "the scale of the caps instead of the calibrated one: the scale the experiment ran with (DR-122, DR-132, G169)")
 	table := flag.Bool("table", false, "print the caps of stages 1..n as TSV instead of JSON")
 	capsFile := flag.String("caps", "", "with -table: caps.json to print instead of computing the caps")
 	n := flag.Int("n", stage.Count, "with -table: the last stage")
@@ -80,6 +81,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "scale %g: %.0f%% of %d calibration trials truncated\n", s, 100*cost.TruncationRate(c, ct), len(ct))
 		}
 	}
+	caps = withScale(caps, *scale)
 	if *table && *planFile != "" {
 		if *n != stage.Count {
 			fail(fmt.Errorf("give -n or -stage-plan, not both"))
@@ -97,6 +99,14 @@ func main() {
 	}
 	b, _ := json.MarshalIndent(caps, "", "  ")
 	fmt.Println(string(b))
+}
+
+// withScale returns the caps at scale s, or as they are when s is 0.
+func withScale(c cost.Caps, s float64) cost.Caps {
+	if s > 0 {
+		c.Scale = s
+	}
+	return c
 }
 
 // withHumanTime adds h per send-back to the time of the stages selected
