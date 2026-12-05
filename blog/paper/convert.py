@@ -18,7 +18,6 @@ CAPTIONS = [
     "主要仮説の検定結果（モデルごと）",
     "段階 43 までの累積コストの比（T/C，探索的指標）",
     "性能順位に対する効果量の傾き",
-    "最終段階のコード構造の指標（組ごとの T/C 比の中央値と 95\\% 区間）",
     "最終段階の本体コードの過剰適合の分類（試行数）",
 ]
 HEADER = "自然言語によるエージェント開発においてテスト駆動開発の指示が及ぼす効果"
@@ -56,6 +55,29 @@ def take_tables(body):
             out.append(body[k])
             k += 1
     return out, tables
+
+
+# Figures that fit in one column; the others span both columns.
+NARROW = {"fig-structure"}
+
+
+def take_figures(body):
+    """Replace each image line `![図 N：caption](figures/x.png)` with a placeholder."""
+    out, figs = [], []
+    for line in body:
+        m = re.fullmatch(r"!\[(?:図 \d+：)?(.*)\]\(figures/([\w-]+)\.png\)", line.strip())
+        if m:
+            figs.append((m.group(1), m.group(2)))
+            out.append(f"FIGUREPLACEHOLDER{len(figs)}")
+        else:
+            out.append(line)
+    return out, figs
+
+
+def figure_latex(caption, name):
+    env, width = ("figure", "\\columnwidth") if name in NARROW else ("figure*", "\\textwidth")
+    return (f"\\begin{{{env}}}[tb]\n\\centering\n\\includegraphics[width={width}]{{figures/{name}.pdf}}\n"
+            f"\\caption{{{caption}}}\n\\label{{fig:{name}}}\n\\end{{{env}}}")
 
 
 def headings(body):
@@ -123,12 +145,16 @@ def main(src, dst):
     md = open(src, encoding="utf-8").read()
     title, abstract, body = split_report(md)
     body, tables = take_tables(body)
+    body, figs = take_figures(body)
     body = headings(body)
     body = [re.sub(r"(?<!<)(https?://[^\s）)]+)", r"<\1>", l) for l in body]
     body_tex = pandoc("\n".join(body), "--shift-heading-level-by=-1")
     cells = cells_to_latex(tables)
     for n, rows in enumerate(cells, 1):
         body_tex = body_tex.replace(f"TABLEPLACEHOLDER{n}", table_latex(n, rows))
+    for n, (caption, name) in enumerate(figs, 1):
+        cap = pandoc(caption).strip()
+        body_tex = body_tex.replace(f"FIGUREPLACEHOLDER{n}", figure_latex(cap, name))
     abstract_tex = pandoc(abstract).strip()
     title_tex = pandoc(title).strip()
     tex = PREAMBLE.replace("@HEADER@", HEADER) + f"""
@@ -147,7 +173,7 @@ def main(src, dst):
 
 PREAMBLE = r"""\documentclass[submit]{ipsj}
 \usepackage{amsmath,amssymb}
-\usepackage{graphicx}
+\usepackage[dvipdfmx]{graphicx}
 \usepackage{url}
 \providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
 % The class prints the society's name in the running heads and feet.

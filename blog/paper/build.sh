@@ -11,6 +11,7 @@ ipsj=${IPSJ_DIR:-$HOME/Downloads/ipsj_v4-1/UTF8}
 out="$here/build"
 mkdir -p "$out"
 cp "$here/ipsjfonts.map" "$out/"
+mkdir -p "$out/figures" && cp "$here"/../figures/*.pdf "$out/figures/"
 python3 "$here/convert.py" "$here/../REPORT.md" "$out/REPORT.tex"
 docker run --rm -v "$out:/w" -v "$ipsj:/ipsj:ro" -w /w -e TEXINPUTS=.:/ipsj//: \
   paperist/texlive-ja:debian sh -c '
