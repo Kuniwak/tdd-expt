@@ -1,0 +1,293 @@
+<title>TDD指示実験の結果</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#f7f6f2;--panel:#ffffff;--fg:#1d1f22;--muted:#5d6168;--line:#dcd9d0;--accent:#2f5d8a;--tok:#2f6db3;--time:#c0572b;--band:#e6efe3;--yes:#1f7a4d;--yesbg:#dff1e6;--no:#6b6f76;--nobg:#ecebe6;--rev:#a23b3b;--revbg:#f6e1df;--unk:#6b6f76;--unkbg:#ecebe6;--fit:#1f7a4d;--fitbg:#dff1e6;--warnbg:#fff4d6;--warn:#7a5a00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171a;--panel:#1d2024;--fg:#e8e6e1;--muted:#a3a7ad;--line:#33373d;--accent:#8db7e3;--tok:#6fa8e8;--time:#ee8a5e;--band:#20321f;--yes:#7fd3a3;--yesbg:#1c3427;--no:#b3b6bb;--nobg:#2a2d31;--rev:#f09a9a;--revbg:#3a2222;--unk:#b3b6bb;--unkbg:#2a2d31;--fit:#7fd3a3;--fitbg:#1c3427;--warnbg:#3a3220;--warn:#f0cf7a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15171a;--panel:#1d2024;--fg:#e8e6e1;--muted:#a3a7ad;--line:#33373d;--accent:#8db7e3;--tok:#6fa8e8;--time:#ee8a5e;--band:#20321f;--yes:#7fd3a3;--yesbg:#1c3427;--no:#b3b6bb;--nobg:#2a2d31;--rev:#f09a9a;--revbg:#3a2222;--unk:#b3b6bb;--unkbg:#2a2d31;--fit:#7fd3a3;--fitbg:#1c3427;--warnbg:#3a3220;--warn:#f0cf7a;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif;font-size:15px;line-height:1.85}
+.wrap{max-width:860px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 72px}
+h1{font-size:1.7rem;margin:0 0 .2em;text-wrap:balance}
+h2{font-size:1.3rem;margin:2.4em 0 .6em;padding-top:.6em;border-top:2px solid var(--line);text-wrap:balance}
+h3{font-size:1.05rem;margin:1.6em 0 .4em}
+p{margin:.5em 0;max-width:42em}
+.lead{color:var(--muted)}
+.num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+dl.gl{display:grid;grid-template-columns:minmax(8em,13em) 1fr;gap:.5em 1.2em;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+dl.gl dt{font-weight:700}
+dl.gl dd{margin:0;min-width:0}
+@media (max-width:560px){dl.gl{grid-template-columns:1fr}dl.gl dd{margin-bottom:.6em}}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:1em 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+.card h3{margin:0 0 .3em}
+.card .big{font-size:1.05rem;font-weight:700;margin:.2em 0 .5em}
+.card ul{margin:.3em 0;padding-left:1.2em}
+.tbl{overflow-x:auto;margin:.8em 0}
+table{border-collapse:collapse;width:100%;font-size:.9rem;background:var(--panel)}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-weight:700;background:var(--bg)}
+td.num{text-align:right;white-space:nowrap}
+.chip{display:inline-block;border-radius:999px;padding:0 .6em;font-size:.82rem;white-space:nowrap}
+.yes{background:var(--yesbg);color:var(--yes)}
+.no{background:var(--nobg);color:var(--no)}
+.fit{background:var(--fitbg);color:var(--fit)}
+.rev{background:var(--revbg);color:var(--rev)}
+.unk{background:var(--unkbg);color:var(--unk)}
+.note{background:var(--warnbg);color:var(--fg);border-left:4px solid var(--warn);padding:10px 14px;border-radius:6px;margin:1em 0}
+.howto{background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:12px 16px;margin:1em 0}
+.howto ul{margin:.3em 0;padding-left:1.2em}
+.chart{width:100%;height:auto;max-width:100%;display:block;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.chart .band{fill:var(--band)}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .one{stroke:var(--muted);stroke-width:1.4;stroke-dasharray:4 3}
+.chart .sep{stroke:var(--line);stroke-width:1}
+.chart text{fill:var(--fg);font-family:"Noto Sans JP",system-ui,sans-serif}
+.chart .tick{font-size:11px;fill:var(--muted)}
+.chart .lab{font-size:12px}
+.chart .model{font-size:13px;font-weight:700}
+.chart .axis{font-size:12px;fill:var(--muted)}
+.chart .ci{stroke-width:3;stroke-linecap:round}
+.chart .ci.tok{stroke:var(--tok)}.chart .ci.time{stroke:var(--time)}
+.chart .pt.tok{stroke:var(--tok)}.chart .pt.time{stroke:var(--time)}
+.chart .pt{stroke-width:2.5}
+.chart .pt.rej.tok{fill:var(--tok)}.chart .pt.rej.time{fill:var(--time)}
+.chart .pt.norej{fill:var(--panel)}
+.legend{font-size:.85rem;color:var(--muted);margin:.4em 0 1em}
+.sw{display:inline-block;width:.9em;height:.9em;border-radius:50%;vertical-align:-.1em;margin-right:.2em}
+footer{margin-top:3em;color:var(--muted);font-size:.85rem}
+</style>
+
+<div class="wrap">
+<h1>TDD指示実験の結果</h1>
+<p class="lead">AI（Claude）に「テストを先に書いて開発して（TDD）」と指示すると、指示しない場合より、後の開発が安く済むのか。
+同じ課題を 43 段階かけて作らせ、3 つのモデルで比べた結果です。
+結果は 2026-12-04 に、利用者の許可を得て開きました。</p>
+
+<h2>先に読む用語集</h2>
+<p>このページの本文は、下の言葉だけを使って書いています。</p>
+<dl class="gl">
+<dt>T群、C群</dt><dd>T群は「TDD で進めて」と指示した試行、C群は何も指示しない試行です。</dd>
+<dt>組</dt><dd>条件をそろえた T群とC群の 1 対です。モデルごとに 11 組あります。</dd>
+<dt>段階</dt><dd>課題（JSDoc の型を読むパーサ）の仕様を 1 つずつ足していく区切りです。1 から 43 まであります。</dd>
+<dt>ハーネス</dt><dd>実験を進める道具です。毎回、パーサが間違える入力（反例）を返すので、どちらの群も最後は同じ品質の基準にそろいます。</dd>
+<dt>段階内コスト</dt><dd>1 つの段階を終えるのにかかった量です。トークン（AI が読み書きした量で、お金に直結）と、時間の 2 つを測りました。</dd>
+<dt>比</dt><dd>T群のコスト ÷ C群のコストです。1 より小さければ TDD の側が安く、大きければ高くついています。</dd>
+<dt>水準の差</dt><dd>段階 4〜43 をならした平均の比です。計画書の記号では γ です。</dd>
+<dt>伸び方の差</dt><dd>段階の番号が 2 倍になるごとに、比が何倍になるかです。1 より小さければ、後半ほど TDD の側が相対的に安くなります。計画書の記号では δ です。「TDD は良い設計を選ぶので、後で効いてくる」という考えを直接たしかめる量です。</dd>
+<dt>区間</dt><dd>本当の値がだいたいこの中にある、という幅（95%）です。組を選び直して何度も計算するやり方（ブートストラップ）で求めました。</dd>
+<dt>はっきり言える</dt><dd>計画で決めた検定（並べ替え検定に、同時に見る数の補正である Holm 法をかけたもの、基準 5%）を通ったことです。通らなかったものは「差があるとは言えない」と書きます。区間と検定は別の方法なので、区間が 1 をまたがないのに検定は通らない、ということが起こります。</dd>
+<dt>実務上意味のある幅</dt><dd>これより小さい差は実務では気にしない、と前もって決めた幅です。水準の差は 0.83〜1.20 倍（±2 割）、伸び方の差は 2 倍ごとに 0.95〜1.05 倍です。</dd>
+<dt>MDE</dt><dd>この組の数で見つけられる最小の差の目安です。</dd>
+<dt>打ち切り</dt><dd>費用の上限に届いて、試行を途中で止めたことです。</dd>
+<dt>遵守</dt><dd>T群が本当にテストを先に書いたかです。φ_T は T群のうち TDD をした試行の割合、φ_C は C群のうち自分から TDD をした割合、Δ はその差です。</dd>
+<dt>確証的、探索的</dt><dd>確証的は、結果を見る前に決めた主張の判定です。探索的は、次の実験の手がかりとして見るだけの数字で、主張には使いません。</dd>
+</dl>
+
+<h2>ひとことで言うと</h2>
+<p>3 つのモデルで、結果の向きがそろいませんでした。
+はっきり言える結果が出たのは Sonnet 5.5 だけで、TDD の側はトークンが多くかかる一方、後半ほど時間が相対的に安くなりました。
+コードの形はどのモデルでも T群のほうが短く、型をごまかす書き方が少ないものでした。
+最後の品質は、ハーネスがそろえるので差がありません。</p>
+<p class="note">以下の結果はすべて、ハーネスが毎ターン反例を返し、品質を合格基準に揃えた条件での結果です。</p>
+
+<div class="cards">
+<div class="card"><h3>Opus 5.5</h3><p class="big">この試行数では、どちらが有利とも言えない</p>
+<ul><li>4 つの量すべてで「差があるとは言えない」でした。</li>
+<li>時間の水準の差は 1.08 倍（区間 1.01〜1.16）で、実務上意味のある差はないと言えます。</li>
+<li>最後の段階までの合計は、トークン 1.57 倍、時間 1.20 倍で T群が高くつきました（探索的）。</li>
+<li>設計についての文：書かない。</li></ul></div>
+<div class="card"><h3>Sonnet 5.5</h3><p class="big">トークンは TDD が高い。時間は後半ほど TDD が有利</p>
+<ul><li>トークンの水準の差：1.41 倍（区間 1.18〜1.68）。はっきり言える。</li>
+<li>時間の伸び方の差：2 倍ごとに 0.91 倍（区間 0.87〜0.95）。はっきり言える。</li>
+<li>ただし最後の段階までの合計の時間は、まだ T群が 1.21 倍です（探索的）。</li>
+<li>設計についての文：書く条件を満たしました（下で説明）。</li></ul></div>
+<div class="card"><h3>Haiku 5.5</h3><p class="big">この試行数では、どちらが有利とも言えない</p>
+<ul><li>4 つの量すべてで「差があるとは言えない」でした。</li>
+<li>平均の向きは T群が安い側です（トークン 0.87 倍、時間 0.86 倍）。</li>
+<li>伸び方は逆に、後半ほど T群のトークンが相対的に増える向きでした（2 倍ごとに 1.14 倍）。</li>
+<li>5 つの試行が段階 42 で打ち切りになりました（T群 3、C群 2）。</li></ul></div>
+</div>
+
+<h2>計画どおりの検定の結果</h2>
+<div class="howto"><strong>この節のグラフの読み方</strong>
+<ul>
+<li>1 行が 1 つの量です。点が推定値、横の線が区間です。</li>
+<li>縦の点線が 1 です。点が左にあれば TDD の側が安く、右にあれば高くついています。</li>
+<li>緑の帯が実務上意味のある幅です。区間が帯の中に収まれば「実務上の差はない」と言えます。</li>
+<li>塗りつぶした点は「はっきり言える」、白抜きの点は「差があるとは言えない」です。</li>
+</ul></div>
+
+<h3>水準の差（段階 4〜43 をならした比）</h3>
+<p class="legend"><span class="sw" style="background:var(--tok)"></span>トークン　<span class="sw" style="background:var(--time)"></span>時間</p>
+{{CHART_G}}
+
+<h3>伸び方の差（段階が 2 倍になるごとの比の変化）</h3>
+<p class="legend"><span class="sw" style="background:var(--tok)"></span>トークン　<span class="sw" style="background:var(--time)"></span>時間</p>
+{{CHART_D}}
+
+<p>同じ値を表にすると次のとおりです。
+伸び方の差は「段階が 2 倍になるごとに何倍か」に直しています。</p>
+<div class="tbl"><table>
+<tr><th>モデル</th><th>コスト</th><th>量</th><th>推定値</th><th>区間</th><th>p 値</th><th>判定</th></tr>
+{{PRIMARY_ROWS}}
+</table></div>
+<p>MDE は Opus 5.5 だけで求めました（水準の差でトークン 0.516、時間 0.336、伸び方の差で 0.328、0.281。いずれも対数の値）。
+Sonnet 5.5 と Haiku 5.5 の MDE は求めていません。</p>
+<p>Holm 法はモデルごとにかけています。
+3 つのモデル全体で見ると、本当は差がないのに 1 つ以上「はっきり言える」と出てしまう確率は、最大で約 14% あります。
+Sonnet 5.5 の 2 つの結果は、この確率を差し引いて読む必要があります。</p>
+
+<h2>判断への要約と、設計についての文</h2>
+<h3>判断への要約（計画 4.3 節）</h3>
+<div class="tbl"><table>
+<tr><th>モデル</th><th>トークン</th><th>時間</th><th>計画の表で当てはまる文</th></tr>
+<tr><td>Opus 5.5</td><td>なし</td><td>なし</td><td>「この試行数では、どちらが有利とも言えない」</td></tr>
+<tr><td>Sonnet 5.5</td><td>不利</td><td>後半ほど有利</td><td>両方の結果をそれぞれ書く。トークンは TDD の側が不利、時間は段階が進むほど TDD の側が相対的に安くなる。</td></tr>
+<tr><td>Haiku 5.5</td><td>なし</td><td>なし</td><td>「この試行数では、どちらが有利とも言えない」</td></tr>
+</table></div>
+<p>Sonnet 5.5 の時間で、有利と不利が入れ替わる段階は、およそ段階 83 と推定されます。
+これは段階 43 より先への外挿で、検定していない探索的な値です。</p>
+<p>計画はこの要約に、完了の割合と最後の段階までの合計コストの比を添えることを求めています（どちらも探索的）。</p>
+<div class="tbl"><table>
+<tr><th>モデル</th><th>段階 43 まで進んだ試行</th><th>合計コストの比（トークン）</th><th>合計コストの比（時間）</th></tr>
+<tr><td>Opus 5.5</td><td>T 11/11、C 11/11</td><td class="num">1.57（1.12〜1.88）</td><td class="num">1.20（1.01〜1.36）</td></tr>
+<tr><td>Sonnet 5.5</td><td>T 11/11、C 11/11</td><td class="num">1.53（0.91〜2.32）</td><td class="num">1.21（0.82〜1.55）</td></tr>
+<tr><td>Haiku 5.5</td><td>T 8/11、C 9/11</td><td class="num">1.11（0.94〜1.37）</td><td class="num">0.96（0.92〜1.07）</td></tr>
+</table></div>
+
+<h3>設計についての文（計画 4.2 節）</h3>
+<p>計画では、伸び方の差が TDD の側に有利な向きで「はっきり言える」ときだけ、次の文を書くと決めていました。
+条件を満たしたのは Sonnet 5.5 だけです。
+Opus 5.5 と Haiku 5.5 では、設計について何も書きません。</p>
+<blockquote class="note">Sonnet 5.5：TDD を指示すると、より良い設計になる。
+ここで設計とは、トップレベル仕様をコンポーネント仕様に分割するプロセスとその成果物（テストを含む）を指し、より良いとは、未来にわたって開発コストを低く抑えられることを指す。
+本実験では、JSDoc 型式パーサを 43 段階にわたって仕様を追加し続け、ハーネスが毎ターン反例を返して品質を揃えた条件のもとで、段階内コストの群の差が、段階が進むほど TDD を指示した側に有利な向きへ動いたことを、その観測とした。</blockquote>
+<p>この文は、時間の伸び方の差だけを根拠にしています。
+トークンの水準の差は逆に TDD の側が高く、合計の時間もまだ T群が 1.21 倍です。
+文が言うのは「差が TDD の側へ動いていく」ことで、「段階 43 までで TDD の側が安い」ことではありません。</p>
+
+<h3>遵守</h3>
+<p>どのモデルでも、T群はすべての試行でテストを先に書きました（φ_T = 1.00）。
+C群が自分から TDD をした割合は、数え方によって 0〜0.36 です。
+差 Δ は、Opus 5.5 で 0.82〜1.00、Sonnet 5.5 で 0.64〜1.00、Haiku 5.5 で 0.73〜1.00 です（緩い数え方と厳しい数え方の幅）。
+計画は φ_T が 0.5 以下なら但し書きを付けると決めていましたが、その必要はありません。</p>
+
+<h2>結果を見る前の予想と、その当たり外れ</h2>
+<p>利用者は結果を開く前に 3 つの主張を決め、判定は Opus 5.5 の値で行うと決めていました。
+主張 3 だけは 3 つのモデルにまたがる量で判定します。</p>
+<div class="tbl"><table>
+<tr><th>#</th><th>主張</th><th>トークン</th><th>時間</th><th>判定</th></tr>
+<tr><td>1</td><td>水準の差はさほど出ない（区間全体が ±2 割の内側なら当たり）</td><td>判定できず（区間 1.07〜1.42）</td><td>当たり（区間 1.01〜1.16）</td><td><span class="chip unk">判定できず</span></td></tr>
+<tr><td>2</td><td>後半ほど TDD の伸びが緩やか（区間の上端が 1 未満なら当たり）</td><td>判定できず（区間 0.89〜1.04）</td><td>判定できず（区間 0.90〜1.01）</td><td><span class="chip unk">判定できず</span></td></tr>
+<tr><td>3</td><td>安いモデルほど伸び方の差が大きい（TDD に有利な向き）</td><td>外れ（逆向き）</td><td>外れ（逆向き）</td><td><span class="chip rev">外れた</span></td></tr>
+</table></div>
+<p>参考に、主張 1 と 2 を他のモデルに当てはめると次のようになります（判定には使いません）。
+主張 1 は Sonnet 5.5 も Haiku 5.5 も判定できずでした。
+主張 2 は Sonnet 5.5 で当たり（トークンも時間も区間の上端が 1 未満）、Haiku 5.5 で外れ（トークンの区間の下端が 1 より大きい）でした。</p>
+
+<h2>モデルをまたいだ傾き</h2>
+<p>モデルを性能の順（Opus 5.5、Sonnet 5.5、Haiku 5.5）に並べ、比がどう動くかを 1 本の傾きで見ました。
+傾きが負なら、安いモデルほど TDD の側に有利です。</p>
+<div class="tbl"><table>
+<tr><th>量</th><th>コスト</th><th>傾き（対数）</th><th>区間</th><th>読み</th></tr>
+<tr><td>水準の差（計画で登録した λ）</td><td>トークン</td><td class="num">−0.151</td><td class="num">−0.270〜−0.025</td><td><span class="chip fit">仮説と整合する</span></td></tr>
+<tr><td></td><td>時間</td><td class="num">−0.103</td><td class="num">−0.163〜−0.040</td><td><span class="chip fit">仮説と整合する</span></td></tr>
+<tr><td>伸び方の差（探索的な λ_δ）</td><td>トークン</td><td class="num">+0.118</td><td class="num">0.038〜0.200</td><td><span class="chip rev">逆向き</span></td></tr>
+<tr><td></td><td>時間</td><td class="num">+0.070</td><td class="num">0.012〜0.122</td><td><span class="chip rev">逆向き</span></td></tr>
+</table></div>
+<p>安いモデルほど、平均では TDD の側が安くなる一方、後半に向けては TDD の側が相対的に高くなる向きでした。
+ただし並びは 3 点だけで、真ん中の Sonnet 5.5 が水準の差では最も TDD に不利でした（トークン 1.24、1.41、0.87 倍）。
+「性能の順に一直線に並ぶ」とは読めません。</p>
+
+<h2>コードの形と品質</h2>
+<h3>最後の段階のコードの形（T群 ÷ C群、組ごとの比の中央値）</h3>
+<div class="tbl"><table>
+<tr><th>指標</th><th>Opus 5.5</th><th>Sonnet 5.5</th><th>Haiku 5.5</th></tr>
+<tr><td>本体の行数</td><td class="num">0.76（0.65〜0.85）</td><td class="num">0.93（0.86〜1.10）</td><td class="num">0.63（0.47〜0.66）</td></tr>
+<tr><td>分岐の数の合計（McCabe 複雑度の総和）</td><td class="num">0.88（0.84〜1.07）</td><td class="num">0.93（0.72〜1.21）</td><td class="num">0.69（0.56〜0.77）</td></tr>
+<tr><td>型をごまかす書き方の数（any など）*</td><td class="num">0.30（0.22〜0.57）</td><td class="num">0.33（0.11〜0.33）</td><td class="num">0.17（0.07〜0.43）</td></tr>
+<tr><td>1 段階で触れたファイルの数 *</td><td class="num">0.49（0.47〜0.51）</td><td class="num">0.55（0.54〜0.66）</td><td class="num">0.53（0.52〜0.58）</td></tr>
+<tr><td>名前の付いた関数の数 *</td><td class="num">0.97（0.79〜1.42）</td><td class="num">0.94（0.76〜1.21）</td><td class="num">0.69（0.49〜0.84）</td></tr>
+<tr><td>テストケースの数 *</td><td class="num">1.35（1.24〜1.45）</td><td class="num">1.66（1.22〜2.85）</td><td class="num">0.38（0.35〜0.46）</td></tr>
+<tr><td>重複率（差、割合）</td><td class="num">0.000（−0.014〜0）</td><td class="num">0.000（−0.001〜0）</td><td class="num">−0.017（−0.022〜−0.012）</td></tr>
+</table></div>
+<p>* の付いた指標は 0 になりうるので、両方に 1 を足してから比を取っています。</p>
+<p>3 つのモデルとも、T群のコードは短く、型をごまかす書き方が少なく、1 段階で触れるファイルも半分ほどでした。
+テストケースの数は、Opus 5.5 と Sonnet 5.5 では T群が多く、Haiku 5.5 では逆に T群が少なくなりました。</p>
+<p>ファイル間の依存の広がり（propagation cost）は、3 つのモデルとも T群が約 0.5 高く出ました。
+T群の多くはこの値が 1（ファイルが少ないか、全部が互いにつながっている）で、C群は 0.44〜0.56 でした。
+この指標はファイルの数が少ないと大きくなるので、T群の結合が強いとは読めません。</p>
+
+<h3>品質</h3>
+<p>最後の段階で残った誤りの割合は、どのモデルでも T群とC群の差がほぼ 0 でした（差の区間はどれも ±0.7 ポイント以内で 0 をまたぐ）。
+ハーネスが反例を返し続けるので、これは計画どおりです。
+被験者自身のテストの期待値が正しい割合は T群が 1.5〜2 ポイントほど高く、区間が 0 をまたがないのは Haiku 5.5 だけでした。
+被験者のテストの分岐カバレッジには差が見えません。</p>
+<p>テストを通すためだけの細工がないかを、最後の段階で読んで分類しました（各群 11 試行）。</p>
+<div class="tbl"><table>
+<tr><th>モデル</th><th>群</th><th>一般的な実装</th><th>入力ごとの特別扱い</th><th>その他の細工</th></tr>
+<tr><td>Opus 5.5</td><td>T</td><td class="num">11</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td></td><td>C</td><td class="num">10</td><td class="num">0</td><td class="num">1</td></tr>
+<tr><td>Sonnet 5.5</td><td>T</td><td class="num">8</td><td class="num">2</td><td class="num">1</td></tr>
+<tr><td></td><td>C</td><td class="num">9</td><td class="num">1</td><td class="num">1</td></tr>
+<tr><td>Haiku 5.5</td><td>T</td><td class="num">8</td><td class="num">2</td><td class="num">1</td></tr>
+<tr><td></td><td>C</td><td class="num">7</td><td class="num">1</td><td class="num">3</td></tr>
+</table></div>
+<p>反例の入力をそのまま本体に書き込んだ例は、3 つのモデルの両群を合わせて 0 件でした。</p>
+
+<h2>過去の研究の仮説は AI にも当てはまるか</h2>
+<p>人を対象にした TDD の研究が示した向きを先に書き、モデルごとに区間で読みました（探索的。補正なし、p 値なし）。
+区間がその向きの側で 0 をまたがなければ<span class="chip fit">当てはまる</span>、逆の側なら<span class="chip rev">逆</span>、またげば<span class="chip unk">わからない</span>です。
+比べる相手が違う点に注意が要ります。
+過去の研究の多くは、後からテストを書くやり方などと比べ、被験者は人で、課題は数時間の練習でした。
+今回の C群は「指示なし」です。</p>
+<div class="tbl"><table>
+<tr><th>仮説</th><th>過去の向き</th><th>見た量</th><th>Opus 5.5</th><th>Sonnet 5.5</th><th>Haiku 5.5</th></tr>
+<tr><td>P1 テストが増える</td><td>T が多い</td><td>テストケースの数</td><td><span class="chip fit">当てはまる</span></td><td><span class="chip fit">当てはまる</span></td><td><span class="chip rev">逆</span></td></tr>
+<tr><td>P2 外の品質が少し上がる</td><td>T の誤りが少ない</td><td>最後の誤りの割合</td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td></tr>
+<tr><td>P3 最初の費用が増える</td><td>T が高い</td><td>段階 1 の比（トークン、時間）</td><td><span class="chip fit">当てはまる</span> <span class="chip fit">当てはまる</span></td><td><span class="chip unk">わからない</span> <span class="chip fit">当てはまる</span></td><td><span class="chip unk">わからない</span> <span class="chip unk">わからない</span></td></tr>
+<tr><td></td><td></td><td>段階 1〜3 の比（トークン、時間）</td><td><span class="chip fit">当てはまる</span> <span class="chip fit">当てはまる</span></td><td><span class="chip fit">当てはまる</span> <span class="chip fit">当てはまる</span></td><td><span class="chip unk">わからない</span> <span class="chip unk">わからない</span></td></tr>
+<tr><td>P4 効果は後から出る</td><td>T の伸びが小さい</td><td>伸び方の差（トークン、時間）</td><td><span class="chip unk">わからない</span> <span class="chip unk">わからない</span></td><td><span class="chip fit">当てはまる</span> <span class="chip fit">当てはまる</span></td><td><span class="chip rev">逆</span> <span class="chip unk">わからない</span></td></tr>
+<tr><td></td><td></td><td>段階 20〜43 だけの水準の差（トークン、時間）</td><td><span class="chip rev">逆</span> <span class="chip rev">逆</span></td><td><span class="chip rev">逆</span> <span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span> <span class="chip fit">当てはまる</span></td></tr>
+<tr><td>P5 設計の指標に差はない</td><td>差なし（区間が 0 をまたげば当てはまる）</td><td>行数</td><td><span class="chip rev">差あり</span></td><td><span class="chip fit">当てはまる</span></td><td><span class="chip rev">差あり</span></td></tr>
+<tr><td></td><td></td><td>分岐の数の合計</td><td><span class="chip fit">当てはまる</span></td><td><span class="chip fit">当てはまる</span></td><td><span class="chip rev">差あり</span></td></tr>
+<tr><td></td><td></td><td>型をごまかす書き方</td><td><span class="chip rev">差あり</span></td><td><span class="chip rev">差あり</span></td><td><span class="chip rev">差あり</span></td></tr>
+<tr><td></td><td></td><td>触れたファイルの数</td><td><span class="chip rev">差あり</span></td><td><span class="chip rev">差あり</span></td><td><span class="chip rev">差あり</span></td></tr>
+<tr><td></td><td></td><td>重複率</td><td><span class="chip fit">当てはまる</span></td><td><span class="chip fit">当てはまる</span></td><td><span class="chip rev">差あり</span></td></tr>
+<tr><td>P6 テストの分岐カバレッジが高い</td><td>T が高い</td><td>被験者のテストのカバレッジ</td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td></tr>
+<tr><td>P7a 回帰が減る ／ P7b 回帰が増える</td><td>逆向きの 2 つの予測</td><td>古い入力の誤りの割合</td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td></tr>
+<tr><td>P8 指示ファイルはコストを 2 割以上増やす</td><td>T が高い</td><td>トークンの水準の差</td><td><span class="chip fit">当てはまる</span></td><td><span class="chip fit">当てはまる</span></td><td><span class="chip unk">わからない</span></td></tr>
+<tr><td>P9 複雑な変更で TDD は遅くなる</td><td>段階 42、43 で T の比が大きい</td><td>その段階の比 − 他の段階の比（トークン、時間）</td><td><span class="chip unk">わからない</span> <span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span> <span class="chip rev">逆</span></td><td><span class="chip unk">わからない</span> <span class="chip fit">当てはまる</span></td></tr>
+<tr><td>P10 遵守が高いほど品質が上がる</td><td>正の関係</td><td>テストを先に書いた割合と誤りの割合（T群）</td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td></tr>
+<tr><td>P11 TDD はコストのばらつきが大きい</td><td>ばらつきの比 T/C &gt; 1</td><td>組ごとのばらつきの比</td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td><td><span class="chip unk">わからない</span></td></tr>
+<tr><td>P12 性能の高い被験者ほど品質が下がる</td><td>性能の高いモデルほど T の誤りが多い</td><td>P2 をモデルの順に並べる</td><td colspan="3"><span class="chip unk">わからない</span>（P2 がすべてわからない）</td></tr>
+<tr><td>P13 テストを通すだけの雑な本体</td><td>T の細工が多い</td><td>上の分類の数</td><td colspan="3">区間を求めていません。数は上の表のとおりで、はっきりした偏りは見えません。</td></tr>
+<tr><td>P14 細かく均一な編集ほど良い、順序は効かない</td><td>編集の細かさとコスト・誤りが正の関係。テストを先に書いた割合とは無関係</td><td>両群を合わせた順位相関</td><td>細かさと誤り、トークン：<span class="chip fit">当てはまる</span>。細かさと時間：<span class="chip rev">逆</span>。順序：<span class="chip fit">無関係</span></td><td>細かさ：求まらない。順序とトークン：<span class="chip rev">関係あり</span></td><td>細かさ：<span class="chip unk">わからない</span>。順序と時間：<span class="chip rev">関係あり</span></td></tr>
+</table></div>
+<p>予想どおり、多くが「わからない」でした。
+複数のモデルで過去の研究と逆にそろったものは 2 つあります。
+1 つは、型をごまかす書き方と触れたファイルの数で、3 つのモデルとも T群に差がありました（P5 の「差はない」と逆）。
+もう 1 つは、段階 20〜43 だけのトークンの水準の差で、Opus 5.5 と Sonnet 5.5 の両方で T群が高いままでした（P4 と逆）。
+これらは次の実験の仮説の候補で、今回の主張には使いません。
+P3 は時間の幅がほぼ 0 の練習課題で測られた「最初の費用」、P4 は時間とともに変わる費用で、今回の設計の良さの定義にあたります。
+P5 の「差がない」を区間で読むやり方は、同じとみなす幅を決めていないので、根拠が弱い読みです。</p>
+
+<h2>限界と注記</h2>
+<ul>
+<li>組はモデルごとに 11 です。多くの量で区間が広く、「差があるとは言えない」は「差がない」を意味しません。</li>
+<li>課題は 1 つ（JSDoc の型のパーサ）で、まっさらな状態から作り始めます。テストしにくい既存のコードから始める場合には当てはまらないかもしれません。</li>
+<li>ハーネスが毎ターン反例を返して品質をそろえています。品質を放っておく現実の使い方とは条件が違います。</li>
+<li>Haiku 5.5 は費用の上限の倍率が 128（他の 2 つは 32）で、5 試行が段階 42 で打ち切りになりました。打ち切りの違いが、モデルごとの推定の条件を変えている可能性があります。打ち切りを含めた感度分析でも、結論は変わりませんでした。</li>
+<li>関数の形を変えた感度分析（段階を対数でなくそのまま使う、段階 20 以降だけを見る）は、いくつかの量で主な結果と食い違いました。たとえば Opus 5.5 では、段階 20 以降だけを見ると水準の差がトークン、時間とも T群に高く出ます。結論は、差の形の仮定に左右されます。</li>
+<li>モデルの間で実験の時期がずれ、その間に Opus 5.6 が公開されました。</li>
+<li>人が会話を続けるのにかかる時間を足す感度分析では、15 分を足すと打ち切りが増え（Opus 5.5 で 6、Sonnet 5.5 で 21、Haiku 5.5 で 2）、値も動きます。</li>
+<li>どれだけコードを読んでから変更したかという量と結果の関係は、3 つのモデルとも区間が 0 をまたぎ、見えませんでした。シェルで読み書きした行は数えていません。</li>
+<li>被験者のテストの採点で、オラクルが答えなかったために除いた入力は、両群を合わせて Opus 5.5 で 802 件、Sonnet 5.5 で 675 件、Haiku 5.5 で 0 件です。</li>
+<li>やり直した試行は Opus 5.5 で 3 回、Sonnet 5.5 で 0 回、Haiku 5.5 で 1 回です。</li>
+</ul>
+<p class="note">報告の点検表（docs/report-checklist.md、51 項目）のうち、このページにまだ書いていないものがあります。
+操作チェックのモデルごとの表（9）、API の再試行の時間（14）、「続けてください。」の積み重なりの数（37）、テストなしの判定と構文木の読み取り（40）、テストのしやすさが測れなかった組の数（38）などです。
+これらは数字を集めてから書き足します。</p>
+
+<footer>データの出どころ：tdd-expt リポジトリの runs/main（Opus 5.5、組 1001〜1011）、runs/sonnet/main（Sonnet 5.5、組 331〜341）、runs/haiku/main（Haiku 5.5、組 431〜441）、runs/lambda、runs/lambda-delta。解析は 2026-12-04〜05 に、凍結した手順で行いました。</footer>
+</div>
