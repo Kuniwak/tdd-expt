@@ -1,4 +1,4 @@
-# Typeset blog/REPORT.md as a PDF and attach it to the "report-latest" prerelease.
+# Typeset blog/REPORT.md as a PDF and publish it as a prerelease.
 #
 # ipsj.cls is not kept in the repository, so the IPSJ style kit is downloaded
 # from the society's page on every run. If that URL moves, update IPSJ_KIT_URL.
@@ -22,7 +22,6 @@ concurrency:
 
 env:
   IPSJ_KIT_URL: https://www.ipsj.or.jp/journal/submit/9faeag0000001nsz-att/ipsj_v4-1.zip
-  TAG: report-latest
 
 jobs:
   build:
@@ -43,16 +42,14 @@ jobs:
       - name: Typeset
         run: bash blog/paper/build.sh
 
-      - name: Attach the PDF to the release
+      - name: Publish the PDF as a prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git tag -f "$TAG" "$GITHUB_SHA"
-          git push -f origin "refs/tags/$TAG"
-          notes="blog/REPORT.md を組版した最新の PDF（commit ${GITHUB_SHA::7}）"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes "$notes" --prerelease
-          else
-            gh release create "$TAG" --title "結果レポート（最新）" --notes "$notes" --prerelease
-          fi
-          gh release upload "$TAG" blog/paper/build/REPORT.pdf --clobber
+          # Releases in this repository are immutable, so each build gets its
+          # own prerelease, tagged with the date and the commit.
+          short=${GITHUB_SHA::7}
+          tag="report-$(date -u +%Y%m%d)-$short"
+          gh release create "$tag" blog/paper/build/REPORT.pdf --target "$GITHUB_SHA" --prerelease \
+            --title "結果レポート（$(date -u +%Y-%m-%d)、$short）" \
+            --notes "blog/REPORT.md を組版した PDF（commit $short）"
