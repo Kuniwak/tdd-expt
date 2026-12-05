@@ -1,0 +1,58 @@
+# Typeset blog/REPORT.md as a PDF and attach it to the "report-latest" release.
+#
+# ipsj.cls is not kept in the repository, so the IPSJ style kit is downloaded
+# from the society's page on every run. If that URL moves, update IPSJ_KIT_URL.
+name: Report PDF
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - blog/REPORT.md
+      - blog/paper/**
+      - .github/workflows/report-pdf.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: report-pdf
+  cancel-in-progress: true
+
+env:
+  IPSJ_KIT_URL: https://www.ipsj.or.jp/journal/submit/9faeag0000001nsz-att/ipsj_v4-1.zip
+  TAG: report-latest
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the IPSJ style kit
+        run: |
+          kit="$RUNNER_TEMP/ipsj"
+          mkdir -p "$kit"
+          curl -fsSL -o "$kit/kit.zip" "$IPSJ_KIT_URL"
+          unzip -q "$kit/kit.zip" -d "$kit"
+          cls=$(find "$kit" -path '*UTF8/ipsj.cls' | head -1)
+          test -n "$cls" || { echo "ipsj.cls (UTF8) not found in the kit"; exit 1; }
+          echo "IPSJ_DIR=$(dirname "$cls")" >> "$GITHUB_ENV"
+
+      - name: Typeset
+        run: bash blog/paper/build.sh
+
+      - name: Attach the PDF to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$TAG"
+          notes="blog/REPORT.md を組版した最新の PDF（commit ${GITHUB_SHA::7}）"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes "$notes"
+          else
+            gh release create "$TAG" --title "結果レポート（最新）" --notes "$notes" --latest
+          fi
+          gh release upload "$TAG" blog/paper/build/REPORT.pdf --clobber
