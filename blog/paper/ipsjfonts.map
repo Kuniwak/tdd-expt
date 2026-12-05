@@ -1,0 +1,5 @@
+% ipsj.cls asks for the Morisawa bold faces; use the free Harano Aji fonts.
+futomin-b H HaranoAjiMincho-Bold.otf
+futomin-b-v V HaranoAjiMincho-Bold.otf
+futogo-b H HaranoAjiGothic-Bold.otf
+futogo-b-v V HaranoAjiGothic-Bold.otf
