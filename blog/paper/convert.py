@@ -13,7 +13,7 @@ import sys
 PANDOC = ["docker", "run", "--rm", "-i", "pandoc/core:3.5",
           "-f", "markdown", "-t", "latex", "--wrap=preserve"]
 
-HEADER = "自然言語によるエージェント開発においてテスト駆動開発の指示が及ぼす効果"
+HEADER = "コーディングエージェントを用いた自然言語によるソフトウェア開発においてテスト駆動開発の指示が及ぼす効果"
 
 
 def pandoc(md, *extra):
