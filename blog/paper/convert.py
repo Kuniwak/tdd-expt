@@ -13,13 +13,6 @@ import sys
 PANDOC = ["docker", "run", "--rm", "-i", "pandoc/core:3.5",
           "-f", "markdown", "-t", "latex", "--wrap=preserve"]
 
-# Captions for the tables, in the order they appear in REPORT.md.
-CAPTIONS = [
-    "主要仮説の検定結果（モデルごと）",
-    "段階 43 までの累積コストの比（T/C，探索的指標）",
-    "性能順位に対する効果量の傾き",
-    "最終段階の本体コードの過剰適合の分類（試行数）",
-]
 HEADER = "自然言語によるエージェント開発においてテスト駆動開発の指示が及ぼす効果"
 
 
@@ -40,9 +33,18 @@ def split_report(md):
 
 
 def take_tables(body):
-    out, tables, k = [], [], 0
+    """Take the pipe tables out. Each table has its caption on the line
+    "表 N：..." just above it (with a blank line between)."""
+    out, tables, caps, k = [], [], [], 0
     while k < len(body):
         if body[k].startswith("|"):
+            j = len(out) - 1
+            while j >= 0 and not out[j].strip():
+                j -= 1
+            m = re.fullmatch(r"表 \d+：(.*)", out[j].strip()) if j >= 0 else None
+            assert m, f"table without a caption line: {body[k]}"
+            caps.append(m.group(1))
+            del out[j:]
             rows = []
             while k < len(body) and body[k].startswith("|"):
                 rows.append(body[k])
@@ -54,7 +56,7 @@ def take_tables(body):
         else:
             out.append(body[k])
             k += 1
-    return out, tables
+    return out, tables, caps
 
 
 # Figures that fit in one column; the others span both columns.
@@ -102,14 +104,50 @@ def cells_to_latex(tables):
     return [[[("" if p == "\\textasciitilde{}" or p == "~" else p) for p in (next(it) for _ in r)] for r in t] for t in tables]
 
 
-def table_latex(n, rows):
+def visible_len(cell):
+    """Rough printed width of a LaTeX cell, in half-width characters."""
+    t = re.sub(r"\\ensuremath\{([^}]*)\}", r"\1", cell)
+    t = re.sub(r"\\[a-zA-Z]+\*?", "", t)
+    t = re.sub(r"[{}\\$^_]", "", t)
+    return sum(2 if ord(ch) > 0x2E7F else 1 for ch in t)
+
+
+def table_latex(n, rows, caption):
     ncol = len(rows[0])
     env = "table*"  # full width: the tables do not fit in one column
-    spec = "l" * ncol
+    widths = [max(visible_len(r[c]) for r in rows) for c in range(ncol)]
+    if sum(widths) <= 150:
+        spec = "l" * ncol
+        size = "\\footnotesize"
+    else:
+        # Too wide for one line per row: wrap the cells in paragraph columns
+        # whose widths follow each column's (capped) longest cell.
+        # Short columns keep their natural width; the others share the rest.
+        short = [w <= 16 for w in widths]
+        rest = 0.95 - sum(0.0080 * w + 0.016 for w, sh in zip(widths, short) if sh)
+        capped = [min(w, 70) for w in widths]
+        total = sum(c for c, sh in zip(capped, short) if not sh)
+        nlong = short.count(False)
+        spec = "".join("l" if sh else
+                       f">{{\\raggedright\\arraybackslash}}p{{{(rest - 0.014 * nlong) * c / total:.3f}\\textwidth}}"
+                       for c, sh in zip(capped, short))
+        size = "\\scriptsize"
     head = " & ".join(rows[0]) + " \\\\"
-    body = "\n".join(" & ".join(r) + " \\\\" for r in rows[1:])
-    return (f"\\begin{{{env}}}[tb]\n\\caption{{{CAPTIONS[n - 1]}}}\n\\label{{tab:{n}}}\n\\centering\\footnotesize\n"
-            f"\\begin{{tabular}}{{{spec}}}\n\\hline\n{head}\n\\hline\n{body}\n\\hline\n\\end{{tabular}}\n\\end{{{env}}}")
+    # A float cannot break across pages, so a long wrapped table is split
+    # into parts that repeat the number, the head and the caption.
+    body_rows = rows[1:]
+    nparts = 1 if spec.startswith("l") and "p{" not in spec else max(1, -(-len(body_rows) // 12))
+    per = -(-len(body_rows) // nparts)
+    parts = []
+    for i in range(nparts):
+        chunk = body_rows[i * per:(i + 1) * per]
+        body = "\n".join(" & ".join(r) + " \\\\" for r in chunk)
+        cap = caption if i == 0 else f"{caption}（続き）"
+        label = f"\\label{{tab:{n}}}\n" if i == 0 else ""
+        again = "\\addtocounter{table}{-1}\n" if i > 0 else ""
+        parts.append(f"\\begin{{{env}}}[tbp]\n{again}\\caption{{{cap}}}\n{label}\\centering{size}\n"
+                     f"\\begin{{tabular}}{{{spec}}}\n\\hline\n{head}\n\\hline\n{body}\n\\hline\n\\end{{tabular}}\n\\end{{{env}}}")
+    return "\n\n".join(parts)
 
 
 def break_displays(tex):
@@ -144,14 +182,15 @@ def fix_chars(tex):
 def main(src, dst):
     md = open(src, encoding="utf-8").read()
     title, abstract, body = split_report(md)
-    body, tables = take_tables(body)
+    body, tables, captions = take_tables(body)
     body, figs = take_figures(body)
     body = headings(body)
     body = [re.sub(r"(?<!<)(https?://[^\s）)]+)", r"<\1>", l) for l in body]
     body_tex = pandoc("\n".join(body), "--shift-heading-level-by=-1")
     cells = cells_to_latex(tables)
+    caps_tex = [pandoc(c).strip() for c in captions]
     for n, rows in enumerate(cells, 1):
-        body_tex = body_tex.replace(f"TABLEPLACEHOLDER{n}", table_latex(n, rows))
+        body_tex = body_tex.replace(f"TABLEPLACEHOLDER{n}", table_latex(n, rows, caps_tex[n - 1]))
     for n, (caption, name) in enumerate(figs, 1):
         cap = pandoc(caption).strip()
         body_tex = body_tex.replace(f"FIGUREPLACEHOLDER{n}", figure_latex(cap, name))
@@ -173,6 +212,7 @@ def main(src, dst):
 
 PREAMBLE = r"""\documentclass[submit]{ipsj}
 \usepackage{amsmath,amssymb}
+\usepackage{array}
 \usepackage[dvipdfmx]{graphicx}
 \usepackage{url}
 \providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
