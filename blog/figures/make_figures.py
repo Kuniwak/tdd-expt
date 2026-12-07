@@ -42,6 +42,7 @@ METRICS = [("tok", "トークンコスト（ドル）", "トークン"), ("time"
 COL = {1: "#D55E00", 0: "#0072B2"}          # T: vermilion, C: blue (Okabe-Ito)
 LS = {1: "-", 0: (0, (3, 1.5))}              # T solid, C dashed: not by colour alone
 NAME = {1: "T群（TDD を指示）", 0: "C群（指示なし）"}
+CENS = {1: dict(marker="x"), 0: dict(marker="o", mfc="none")}  # censored: × for T, ○ for C
 L2 = math.log(2)
 LOGK_MEAN = 2.994                            # centring of log k in the primary model
 MILESTONES = [19, 28, 32, 41, 42, 43]
@@ -320,7 +321,7 @@ def fig_stage_cost(data):
                 for r in rs:
                     if (trial, int(r["stage"])) in cens:
                         k = int(r["stage"]) * (0.955 if g == 1 else 1.045)
-                        ax.plot(k, scale(metric, float(r["cost"])), "x", color=COL[g], ms=4.5, mew=1.1, zorder=5)
+                        ax.plot(k, scale(metric, float(r["cost"])), ls="", color=COL[g], ms=4.5, mew=1.1, zorder=5, **CENS[g])
             log_axis(ax, "y")
             panel_title(ax, i * 3 + j, f"{model}・{short}")
             if j == 0:
@@ -329,8 +330,7 @@ def fig_stage_cost(data):
                 ax.set_xlabel("段階の番号")
     extra = [Rectangle((0, 0), 1, 1, color="0.9", label="灰色の帯：解析から除いた段階 1–3"),
              plt.Line2D([], [], color="0.55", lw=0.6, ls=(0, (1, 1.5)), label="点線：節目の段階"),
-             plt.Line2D([], [], color="0.3", marker="x", ls="", ms=4.5, mew=1.1,
-                        label="打ち切られた段階（値は下限）")]
+             plt.Line2D([], [], color="0.3", ls="", ms=4.5, mew=1.1, **CENS[1], label="×／○：打ち切られた T群／C群の段階（値は下限）")]
     fig.tight_layout(rect=(0, 0, 1, 0.9), h_pad=1.0)
     cost_legend(fig, extra, y=0.9)
     save(fig, "fig-stage-cost")
@@ -358,7 +358,7 @@ def fig_cumulative(data):
                     by[g][int(r["stage"])].append(acc)
                 ax.plot(xs, ys, color=COL[g], lw=0.45, alpha=0.35, ls=LS[g])
                 if (trial, xs[-1]) in cens:
-                    ax.plot(xs[-1] + (-0.35 if g == 1 else 0.35), ys[-1], "x", color=COL[g], ms=4.5, mew=1.1,
+                    ax.plot(xs[-1] + (-0.35 if g == 1 else 0.35), ys[-1], ls="", color=COL[g], ms=4.5, mew=1.1, **CENS[g],
                             zorder=5)
             for g in (0, 1):
                 ks = sorted(by[g])
@@ -372,8 +372,7 @@ def fig_cumulative(data):
             if i == 1:
                 ax.set_xlabel("段階の番号")
     extra = [Rectangle((0, 0), 1, 1, fc="0.93", ec="0.6", lw=0, hatch="////", label="網掛け：仕様変更の段階 42–43"),
-             plt.Line2D([], [], color="0.3", marker="x", ls="", ms=4.5, mew=1.1,
-                        label="打ち切られた試行の終点（段階 42）")]
+             plt.Line2D([], [], color="0.3", ls="", ms=4.5, mew=1.1, **CENS[1], label="×／○：打ち切られた T群／C群の試行の終点（段階 42）")]
     fig.tight_layout(rect=(0, 0, 1, 0.9), h_pad=1.0)
     cost_legend(fig, extra, y=0.9)
     save(fig, "fig-cumulative")
@@ -482,36 +481,41 @@ def fig_structure():
 # Figure 5: quality against cost
 
 
+def boot_ci(v, rng, n=2000):
+    """Percentile bootstrap 95% interval of the mean."""
+    ms = sorted(st.mean(rng.choices(v, k=len(v))) for _ in range(n))
+    return ms[int(0.025 * n)], ms[int(0.975 * n) - 1]
+
+
 def fig_quality_cost(data):
+    """Mean mismatch rate at the end of each stage, by group, with 95% intervals.
+    About 900 points per panel overlap too much to tell the groups apart in a
+    scatter plot, so each stage is summarised; the groups differ by symbol."""
     rng = random.Random(20261206)
-    fig, axes = plt.subplots(2, 3, figsize=(7.0, 4.3), sharey=True)
-    mk = {1: "o", 0: "^"}
+    mk = {1: "x", 0: "o"}
+    fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.4), sharey=True)
     for j, (model, _) in enumerate(MODELS):
-        for i, (metric, label, short) in enumerate(METRICS):
-            ax = axes[i][j]
-            share = {}
-            for g in (1, 0):
-                xs, ys, nz = [], [], 0
-                for r in data[(model, metric)]:
-                    if int(r["group"]) == g and r["q"] not in ("", "NA") and int(r["stage"]) >= 4:
-                        q = 100 * float(r["q"])
-                        nz += q > 0
-                        xs.append(scale(metric, float(r["cost"])))
-                        ys.append(q + rng.uniform(-0.08, 0.08))
-                share[g] = 100 * nz / len(xs)
-                ax.scatter(xs, ys, s=5, marker=mk[g], color=COL[g], alpha=0.4, lw=0)
-            ax.text(0.97, 0.95, f"不一致率が 0 でない段階\nT {share[1]:.0f}%　/　C {share[0]:.0f}%",
-                    transform=ax.transAxes, ha="right", va="top", fontsize=6.5, color=INK, linespacing=1.3)
-            log_axis(ax, "x")
-            ax.set_ylim(-0.25, 6.2)
-            panel_title(ax, i * 3 + j, f"{model}・{short}")
-            if j == 0:
-                ax.set_ylabel("段階の終わりの不一致率（%）")
-            ax.set_xlabel(f"段階内の{label}")
-    handles = [plt.Line2D([], [], color=COL[g], marker=mk[g], ls="", ms=4, label=NAME[g] + "：1 試行の 1 段階")
-               for g in (1, 0)]
-    fig.tight_layout(rect=(0, 0, 1, 0.94), h_pad=1.0)
-    fig.legend(handles=handles, loc="lower center", ncol=2, frameon=False, bbox_to_anchor=(0.5, 0.94))
+        ax = axes[j]
+        for g, off in ((1, -0.2), (0, 0.2)):
+            by = defaultdict(list)
+            for r in data[(model, "tok")]:
+                if int(r["group"]) == g and r["q"] not in ("", "NA") and int(r["stage"]) >= 4:
+                    by[int(r["stage"])].append(100 * float(r["q"]))
+            ks = sorted(by)
+            ms = [st.mean(by[k]) for k in ks]
+            ci = [boot_ci(by[k], rng) for k in ks]
+            ax.errorbar([k + off for k in ks], ms, yerr=[[m - lo for m, (lo, _) in zip(ms, ci)],
+                                                         [hi - m for m, (_, hi) in zip(ms, ci)]],
+                        fmt=mk[g], ms=3.5, mfc="none", color=INK, ecolor="0.45", elinewidth=0.6, mew=0.7)
+        panel_title(ax, j, model)
+        ax.set_xlabel("段階の番号")
+        if j == 0:
+            ax.set_ylabel("段階の終わりの不一致率の平均（%）")
+    handles = [plt.Line2D([], [], color=INK, marker=mk[g], mfc="none", ls="", ms=4.5, mew=0.8,
+                          label=f"{NAME[g]}：{'×' if g else '○'}") for g in (1, 0)]
+    handles.append(plt.Line2D([], [], color="0.45", lw=0.6, label="縦線：95% 信頼区間"))
+    fig.tight_layout(rect=(0, 0, 1, 0.86))
+    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 0.86))
     save(fig, "fig-quality-cost")
 
 
