@@ -394,7 +394,7 @@ def fig_forest():
     prim = load_primary()
     panels = [("gamma", "水準の差", "水準の差 $e^{\\gamma}$（T/C の比）", SESOI_GAMMA,
                [0.7, 0.8, 1, 1.2, 1.4, 1.7], ("← T群が低い", "T群が高い →")),
-              ("delta", "伸び方の差", "伸び方の差 $2^{\\delta}$（段階数 2 倍あたりの比の変化）", 0.077,
+              ("delta", "傾きの差", "傾きの差 $2^{\\delta}$（段階数 2 倍あたりの比の変化）", 0.077,
                [0.85, 0.9, 1, 1.1, 1.2, 1.3], ("← T群の伸びが緩い", "T群の伸びが急 →"))]
     fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.6), sharey=True)
     mark = {"tok": "o", "time": "s"}
@@ -567,7 +567,7 @@ def fig_ratio(data):
                plt.Line2D([], [], color=INK, lw=1.3, label="実線：主要モデルの当てはめ $e^{\\hat\\gamma+\\hat\\delta\\ell_k}$"),
                plt.Line2D([], [], color="0.4", lw=0.7, ls=(0, (4, 2)), label="破線：比 1"),
                Rectangle((0, 0), 1, 1, color="0.9", label="灰色の帯：SESOI（0.83–1.20）"),
-               plt.Line2D([], [], ls="", label="*：水準の差を棄却　†：伸び方の差を棄却（Holm 法）")]
+               plt.Line2D([], [], ls="", label="*：水準の差を棄却　†：傾きの差を棄却（Holm 法）")]
     fig.tight_layout(rect=(0, 0, 1, 0.9), h_pad=1.0)
     fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 0.9),
                handlelength=1.8, columnspacing=1.4)
